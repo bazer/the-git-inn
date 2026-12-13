@@ -1,0 +1,31 @@
+name: Linux checks
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: ${{ matrix.suite }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [proofs, native, source]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/linux
+        with:
+          kernel: ${{ matrix.suite }}
+      - if: matrix.suite == 'proofs'
+        run: make test verify demo mutation
+      - if: matrix.suite == 'native'
+        run: make build check-version integration-native
+      - if: matrix.suite == 'source'
+        run: make integration

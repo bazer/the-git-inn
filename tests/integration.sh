@@ -181,9 +181,13 @@ BARRIER="$tmp/pause" "$cli" claim c1 --task interrupted >pending 2>pending.err &
 pid=$!
 wait_file pause/reached
 [[ $(sql "SELECT state FROM leases WHERE checkout='c1'") == claiming ]]
-expect_error 3 busy claim c1 --task locked
+# Start both contenders together so two source compilations do not run
+# serially inside the paused Git operation's timeout.
+expect_error 3 busy claim c1 --task locked &
+locked=$!
 "$cli" claim auto --task concurrent >claim
 other=$(jq -er 'select(.checkout=="c2") | .token' claim)
+wait "$locked"
 kill -KILL "$pid"
 wait "$pid" 2>/dev/null || [[ $? == 137 ]]
 touch pause/resume

@@ -368,3 +368,30 @@ SQLite, locks, the operating system and Git are outside the proofs.
 `bend main.bend --check-only` reports `SOME PROOFS FAIL` because the SQLite
 binding calls external code. Use `make verify` for the model and the integration
 suites for runtime behavior.
+
+### Reproduce Linux CI
+
+[Linux checks](../.github/workflows/ci.yml) runs three independent jobs on
+Ubuntu 24.04 x86-64 for pull requests into `main` and pushes to `main`.
+All jobs have read-only repository access. Use a fresh clone with no
+`.tools` directory and the packages listed in the [Linux setup
+action](../.github/actions/linux/action.yml). Then run the failing job's
+command from the root after setup.
+
+```sh
+bash scripts/ci-tools.sh .tools proofs
+export PATH="$PWD/.tools/bin:$PATH"
+export BEND_LIBSQLITE="$PWD/.tools/libsqlite3.so.0"
+make test verify demo mutation
+make build check-version integration-native
+make integration
+```
+
+The [setup script](../scripts/ci-tools.sh) verifies SHA-256 digests for
+Bend 2.0.41, SQLite 3.50.4 and Lean 4.34.0. It builds the SQLite CLI and
+shared library together, checks JSON support and compiles the BendTT
+source shipped with Bend. Omit `proofs` to skip Lean for either integration
+job. Initial setup and Bend's first package downloads need network access.
+Fixtures use local remotes and disposable pools. To check failure propagation,
+run `make test verify demo mutation BEND=false` and expect a nonzero exit
+at the first proof. Each job runs Make directly and propagates its exit code.

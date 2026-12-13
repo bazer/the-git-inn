@@ -1,0 +1,20 @@
+name: Linux toolchain
+description: Install the pinned build and test dependencies on Ubuntu x86-64
+inputs:
+  kernel:
+    description: Set to proofs to compile the bundled BendTT kernel
+    default: runtime
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y bash build-essential clang curl gawk git jq python3 tzdata unzip zstd
+    - shell: bash
+      env:
+        KERNEL: ${{ inputs.kernel }}
+      run: |
+        bash scripts/ci-tools.sh .tools "$KERNEL"
+        echo "$PWD/.tools/bin" >> "$GITHUB_PATH"
+        echo "BEND_LIBSQLITE=$PWD/.tools/libsqlite3.so.0" >> "$GITHUB_ENV"
