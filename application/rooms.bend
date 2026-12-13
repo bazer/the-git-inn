@@ -34,15 +34,70 @@ def default_name(url: String) -> String:
   +length = String.length(name)
   Bool.pick(String, String.eq(String.drop(name, Nat.sub(length, 4n)), ".git"), String.take(name, Nat.sub(length, 4n)), name)
 
+# A private receipt ties a published directory to the exact staged clone.
+# Never inspect an arbitrary directory with Git just because its name fits.
+def snapshot_head(snapshot: G.Snapshot) -> String:
+  G.Snapshot{git, _} = snapshot
+  Sync.base_head(git)
+
+def fingerprint(+path: String) -> C.TaskIO(String):
+  do C.TaskIO<String>:
+    files : Git.Output <- Git.run("stat", ["-c", "%d:%i", "--", path, path ++ "/.git", R.marker(path)])
+    return Git.text(files)
+
+def prepare(+db: U32, repo: String, +name: String, +stage: String, head: String) -> C.TaskIO(Unit):
+  do C.TaskIO<Unit>:
+    +nonce : String <- D.random_id()
+    +gate : U32 <- R.connect(R.marker(stage))
+    C.finally(Unit, (do C.TaskIO<Unit>:
+      D.exec(gate, "BEGIN IMMEDIATE")
+      R.bind_checkout(db, gate, name)
+      D.exec(gate, "CREATE TABLE publication(nonce TEXT NOT NULL)")
+      D.execute(gate, "INSERT INTO publication VALUES(?)", [nonce])
+      D.exec(gate, "COMMIT")
+    ), D.close(gate))
+    +files : String <- fingerprint(stage)
+    C.require(Bool.not(String.is_empty(files)), 4, "stage_failed", "Cannot identify staged clone.")
+    D.execute(db, "INSERT OR REPLACE INTO pending_rooms(name,repository,files,nonce,head) VALUES(?,?,?,?,?)",
+      [name, repo, files, nonce, head])
+
+def verified(outcome: G.Outcome) -> G.Check:
+  G.Outcome{check, _} = outcome
+  check
+
+def register(+db: U32, +repo: String, +name: String, +path: String, +cfg: G.Config) -> C.TaskIO(String):
+  do C.TaskIO<String>:
+    files : String <- fingerprint(path)
+    +nonce : String <- D.scalar(db, "SELECT nonce FROM pending_rooms WHERE name=? AND repository=? AND files=?", [name, repo, files])
+    C.require(Bool.not(String.is_empty(nonce)), 4, "path_conflict", "Room path already exists without a matching publication. Inspect it before retrying.")
+    usable : Bool <- R.accessible(path)
+    C.require(usable, 4, "path_conflict", "Published checkout or marker changed. Inspect the preserved path.")
+    +gate : U32 <- R.connect(R.marker(path))
+    C.finally(String, (do C.TaskIO<String>:
+      D.exec(gate, "BEGIN IMMEDIATE")
+      id : String <- R.pool_id(db)
+      ours : Bool <- R.belongs(gate, id, name)
+      C.require(ours, 4, "path_conflict", "Published checkout binding changed. Inspect the preserved path.")
+      root : String <- D.scalar(db, "SELECT root FROM settings", [])
+      valid : String <- D.scalar(gate, "SELECT 'yes' FROM publication,location WHERE nonce=? AND root=?", [nonce, root])
+      C.require(String.eq(valid, "yes"), 4, "path_conflict", "Published checkout identity changed. Inspect the preserved path.")
+      head : String <- D.scalar(db, "SELECT head FROM pending_rooms WHERE name=?", [name])
+      snapshot : G.Snapshot <- Sync.inspect(path, cfg)
+      check : G.Check = verified(G.verify(snapshot, cfg, head))
+      C.require(G.ok(check), 4, "publication_changed", "Check local work, base and remote at the preserved path before retrying.")
+      # The marker stays locked. No Git operation runs under the pool writer.
+      D.exec(db, "BEGIN IMMEDIATE")
+      D.execute(db, "INSERT INTO checkouts(name,repository,path) VALUES(?,?,?)", [name, repo, path])
+      D.execute(db, "DELETE FROM pending_rooms WHERE name=?", [name])
+      D.exec(db, "COMMIT")
+      return path
+    ), D.close(gate))
+
 # Clone in a unique private directory. An interrupted Git process can only
 # write to its own staging directory. Never reuse or remove a failed clone.
-def add(+db: U32, repo: String, +root: String, +name: String, +url: String, config: G.Config) -> C.TaskIO(String):
+def publish(db: U32, repo: String, +root: String, name: String, path: String, url: String, config: G.Config) -> C.TaskIO(Unit):
   G.Config{+base, +remote, identity} = config
-  do C.TaskIO<String>:
-    +path : String = root ++ "/" ++ name
-    exists : Bool <- Git.test("-e", path)
-    link : Bool <- Git.test("-L", path)
-    C.require(Bool.not(exists || link), 4, "path_conflict", "Room path already exists. Inspect the destination before retrying.")
+  do C.TaskIO<Unit>:
     temp : Git.Output <- Git.run("mktemp", ["-d", "--", root ++ "/.repo-pool-bend/clone.XXXXXXXX"])
     +stage : String = Git.line(temp)
     C.require(Bool.not(String.is_empty(stage)), 4, "stage_failed", "Cannot create a private clone directory.")
@@ -50,13 +105,21 @@ def add(+db: U32, repo: String, +root: String, +name: String, +url: String, conf
       "--origin", remote, "--branch", base, "--", url, stage], 120000)
     C.require(Git.ok(cloned), 4, "clone_failed", "Clone failed. Check source, branch and access, then retry.")
     +cfg : G.Config = G.Config{base, remote, identity}
-    snapshot : G.Snapshot <- Sync.inspect(stage, cfg)
+    +snapshot : G.Snapshot <- Sync.inspect(stage, cfg)
     C.require(G.ok(G.ready(snapshot, cfg)), 4, "clone_invalid", "Clone failed base, tracking or remote checks.")
+    prepare(db, repo, name, stage, snapshot_head(snapshot))
     moved : Git.Output <- Git.run("mv", ["-Tn", "--", stage, path])
     left : Bool <- Git.test("-e", stage)
     C.require(Git.ok(moved) && Bool.not(left), 4, "path_conflict", "Cannot publish clone without overwriting existing files.")
-    registered : String <- R.checkout_add(db, repo, path, name)
-    return path
+
+def add(+db: U32, +repo: String, +root: String, +name: String, url: String, +config: G.Config) -> C.TaskIO(String):
+  do C.TaskIO<String>:
+    +path : String = root ++ "/" ++ name
+    exists : Bool <- Git.test("-e", path)
+    link : Bool <- Git.test("-L", path)
+    C.require(Bool.not(link), 4, "path_conflict", "Room path is a symbolic link. Inspect the destination before retrying.")
+    Bool.pick(C.TaskIO(Unit), exists, C.TaskIO.pure(Unit, Unit{}), publish(db, repo, root, name, path, url, config))
+    register(db, repo, name, path, config)
 
 # Keep the original error and include progress from earlier committed rooms.
 # A failing registration may have an open pool transaction, so use the
@@ -104,7 +167,7 @@ def report(+db: U32, +repo: String, added: String) -> C.TaskIO(String):
     result : String <- D.scalar(db, "SELECT json_object('repository',r.name,'root',s.root,'base_branch',base_branch,"
       ++ "'sync_mode',sync_mode,'remote',remote,'total',json_array_length(?1),'added',json(?2),"
       ++ "'paths',json((SELECT json_group_array(value->>'path') FROM json_each(?1))),"
-      ++ "'unavailable',json((SELECT json_group_array(value->>'checkout') FROM json_each(?1) WHERE value->>'status'='unavailable')),"
+      ++ "'unavailable',json((SELECT json_group_array(value->>'checkout') FROM json_each(?1) WHERE value->>'status'='unavailable' OR value->>'note' IN ('unavailable','binding_incomplete','binding_changed','busy'))),"
       ++ "'healthy',json(?3),'issues',json(?4),'next',CASE WHEN ?3='true' THEN 'Claim a room with git inn claim auto --repo '||r.name||' --task TASK' "
       ++ "ELSE 'Inspect git inn status --details and resolve the reported issues.' END) "
       ++ "FROM repositories r,settings s WHERE r.name=?5", [state, added, Bool.pick(String, ok, "true", "false"), issues, repo])
@@ -120,9 +183,12 @@ def provision(+db: U32, +repo: String, +root: String, +url: String, base: String
       ++ "AND NOT EXISTS(SELECT 1 FROM checkouts WHERE repository=repositories.name)", [digest, repo])
     expected : String <- D.scalar(db, "SELECT remote_identity FROM repositories WHERE name=?", [repo])
     C.require(String.eq(expected, digest), 2, "remote_mismatch", "Source does not match the repository binding.")
+    D.exec(db, "CREATE TABLE IF NOT EXISTS pending_rooms(name TEXT PRIMARY KEY,repository TEXT NOT NULL,files TEXT NOT NULL,nonce TEXT NOT NULL,head TEXT NOT NULL)")
     registered : String <- D.scalar(db, "SELECT CAST(count(*) AS TEXT) FROM checkouts", [])
     size : Nat <- C.number(Nat.read(registered))
-    added : String <- grow(Nat.add(1n, Nat.add(size, n)), db, repo, root, url, G.Config{base, remote, digest}, n, 0n, "[]")
+    # Each registration can occupy two different indexes via name and path.
+    # Allow one final iteration to observe that the target has been reached.
+    added : String <- grow(Nat.add(1n, Nat.add(Nat.mul(2n, size), n)), db, repo, root, url, G.Config{base, remote, digest}, n, 0n, "[]")
     report(db, repo, added)
 
 # A separate SQLite file serializes room creation across processes. Git
