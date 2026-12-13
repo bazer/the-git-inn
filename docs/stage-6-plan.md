@@ -33,7 +33,7 @@ Keep fixes separate from directory moves. Introduce the small parts of
 - [x] **A1. Distinguish local remotes that contain a colon.** Create two
   unrelated bare repositories in different directories. Give each a sibling
   clone whose remote is `../remote:main.git`. Both registrations originally
-  succeeded under one logical repository. In [remote.bend](../git/remote.bend),
+  succeeded under one logical repository. In [remote.bend](../src/git/remote.bend),
   distinguish local paths, URI addresses and SCP-style addresses before
   hashing. Resolve local paths from each clone. In [tests/sync.sh](../tests/sync.sh),
   require `remote_mismatch` on the second registration and verify that two
@@ -42,7 +42,7 @@ Keep fixes separate from directory moves. Introduce the small parts of
 
 - [x] **A2. Contain an incomplete checkout marker.** Import history for a
   missing checkout, recreate it and run `checkout add` with the wrong name.
-  [Registration](../storage/registry.bend) can leave an empty marker database. Reading
+  [Registration](../src/storage/registry.bend) can leave an empty marker database. Reading
   its missing `binding` table then aborts the entire command. Distinguish
   missing, incomplete, busy and conflicting markers. In
   [tests/discovery.sh](../tests/discovery.sh), require `status` to show the
@@ -51,8 +51,8 @@ Keep fixes separate from directory moves. Introduce the small parts of
   without deleting the lock file or taking over another pool's binding.
 
 - [x] **A3. Make imported tokens usable.** Import an active lease whose
-  synthetic token starts with `--`. The [importer](../application/legacy.bend) accepts it
-  but the [argument parser](../cli/args.bend) rejects it. Support
+  synthetic token starts with `--`. The [importer](../src/application/legacy.bend) accepts it
+  but the [argument parser](../src/cli/args.bend) rejects it. Support
   `--token=VALUE` alongside the existing syntax, splitting only at the first
   equals sign. Cover already imported leases as well as new imports.
   [tests/import.sh](../tests/import.sh) should exercise heartbeat, release and
@@ -63,7 +63,7 @@ Keep fixes separate from directory moves. Introduce the small parts of
 
 - [x] **A4. Keep legacy event identifiers private.** Use synthetic history
   where an event ID contains its reservation token or equals a different
-  active token. [History output](../application/views.bend) originally checked only exact
+  active token. [History output](../src/application/views.bend) originally checked only exact
   equality with the same event's reservation ID. Give imported events a
   stable public identifier and retain the original in private metadata.
   Cover existing imports, repeated imports, JSON, tables and watch details.
@@ -71,7 +71,7 @@ Keep fixes separate from directory moves. Introduce the small parts of
   original ID and document the public output change.
 
 - [x] **A5. Restore the terminal on errors.** Trigger a database read
-  failure after [watch.bend](../terminal/watch.bend) enters the alternate screen.
+  failure after [watch.bend](../src/terminal/watch.bend) enters the alternate screen.
   The original error path could skip `leave()`. In
   [tests/watch.py](../tests/watch.py), inject the failure independently of A2
   so the test stays meaningful after the marker fix. Check the original
@@ -81,7 +81,7 @@ Keep fixes separate from directory moves. Introduce the small parts of
 - [x] **A6. Render long details in both runtimes.** Create a claim with a
   24,000-character task and run `status --table --width 100 --details --color never`.
   The source runtime overflowed its stack while splitting the formatted
-  JSON in [screen.bend](../terminal/screen.bend). Use bounded or tail-recursive text
+  JSON in [screen.bend](../src/terminal/screen.bend). Use bounded or tail-recursive text
   processing and preserve newlines and control-character filtering.
   Extend [tests/views.sh](../tests/views.sh) with long single-line and multiline
   inputs. Compare source and native output against the same saved lease and
@@ -90,13 +90,13 @@ Keep fixes separate from directory moves. Introduce the small parts of
 ## 6B — Make error handling predictable
 
 - [x] Introduce typed results for Git failures and checkout availability.
-  Start with [sync.bend](../git/sync.bend) and [service.bend](../application/service.bend).
+  Start with [sync.bend](../src/git/sync.bend) and [service.bend](../src/application/service.bend).
   Replace empty-string success values and repeated string comparisons with
   explicit cases. Preserve codes such as `dirty_checkout`, `remote_changed`
   and `base_ahead` when writing JSON and storing errors in SQLite.
-- [x] Move process termination out of [shared helpers](../application/common.bend). Let the
+- [x] Move process termination out of [shared helpers](../src/application/common.bend). Let the
   code that owns a transaction, lock or terminal restore it before returning
-  an error. Let [main.bend](../main.bend) choose the exit code and output stream.
+  an error. Let [main.bend](../src/main.bend) choose the exit code and output stream.
 - [x] Test failures before and after the first commit and during cleanup.
   Verify that a subsequent process can acquire the lock, a saved reservation
   remains recoverable and the original diagnostic survives cleanup.
@@ -104,16 +104,16 @@ Keep fixes separate from directory moves. Introduce the small parts of
 ## 6C — Separate persistence from decisions
 
 - [x] Extract the mapping between a reservation phase and the `state` and
-  `operation` columns from [leases.bend](../storage/leases.bend). Use the same functions
+  `operation` columns from [leases.bend](../src/storage/leases.bend). Use the same functions
   in the production reader, writer and proofs. Keep the mapping independent
   of the SQLite binding so BendTT can check it.
 - [x] Separate schema creation and numbered upgrades from
-  [registry.bend](../storage/registry.bend). Compare fresh databases with databases
+  [registry.bend](../src/storage/registry.bend). Compare fresh databases with databases
   upgraded from versions 1, 2 and 3 to version 4. Check columns, defaults, constraints,
   indexes, foreign keys, active leases and event ordering. Preserve the
   rollback of schema changes during `import --dry-run`.
 - [x] Share the decision to skip a candidate or stop searching between
-  [the model](../domain/pool.bend) and [the CLI](../application/service.bend). The original CLI called
+  [the model](../src/domain/pool.bend) and [the CLI](../src/application/service.bend). The original CLI called
   `P.auto` on one candidate at a time and separately decided when to continue.
   Keep the lock and state recheck for each candidate. Test that a failed
   fetch after a saved claim leaves every later candidate untouched.
@@ -183,8 +183,8 @@ the entry point. Use these directories as a guide when splitting modules.
 - [x] Compare source and native Bend. Where the reference CLI is available,
   repeat equivalent operations on a separate pool. Use local remotes and
   the same initial commits. Keep correctness checks separate from timings.
-- [x] Investigate [watch refreshes](../terminal/watch.bend) first. The original views loaded
-  history as JSON and [decode it again](../terminal/screen.bend) before selecting visible
+- [x] Investigate [watch refreshes](../src/terminal/watch.bend) first. The original views loaded
+  history as JSON and [decode it again](../src/terminal/screen.bend) before selecting visible
   rows. Try paging by sequence, fetching new events incrementally and loading
   details on demand. Check query plans before adding indexes. Repeat the
   measurements and verify that selection, scroll position and open details

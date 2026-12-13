@@ -2,7 +2,7 @@
 set -euo pipefail
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-make --no-print-directory -n -o bin/identity -W domain/phase.bend build >"$tmp/rebuild"
+make --no-print-directory -n -o bin/identity -W src/domain/phase.bend build >"$tmp/rebuild"
 grep -q 'bash scripts/native.sh' "$tmp/rebuild"
 make --no-print-directory install DESTDIR="$tmp/stage" PREFIX="/test path"
 executable="$tmp/stage/test path/bin/git-inn"

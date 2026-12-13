@@ -17,4 +17,4 @@ case " $* " in
         GIT_INN_BUILD=$(cd "$project" && sh scripts/identity.sh "$bend")
         export GIT_INN_BUILD ;;
 esac
-exec "$bend" "$project/main.bend" -- "$@"
+exec "$bend" "$project/src/main.bend" -- "$@"

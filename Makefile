@@ -34,8 +34,7 @@ demo:
 
 build: bin/git-inn
 
-RUNTIME_DIRS := application cli domain git storage terminal
-RUNTIME := main.bend $(shell find $(RUNTIME_DIRS) -type f -name '*.bend')
+RUNTIME := $(shell find src -type f -name '*.bend')
 
 .PHONY: FORCE
 bin/identity: FORCE

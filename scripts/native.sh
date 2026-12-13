@@ -13,5 +13,5 @@ cp --parents "$@" "$tmp/"
     printf '  C.TaskIO.pure(String, "'
     sed '$!s/$/\\n/' bin/identity | tr -d '\n'
     echo '")'
-} >"$tmp/cli/build.bend"
-"$bend" "$tmp/main.bend" -o bin/git-inn
+} >"$tmp/src/cli/build.bend"
+"$bend" "$tmp/src/main.bend" -o bin/git-inn

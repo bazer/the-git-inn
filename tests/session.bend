@@ -1,6 +1,6 @@
 import Base
-import ../domain/pool.bend as P
-import ../domain/session.bend as S
+import ../src/domain/pool.bend as P
+import ../src/domain/session.bend as S
 
 def key() -> S.SessionKey:
   S.SessionKey{"/pool", "session-a"}

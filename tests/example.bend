@@ -1,5 +1,5 @@
 import Base
-import ../domain/pool.bend as P
+import ../src/domain/pool.bend as P
 
 # A local simulation. There is deliberately no Git or database access.
 def describe(decision: P.Decision) -> String:
