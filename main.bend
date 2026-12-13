@@ -1,0 +1,203 @@
+import Base
+import ./args.bend as A
+import ./common.bend as C
+import ./db.bend as D
+import ./registry.bend as R
+import ./discovery.bend as Discovery
+import ./service.bend as S
+import ./watch.bend as W
+import ./screen.bend as Screen
+import 0xd916b8d7dbe2b6ec06b01bff3ac75f31/tty.bend as T
+import ./pool.bend as P
+import ./legacy.bend as Legacy
+import ./views.bend as V
+
+def help() -> String:
+  "The Git Inn — A Bend & Breakfast for Git clones.\n\ngit inn [--pool PATH] COMMAND [--json]\n"
+  ++ "  init [--name NAME] [--time-zone IANA_ID]\n"
+  ++ "  doctor\n"
+  ++ "  import FILE --root DIR --repo REPO (--dry-run | --legacy-stopped)\n"
+  ++ "  repo add REPO [--base-branch main] [--remote origin] [--sync ff-only|none] | repo list\n"
+  ++ "  checkout add REPO PATH [--name NAME] | checkout list\n"
+  ++ "  claim NAME|auto --task TASK [--repo REPO] [--prefer NAME] [--owner ID] [--token TOKEN]\n"
+  ++ "  heartbeat NAME --token TOKEN [--owner ID]\n"
+  ++ "  release NAME --token TOKEN [--owner ID]\n"
+  ++ "  recover NAME --action claim|release --token TOKEN [--owner ID]\n"
+  ++ "  status [--repo REPO] [--details] [--stale-minutes 60] [--json --show-tokens]\n"
+  ++ "  history [NAME] [--repo REPO] [--owner ID] [--details] [--include-heartbeats] [--limit 30] [--before SEQUENCE]\n"
+  ++ "  Views: --table | --json | --watch [--interval 3]   --width COLUMNS   --color auto|always|never\n"
+  ++ "Pool: --pool, REPO_POOL, nearest pool or checkout marker. Init defaults to the current directory and UTC.\n"
+  ++ "Owner: --owner, REPO_POOL_OWNER or CODEX_THREAD_ID.\n"
+  ++ "New repositories default to ff-only. Use --sync none for local-only work. Release can switch to the base branch."
+
+def number(n: Maybe<&2, Nat>) -> IO(Nat):
+  match n:
+    case Some{+v}:
+      do IO<Nat>:
+        C.usage(Nat.is_le(v, 4294967295n), "Numeric option out of range.")
+        return v
+    case None{}:
+      C.fail(Nat, 2, "usage", "Expected an unsigned integer.")
+
+def reserve(db: U32, name: String, repo: String, prefer: String, owner: String, task: String, token: String) -> IO(String):
+  match token:
+    case "":
+      do IO<String>:
+        id : String <- D.random_id()
+        fresh : String <- D.random_id()
+        S.request(db, name, repo, prefer, P.Credentials{owner, fresh}, S.New{id, task})
+    case existing:
+      S.request(db, name, repo, prefer, P.Credentials{owner, existing}, S.Resume{task})
+
+def claim(db: U32, +a: A.Args, +name: String) -> IO(String):
+  do IO<String>:
+    A.only(a, ["--owner", "--task", "--token", "--repo", "--prefer"])
+    +auto : Bool = String.eq(name, "auto")
+    C.usage(Bool.not(auto && A.has(a, "--token")), "Resuming a claim requires an explicit checkout.")
+    C.usage(auto || Bool.not(A.has(a, "--prefer")), "--prefer requires claim auto.")
+    owner : String <- A.owner(a)
+    task : String <- A.required(a, "--task")
+    reserve(db, name, A.get(a, "--repo"), A.get(a, "--prefer"), owner, task, A.get(a, "--token"))
+
+def owned(db: U32, +a: A.Args, +name: String, job: S.Job) -> IO(String):
+  do IO<String>:
+    C.usage(Bool.not(String.eq(name, "auto")), "An explicit checkout name is required.")
+    owner : String <- A.owner(a)
+    token : String <- A.required(a, "--token")
+    S.request(db, name, "", "", P.Credentials{owner, token}, job)
+
+def interval(parts: +List<String>) -> IO(Nat):
+  match parts:
+    case secs <> Nil{}:
+      do IO<Nat>:
+        n : Nat <- number(Nat.read(secs))
+        return Nat.mul(n, 1000n)
+    case secs <> +fraction <> Nil{}:
+      do IO<Nat>:
+        C.usage(Nat.is_le(String.length(fraction), 3n) && Bool.not(String.is_empty(fraction)), "Use seconds with up to 3 decimals.")
+        n : Nat <- number(Nat.read(C.nonempty(secs, "0")))
+        ms : Nat <- number(Nat.read(String.take(fraction ++ "000", 3n)))
+        return Nat.add(Nat.mul(n, 1000n), ms)
+    case _:
+      C.fail(Nat, 2, "usage", "Invalid interval.")
+
+def show(+db: U32, +query: Screen.Query, +details: Bool, tokens: Bool, +width: Nat, +color: Bool,
+         ms: Nat, watch: Bool, table: Bool) -> IO(String):
+  match watch table:
+    case True{} _:
+      W.run(db, query, details, width, color, ms)
+    case False{} False{}:
+      Screen.data(db, query, details, tokens)
+    case False{} True{}:
+      do IO<String>:
+        dims : Maybe<&1, U32 & U32> <- T.size()
+        data : String <- Screen.data(db, query, details, False{})
+        Screen.table(db, Screen.history(query), details, data, Nat.max(40n, W.width(W.size(dims, width))), color)
+
+def view(db: U32, +a: A.Args, +history: Bool, name: String) -> IO(String):
+  do IO<String>:
+    A.only(a, List.append(&2, String, ["--repo", "--details", "--table", "--watch", "--width", "--color", "--interval"],
+      Bool.pick(+List<String>, history, ["--owner", "--limit", "--before", "--include-heartbeats"], ["--show-tokens", "--stale-minutes"])))
+    +watch : Bool = A.has(a, "--watch")
+    +json : Bool = A.has(a, "--json")
+    +tokens : Bool = A.has(a, "--show-tokens")
+    +explicit : Bool = A.has(a, "--table")
+    C.usage(json || Bool.not(tokens), "Showing tokens requires --json.")
+    C.usage(Bool.not((json && (watch || explicit)) || (watch && explicit)), "Choose one output format.")
+    C.usage(watch || Bool.not(A.has(a, "--interval")), "--interval requires --watch.")
+    +tty : Bool <- T.stdout_tty()
+    term : String <- C.env("TERM")
+    +interactive : Bool = tty && Bool.not(String.eq(term, "dumb"))
+    C.usage(Bool.not(watch) || interactive, "Watch requires an interactive terminal.")
+    +style : String = C.nonempty(A.get(a, "--color"), "auto")
+    C.usage(C.contains(["auto", "always", "never"], style), "Unknown color mode.")
+    auto : Bool <- T.color_enabled()
+    paint : Bool = String.eq(style, "always") || (interactive && auto && String.eq(style, "auto"))
+    +width : Nat <- number(Nat.read(C.nonempty(A.get(a, "--width"), "512")))
+    C.usage(Nat.is_ge(width, 40n) && Nat.is_le(width, 4096n), "Expected width 40 to 4096.")
+    +ms : Nat <- interval(String.split(C.nonempty(A.get(a, "--interval"), "3"), '.'))
+    C.usage(Nat.is_ge(ms, 100n) && Nat.is_le(ms, 3600000n), "Interval must be 0.1 to 3600 seconds.")
+    +minutes : Nat <- number(Nat.read(C.nonempty(A.get(a, "--stale-minutes"), "60")))
+    C.usage(Nat.is_gt(minutes, 0n), "--stale-minutes must be positive.")
+    limit : Nat <- number(Nat.read(C.nonempty(A.get(a, "--limit"), Bool.pick(String, watch, "0", "30"))))
+    before : String <- A.before(A.get(a, "--before"))
+    query : Screen.Query = Screen.Query{history, A.get(a, "--repo"), name, A.get(a, "--owner"), A.has(a, "--include-heartbeats"), limit, before, minutes}
+    table : Bool = Bool.not(json) && (tty || explicit || A.has(a, "--width") || A.has(a, "--color"))
+    show(db, query, A.has(a, "--details"), tokens, width, paint, ms, watch, table)
+
+def command(db: U32, +a: A.Args, words: +List<String>) -> IO(String):
+  match words:
+    case "doctor" <> Nil{}:
+      do IO<String>:
+        A.only(a, [])
+        V.doctor(db)
+    case "import" <> file <> Nil{}:
+      Legacy.run(db, a, file)
+    case "repo" <> "add" <> name <> Nil{}:
+      do IO<String>:
+        A.only(a, ["--base-branch", "--remote", "--sync"])
+        R.repo_add(db, name, C.nonempty(A.get(a, "--base-branch"), "main"),
+          C.nonempty(A.get(a, "--remote"), "origin"), A.get(a, "--sync"))
+    case "repo" <> "list" <> Nil{}:
+      do IO<String>:
+        A.only(a, [])
+        R.repo_list(db)
+    case "checkout" <> "add" <> repo <> path <> Nil{}:
+      do IO<String>:
+        A.only(a, ["--name"])
+        R.checkout_add(db, repo, path, A.get(a, "--name"))
+    case "checkout" <> "list" <> Nil{}:
+      do IO<String>:
+        A.only(a, [])
+        R.checkout_list(db)
+    case "claim" <> name <> Nil{}:
+      claim(db, a, name)
+    case "heartbeat" <> name <> Nil{}:
+      do IO<String>:
+        A.only(a, ["--owner", "--token"])
+        owned(db, a, name, S.Heartbeat{})
+    case "release" <> name <> Nil{}:
+      do IO<String>:
+        A.only(a, ["--owner", "--token"])
+        owned(db, a, name, S.Release{})
+    case "recover" <> name <> Nil{}:
+      do IO<String>:
+        A.only(a, ["--owner", "--token", "--action"])
+        +op : String <- A.required(a, "--action")
+        C.usage(C.contains(["claim", "release"], op), "Action must be claim or release.")
+        owned(db, a, name, Bool.pick(S.Job, String.eq(op, "claim"), S.Resume{""}, S.Release{}))
+    case "status" <> Nil{}:
+      view(db, a, False{}, "")
+    case "history" <> Nil{}:
+      view(db, a, True{}, "")
+    case "history" <> name <> Nil{}:
+      view(db, a, True{}, name)
+    case _:
+      C.fail(String, 2, "usage", "Unknown command or invalid arguments. Run git inn -h for help.")
+
+def dispatch(+a: A.Args, path: String, words: +List<String>, show_help: Bool, version: Bool) -> IO(String):
+  match words show_help version:
+    case _ True{} _:
+      IO.pure(String, help())
+    case _ False{} True{}:
+      IO.pure(String, "git-inn 0.5.0")
+    case Nil{} _ _:
+      IO.pure(String, help())
+    case "init" <> Nil{} _ _:
+      do IO<String>:
+        A.only(a, ["--name", "--time-zone"])
+        R.init(C.nonempty(path, "."), A.get(a, "--name"), A.get(a, "--time-zone"))
+    case args _ _:
+      do IO<String>:
+        +db : U32 <- Discovery.open(path, A.has(a, "--dry-run"))
+        out : String <- command(db, a, args)
+        D.close(db)
+        return out
+
+def main() -> IO(Unit):
+  do IO<Unit>:
+    +args : A.Args <- A.read()
+    configured : String <- C.env("REPO_POOL")
+    path : String = C.nonempty(A.get(args, "--pool"), configured)
+    out : String <- dispatch(args, path, A.words(args), A.has(args, "--help") || A.has(args, "-h"), A.has(args, "--version"))
+    IO.print(out)

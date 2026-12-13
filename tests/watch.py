@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Unix PTY integration tests; uses only disposable pools and Git repositories."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import pty
+import select
+import signal
+import struct
+import subprocess
+import sys
+import tempfile
+import termios
+import time
+
+CLI = str(Path(sys.argv[1]).resolve())
+ENV = {key: value for key, value in os.environ.items() if not key.startswith(("GIT_", "REPO_POOL"))}
+ENV.update(TERM="xterm-256color", GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1",
+           GIT_TERMINAL_PROMPT="0", GIT_ALLOW_PROTOCOL="file", NO_COLOR="1")
+
+
+def run(root, *args):
+    result = subprocess.run(args, cwd=root, env=ENV, text=True, capture_output=True, timeout=20)
+    if result.returncode:
+        raise AssertionError(f"Command failed ({result.returncode}): {result.stderr}")
+    return result.stdout
+
+
+def cli(root, *args):
+    return json.loads(run(root, CLI, *args, "--pool", str(root), "--json"))
+
+
+class Terminal:
+    def __init__(self, root, *args):
+        self.master, slave = pty.openpty()
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 18, 120, 0, 0))
+        self.before = termios.tcgetattr(slave)
+        self.slave = slave
+        self.process = subprocess.Popen([CLI, *args, "--pool", str(root)], cwd=root,
+                                        env=ENV, stdin=slave, stdout=slave, stderr=slave)
+        self.data = b""
+
+    def drain(self, timeout=.1):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if select.select([self.master], [], [], max(0, end - time.monotonic()))[0]:
+                try:
+                    chunk = os.read(self.master, 65536)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                self.data += chunk
+
+    def expect(self, text, timeout=14):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            self.drain(.1)
+            if text.encode() in self.data:
+                return
+            if self.process.poll() is not None:
+                break
+        raise AssertionError(f"Missing {text!r}; terminal tail: {self.data[-2500:]!r}")
+
+    def send(self, keys):
+        self.drain(.1)
+        self.data = b""
+        os.write(self.master, keys)
+
+    def close(self, sig=None, key=b"q"):
+        if sig:
+            self.process.send_signal(sig)
+        else:
+            self.send(key)
+        self.process.wait(timeout=5)
+        self.drain(.2)
+        assert b"\x1b[?1049l" in self.data, "Alternate screen was not restored"
+        assert b"\x1b[?25h" in self.data, "Cursor was not restored"
+        assert termios.tcgetattr(self.slave) == self.before, "Terminal input flags were not restored"
+        assert self.process.returncode == (0 if key == b"q" and not sig else 130), self.data[-2000:]
+
+    def dispose(self):
+        if self.process.poll() is None:
+            self.process.kill()
+            self.process.wait(timeout=5)
+        os.close(self.master)
+        os.close(self.slave)
+
+
+with tempfile.TemporaryDirectory(prefix="git-inn-terminal-") as temporary:
+    root = Path(temporary)
+    checkout = root / "work"
+    checkout.mkdir()
+    run(root, "git", "init", "--initial-branch=main", str(checkout))
+    run(checkout, "git", "config", "user.name", "Terminal tests")
+    run(checkout, "git", "config", "user.email", "tests@example.invalid")
+    (checkout / "README").write_text("fixture")
+    run(checkout, "git", "add", "README")
+    run(checkout, "git", "commit", "-m", "Initial")
+    cli(root, "init", "--name", "Terminal tests", "--time-zone", "Europe/Madrid")
+    cli(root, "repo", "add", "demo", "--sync", "none")
+    cli(root, "checkout", "add", "demo", str(checkout))
+    for index in range(7):
+        lease = cli(root, "claim", "work", "--owner", "terminal-owner", "--task", f"full-task-marker-{index}")
+        cli(root, "release", "work", "--owner", "terminal-owner", "--token", lease["token"])
+
+    terminal = Terminal(root, "history", "--watch", "--interval", ".15")
+    try:
+        terminal.expect("THE GIT INN")
+        terminal.expect("LIVE")
+        terminal.expect("Europe/Madrid")
+        assert b"\x1b[96m" not in terminal.data, "NO_COLOR ignored"
+        terminal.send(b"\x1b[B")
+        terminal.expect("BROWSING")
+        # A concurrent writer shifts the selected row without changing it.
+        extra = cli(root, "claim", "work", "--owner", "new", "--task", "incoming")
+        cli(root, "release", "work", "--owner", "new", "--token", extra["token"])
+        terminal.data = b""
+        terminal.expect("incoming")
+        terminal.send(b"\r")
+        terminal.expect("HISTORY DETAILS")
+        terminal.expect("full-task-marker-6")
+        terminal.expect('"sequence": 26')
+        terminal.send(b"\x1b")
+        terminal.expect("BROWSING")
+        terminal.send(b"d")
+        terminal.expect("details on")
+        terminal.expect("release_started")
+        terminal.send(b"\x1b[F")
+        terminal.expect("BROWSING")
+        terminal.send(b"\x1b[H")
+        terminal.expect("LIVE")
+        terminal.send(b"\r")
+        terminal.expect("HISTORY DETAILS")
+        terminal.send(b"l")
+        terminal.expect("LIVE")
+        terminal.data = b""
+        lease = cli(root, "claim", "work", "--owner", "another-process", "--task", "fresh-live-event")
+        terminal.expect("fresh-live-event")
+        fcntl.ioctl(terminal.master, termios.TIOCSWINSZ, struct.pack("HHHH", 12, 80, 0, 0))
+        terminal.data = b""
+        terminal.expect("LIVE")
+        terminal.close()
+        print("PASS interactive history, details, live updates, resize and terminal restoration")
+    finally:
+        terminal.dispose()
+
+    terminal = Terminal(root, "status", "--watch", "--interval", ".15")
+    try:
+        terminal.expect("claimed")
+        terminal.expect("Updated")
+        terminal.expect("Europe/Madrid")
+        terminal.expect("RECENT HISTORY")
+        terminal.close(sig=signal.SIGTERM)
+        print("PASS status watch and SIGTERM terminal restoration")
+    finally:
+        terminal.dispose()
+
+    terminal = Terminal(root, "history", "--watch")
+    try:
+        terminal.expect("LIVE")
+        terminal.close(key=b"\x03")
+        print("PASS Ctrl+C terminal restoration")
+    finally:
+        terminal.dispose()

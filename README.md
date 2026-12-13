@@ -1,0 +1,115 @@
+# 🛎️ The Git Inn
+
+*A Bend & Breakfast for Git clones.*
+
+The Git Inn lets developers and coding agents share a pool of local Git clones.
+Give each task a clean checkout, work on a branch, then return the clone for
+the next guest. If two agents ask for the last available clone at the same
+time, only one gets the reservation.
+
+```sh
+git inn status
+git inn claim auto --task "Fix the checkout flow"
+```
+
+The client runs on Linux. It uses [Bend](https://github.com/bendlang/bend)
+for the CLI, Git operations and reservation rules, with SQLite for local
+storage. It runs without a server or a background process.
+
+**Experimental · 0.5.0** — Try it with disposable, independent clones on a
+local filesystem. See the [known issues and roadmap](PLAN.md) before using
+it on a working project. Never register the same clone with two pool managers.
+
+## Install
+
+Start with [Bend 2.0.41](https://github.com/bendlang/bend/releases/tag/v2.0.41),
+Git, GNU Make, Clang 14 or newer, C development files and SQLite 3.46 or newer
+with JSON support. The [setup guide](docs/guide.md#requirements) covers the
+remaining tools and the source launcher.
+
+```sh
+git clone https://github.com/bazer/the-git-inn.git
+cd the-git-inn
+make install
+export PATH="$HOME/.local/bin:$PATH"
+git inn --version
+git inn -h
+```
+
+Git finds the installed `git-inn` executable on your `PATH`. You can also run
+`git-inn --help` directly. The compiled executable runs without Bend.
+
+## Book a room
+
+This example uses a temporary pool and a local remote. It needs `jq` to read
+the reservation. Run the blocks in the same shell.
+
+```sh
+demo=$(mktemp -d)
+git init -q -b main "$demo/seed"
+git -C "$demo/seed" config user.name Demo
+git -C "$demo/seed" config user.email demo@example.invalid
+git -C "$demo/seed" commit -q --allow-empty -m "Open the inn"
+git clone -q --bare "$demo/seed" "$demo/server.git"
+git clone -q "$demo/server.git" "$demo/room-404"
+
+export REPO_POOL="$demo/pool" REPO_POOL_OWNER=demo
+git inn init --name demo --time-zone Europe/Madrid
+git inn repo add backend
+git inn checkout add backend "$demo/room-404"
+```
+
+Push a new commit to the local remote. When you claim the clone, The Git Inn
+fetches the base branch and fast-forwards it to the new commit.
+
+```sh
+git -C "$demo/seed" commit -q --allow-empty -m "Restock the minibar"
+git -C "$demo/seed" push -q "$demo/server.git" main
+
+claim=$(git inn claim auto --repo backend --task "Fix the checkout flow")
+room=$(printf '%s' "$claim" | jq -er .checkout)
+token=$(printf '%s' "$claim" | jq -er .token)
+workdir=$(printf '%s' "$claim" | jq -er .path)
+git -C "$workdir" log -1 --oneline
+git inn status --table
+```
+
+Use the returned path for your work. Keep the token private. The owner and
+token must match for a heartbeat, recovery or release. A stale heartbeat
+never makes a room available to another guest.
+
+```sh
+git inn heartbeat "$room" --token "$token"
+git inn release "$room" --token "$token"
+git inn history "$room" --details --include-heartbeats
+unset claim token REPO_POOL REPO_POOL_OWNER
+```
+
+The demo leaves the files under `$demo`. Try `git inn status --watch` from
+inside the clone to see how pool discovery works. Press `q` to quit.
+
+## How reservations work
+
+A claim records the reservation before fetching. A release checks for local
+changes and can switch back to the base branch. Your work branches and
+commits stay in the clone. If a Git operation fails, the reservation remains
+with its owner until they [recover it](docs/guide.md#recovery).
+
+The project includes [18 reservation laws](LAWS.bend) and
+[three Git decision proofs](SYNC_PROOF.bend). BendTT checks the model.
+Integration tests exercise real Git processes, SQLite transactions, competing
+claims, crashes and the terminal.
+
+- [User guide](docs/guide.md) covers configuration, sync, watch mode, history,
+  recovery, storage and import.
+- [Example agent instructions](AGENTS.example.md) describe how to use a
+  reservation throughout a session.
+- [Development and testing](docs/guide.md#development-and-testing) explains
+  how to run the proofs and integration suites.
+- [Stage 6 plan](PLAN.md) tracks known failures, proposed fixes and new laws.
+
+## License
+
+[MIT](LICENSE) © 2026 Sebastian Öberg
+
+*Please leave your checkout as you would like to find it.*

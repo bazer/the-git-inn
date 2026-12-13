@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source "$(dirname "$0")/fixture.sh"
+
+repository c1
+"$cli" init >/dev/null
+"$cli" repo add demo --sync none >/dev/null
+"$cli" checkout add demo c1 >/dev/null
+"$cli" doctor | jq -e '.healthy and (.issues|length)==0' >/dev/null
+"$cli" status | jq -e '.[0].status=="free"' >/dev/null
+"$cli" status --table | grep -q Checkout
+"$cli" status --table --color always >colored
+grep -q $'\033\\[32m' colored
+expect_error 2 usage status --watch
+expect_error 2 usage history --table
+expect_error 2 usage history --before 0
+expect_error 2 usage status --width 10
+expect_error 2 usage history --interval 1
+expect_error 2 usage status --color sometimes
+
+# Include emoji and fullwidth letters when testing column widths.
+# User-controlled strings must not move the cursor, even in detail output.
+task=$'Read 👋 \uFF21\uFF22\nline 2\033[2J\302\23331m'
+token=$("$cli" claim c1 --task "$task" | jq -er .token)
+"$cli" status --width 52 --color never >narrow
+LC_ALL=C.UTF-8 awk 'length>52 {exit 1}' narrow
+"$cli" status --table --details --color never >detail
+if grep -q -e "$token" -e $'\033' -e $'\302\233' detail; then fail "unsafe detail output"; fi
+"$cli" status --json --color always | jq -e --arg task "$task" '.[0].lease.task==$task' >/dev/null
+echo 'PASS table width, ANSI sanitization, explicit formats and redirected JSON'
+
+touch 'c1/file π'
+changes=$(git -C c1 -c core.quotePath=false status --porcelain=v1)
+"$cli" status --details --json | jq -e --arg files "$changes" '.[0].git.changes==$files' >/dev/null
+expect_error 4 release_blocked release c1 --token "$token"
+rc=0
+"$cli" doctor >report || rc=$?
+[[ $rc == 4 ]]
+jq -e '(.healthy|not) and (.issues[0]|contains("blocked"))' report >/dev/null
+rm 'c1/file π'
+"$cli" recover c1 --action release --token "$token" >/dev/null
+cursor=$("$cli" history --limit 1 | jq -er '.[0].sequence')
+"$cli" history --before "$cursor" --limit 1 | jq -e 'length==1 and .[0].event=="blocked"' >/dev/null
+"$cli" history --before "$cursor" --details --limit 1 | jq -e '.[0].event=="release_started"' >/dev/null
+"$cli" doctor | jq -e '.healthy' >/dev/null
+echo 'PASS doctor, changed files, filtered history pagination and recovery'

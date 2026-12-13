@@ -1,0 +1,14 @@
+#!/bin/sh
+# Keep the caller's working directory. -- separates Bend's options from ours.
+set -eu
+export BEND_NO_TELEMETRY=1
+project=$(dirname "$(realpath "$0")")
+# The Bun signal handler used by --watch needs local C development files.
+if [ -d "$project/.tools/clang/include" ]; then
+    export C_INCLUDE_PATH="$project/.tools/clang/include:$project/.tools/clang/lib64/clang/23/include${C_INCLUDE_PATH:+:$C_INCLUDE_PATH}"
+    export LIBRARY_PATH="$project/.tools/clang/lib64${LIBRARY_PATH:+:$LIBRARY_PATH}"
+fi
+if [ -x "$project/.tools/bin/bend" ]; then
+    exec "$project/.tools/bin/bend" "$project/main.bend" -- "$@"
+fi
+exec bend "$project/main.bend" -- "$@"
