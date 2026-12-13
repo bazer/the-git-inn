@@ -1,16 +1,16 @@
 import Base
-import ./args.bend as A
-import ./common.bend as C
-import ./db.bend as D
-import ./registry.bend as R
-import ./discovery.bend as Discovery
-import ./service.bend as S
-import ./watch.bend as W
-import ./screen.bend as Screen
+import ./cli/args.bend as A
+import ./application/common.bend as C
+import ./storage/db.bend as D
+import ./storage/registry.bend as R
+import ./application/discovery.bend as Discovery
+import ./application/service.bend as S
+import ./terminal/watch.bend as W
+import ./terminal/screen.bend as Screen
 import 0xd916b8d7dbe2b6ec06b01bff3ac75f31/tty.bend as T
-import ./pool.bend as P
-import ./legacy.bend as Legacy
-import ./views.bend as V
+import ./domain/pool.bend as P
+import ./application/legacy.bend as Legacy
+import ./application/views.bend as V
 
 def help() -> String:
   "The Git Inn — A Bend & Breakfast for Git clones.\n\ngit inn [--pool PATH] COMMAND [--json]\n"
@@ -23,6 +23,7 @@ def help() -> String:
   ++ "  heartbeat NAME --token TOKEN [--owner ID]\n"
   ++ "  release NAME --token TOKEN [--owner ID]\n"
   ++ "  recover NAME --action claim|release --token TOKEN [--owner ID]\n"
+  ++ "  Use --token=VALUE for tokens starting with --.\n"
   ++ "  status [--repo REPO] [--details] [--stale-minutes 60] [--json --show-tokens]\n"
   ++ "  history [NAME] [--repo REPO] [--owner ID] [--details] [--include-heartbeats] [--limit 30] [--before SEQUENCE]\n"
   ++ "  Views: --table | --json | --watch [--interval 3]   --width COLUMNS   --color auto|always|never\n"
@@ -30,27 +31,27 @@ def help() -> String:
   ++ "Owner: --owner, REPO_POOL_OWNER or CODEX_THREAD_ID.\n"
   ++ "New repositories default to ff-only. Use --sync none for local-only work. Release can switch to the base branch."
 
-def number(n: Maybe<&2, Nat>) -> IO(Nat):
+def number(n: Maybe<&2, Nat>) -> C.TaskIO(Nat):
   match n:
     case Some{+v}:
-      do IO<Nat>:
+      do C.TaskIO<Nat>:
         C.usage(Nat.is_le(v, 4294967295n), "Numeric option out of range.")
         return v
     case None{}:
       C.fail(Nat, 2, "usage", "Expected an unsigned integer.")
 
-def reserve(db: U32, name: String, repo: String, prefer: String, owner: String, task: String, token: String) -> IO(String):
+def reserve(db: U32, name: String, repo: String, prefer: String, owner: String, task: String, token: String) -> C.TaskIO(String):
   match token:
     case "":
-      do IO<String>:
+      do C.TaskIO<String>:
         id : String <- D.random_id()
         fresh : String <- D.random_id()
         S.request(db, name, repo, prefer, P.Credentials{owner, fresh}, S.New{id, task})
     case existing:
       S.request(db, name, repo, prefer, P.Credentials{owner, existing}, S.Resume{task})
 
-def claim(db: U32, +a: A.Args, +name: String) -> IO(String):
-  do IO<String>:
+def claim(db: U32, +a: A.Args, +name: String) -> C.TaskIO(String):
+  do C.TaskIO<String>:
     A.only(a, ["--owner", "--task", "--token", "--repo", "--prefer"])
     +auto : Bool = String.eq(name, "auto")
     C.usage(Bool.not(auto && A.has(a, "--token")), "Resuming a claim requires an explicit checkout.")
@@ -59,21 +60,21 @@ def claim(db: U32, +a: A.Args, +name: String) -> IO(String):
     task : String <- A.required(a, "--task")
     reserve(db, name, A.get(a, "--repo"), A.get(a, "--prefer"), owner, task, A.get(a, "--token"))
 
-def owned(db: U32, +a: A.Args, +name: String, job: S.Job) -> IO(String):
-  do IO<String>:
+def owned(db: U32, +a: A.Args, +name: String, job: S.Job) -> C.TaskIO(String):
+  do C.TaskIO<String>:
     C.usage(Bool.not(String.eq(name, "auto")), "An explicit checkout name is required.")
     owner : String <- A.owner(a)
     token : String <- A.required(a, "--token")
     S.request(db, name, "", "", P.Credentials{owner, token}, job)
 
-def interval(parts: +List<String>) -> IO(Nat):
+def interval(parts: +List<String>) -> C.TaskIO(Nat):
   match parts:
     case secs <> Nil{}:
-      do IO<Nat>:
+      do C.TaskIO<Nat>:
         n : Nat <- number(Nat.read(secs))
         return Nat.mul(n, 1000n)
     case secs <> +fraction <> Nil{}:
-      do IO<Nat>:
+      do C.TaskIO<Nat>:
         C.usage(Nat.is_le(String.length(fraction), 3n) && Bool.not(String.is_empty(fraction)), "Use seconds with up to 3 decimals.")
         n : Nat <- number(Nat.read(C.nonempty(secs, "0")))
         ms : Nat <- number(Nat.read(String.take(fraction ++ "000", 3n)))
@@ -82,20 +83,20 @@ def interval(parts: +List<String>) -> IO(Nat):
       C.fail(Nat, 2, "usage", "Invalid interval.")
 
 def show(+db: U32, +query: Screen.Query, +details: Bool, tokens: Bool, +width: Nat, +color: Bool,
-         ms: Nat, watch: Bool, table: Bool) -> IO(String):
+         ms: Nat, watch: Bool, table: Bool) -> C.TaskIO(String):
   match watch table:
     case True{} _:
       W.run(db, query, details, width, color, ms)
     case False{} False{}:
       Screen.data(db, query, details, tokens)
     case False{} True{}:
-      do IO<String>:
-        dims : Maybe<&1, U32 & U32> <- T.size()
+      do C.TaskIO<String>:
+        dims : Maybe<&1, U32 & U32> <- C.lift(Maybe<&1, U32 & U32>, T.size())
         data : String <- Screen.data(db, query, details, False{})
         Screen.table(db, Screen.history(query), details, data, Nat.max(40n, W.width(W.size(dims, width))), color)
 
-def view(db: U32, +a: A.Args, +history: Bool, name: String) -> IO(String):
-  do IO<String>:
+def view(db: U32, +a: A.Args, +history: Bool, name: String) -> C.TaskIO(String):
+  do C.TaskIO<String>:
     A.only(a, List.append(&2, String, ["--repo", "--details", "--table", "--watch", "--width", "--color", "--interval"],
       Bool.pick(+List<String>, history, ["--owner", "--limit", "--before", "--include-heartbeats"], ["--show-tokens", "--stale-minutes"])))
     +watch : Bool = A.has(a, "--watch")
@@ -105,13 +106,13 @@ def view(db: U32, +a: A.Args, +history: Bool, name: String) -> IO(String):
     C.usage(json || Bool.not(tokens), "Showing tokens requires --json.")
     C.usage(Bool.not((json && (watch || explicit)) || (watch && explicit)), "Choose one output format.")
     C.usage(watch || Bool.not(A.has(a, "--interval")), "--interval requires --watch.")
-    +tty : Bool <- T.stdout_tty()
+    +tty : Bool <- C.lift(Bool, T.stdout_tty())
     term : String <- C.env("TERM")
     +interactive : Bool = tty && Bool.not(String.eq(term, "dumb"))
     C.usage(Bool.not(watch) || interactive, "Watch requires an interactive terminal.")
     +style : String = C.nonempty(A.get(a, "--color"), "auto")
     C.usage(C.contains(["auto", "always", "never"], style), "Unknown color mode.")
-    auto : Bool <- T.color_enabled()
+    auto : Bool <- C.lift(Bool, T.color_enabled())
     paint : Bool = String.eq(style, "always") || (interactive && auto && String.eq(style, "auto"))
     +width : Nat <- number(Nat.read(C.nonempty(A.get(a, "--width"), "512")))
     C.usage(Nat.is_ge(width, 40n) && Nat.is_le(width, 4096n), "Expected width 40 to 4096.")
@@ -125,43 +126,41 @@ def view(db: U32, +a: A.Args, +history: Bool, name: String) -> IO(String):
     table : Bool = Bool.not(json) && (tty || explicit || A.has(a, "--width") || A.has(a, "--color"))
     show(db, query, A.has(a, "--details"), tokens, width, paint, ms, watch, table)
 
-def command(db: U32, +a: A.Args, words: +List<String>) -> IO(String):
+def command(db: U32, +a: A.Args, words: +List<String>) -> C.TaskIO(String):
   match words:
     case "doctor" <> Nil{}:
-      do IO<String>:
+      do C.TaskIO<String>:
         A.only(a, [])
         V.doctor(db)
-    case "import" <> file <> Nil{}:
-      Legacy.run(db, a, file)
     case "repo" <> "add" <> name <> Nil{}:
-      do IO<String>:
+      do C.TaskIO<String>:
         A.only(a, ["--base-branch", "--remote", "--sync"])
         R.repo_add(db, name, C.nonempty(A.get(a, "--base-branch"), "main"),
           C.nonempty(A.get(a, "--remote"), "origin"), A.get(a, "--sync"))
     case "repo" <> "list" <> Nil{}:
-      do IO<String>:
+      do C.TaskIO<String>:
         A.only(a, [])
         R.repo_list(db)
     case "checkout" <> "add" <> repo <> path <> Nil{}:
-      do IO<String>:
+      do C.TaskIO<String>:
         A.only(a, ["--name"])
         R.checkout_add(db, repo, path, A.get(a, "--name"))
     case "checkout" <> "list" <> Nil{}:
-      do IO<String>:
+      do C.TaskIO<String>:
         A.only(a, [])
         R.checkout_list(db)
     case "claim" <> name <> Nil{}:
       claim(db, a, name)
     case "heartbeat" <> name <> Nil{}:
-      do IO<String>:
+      do C.TaskIO<String>:
         A.only(a, ["--owner", "--token"])
         owned(db, a, name, S.Heartbeat{})
     case "release" <> name <> Nil{}:
-      do IO<String>:
+      do C.TaskIO<String>:
         A.only(a, ["--owner", "--token"])
         owned(db, a, name, S.Release{})
     case "recover" <> name <> Nil{}:
-      do IO<String>:
+      do C.TaskIO<String>:
         A.only(a, ["--owner", "--token", "--action"])
         +op : String <- A.required(a, "--action")
         C.usage(C.contains(["claim", "release"], op), "Action must be claim or release.")
@@ -175,29 +174,47 @@ def command(db: U32, +a: A.Args, words: +List<String>) -> IO(String):
     case _:
       C.fail(String, 2, "usage", "Unknown command or invalid arguments. Run git inn -h for help.")
 
-def dispatch(+a: A.Args, path: String, words: +List<String>, show_help: Bool, version: Bool) -> IO(String):
+def dispatch(+a: A.Args, path: String, words: +List<String>, show_help: Bool, version: Bool) -> C.TaskIO(String):
   match words show_help version:
     case _ True{} _:
-      IO.pure(String, help())
+      C.TaskIO.pure(String, help())
     case _ False{} True{}:
-      IO.pure(String, "git-inn 0.5.0")
+      C.TaskIO.pure(String, "git-inn 0.5.0")
     case Nil{} _ _:
-      IO.pure(String, help())
+      C.TaskIO.pure(String, help())
     case "init" <> Nil{} _ _:
-      do IO<String>:
+      do C.TaskIO<String>:
         A.only(a, ["--name", "--time-zone"])
         R.init(C.nonempty(path, "."), A.get(a, "--name"), A.get(a, "--time-zone"))
+    case "import" <> file <> Nil{} _ _:
+      do C.TaskIO<String>:
+        +db : U32 <- Discovery.locate(path)
+        C.finally(String, Legacy.run(db, a, file), D.close(db))
+    case "import" <> _ _ _:
+      C.fail(String, 2, "usage", "Expected one import file.")
     case args _ _:
-      do IO<String>:
+      do C.TaskIO<String>:
         +db : U32 <- Discovery.open(path, A.has(a, "--dry-run"))
-        out : String <- command(db, a, args)
-        D.close(db)
-        return out
+        C.finally(String, command(db, a, args), D.close(db))
 
-def main() -> IO(Unit):
-  do IO<Unit>:
+def execute() -> C.TaskIO(String):
+  do C.TaskIO<String>:
     +args : A.Args <- A.read()
     configured : String <- C.env("REPO_POOL")
     path : String = C.nonempty(A.get(args, "--pool"), configured)
     out : String <- dispatch(args, path, A.words(args), A.has(args, "--help") || A.has(args, "-h"), A.has(args, "--version"))
-    IO.print(out)
+    return out
+
+def finish(result: Result<&1, &1, C.Problem, String>) -> IO(Unit):
+  match result:
+    case Done{out}:
+      IO.print(out)
+    case Fail{C.Diagnostic{status, message}}:
+      IO.die(Unit, status, message)
+    case Fail{C.Unhealthy{report}}:
+      do IO<Unit>:
+        IO.print(report)
+        IO.exit(4)
+
+def main() -> IO(Unit):
+  IO.bind(Result<&1, &1, C.Problem, String>, Unit, execute(), finish)

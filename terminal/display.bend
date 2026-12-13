@@ -21,12 +21,18 @@ def safe_char(+c: Char) -> Char:
     || (U32.is_ge(n, 8232) && U32.is_le(n, 8238)) || (U32.is_ge(n, 8294) && U32.is_le(n, 8297))
   Bool.pick(Char, control, ' ', c)
 
-def safe(text: String) -> String:
+# Tail recursion keeps long tasks safe in the source runtime. Only
+# json_pretty's structural newlines survive in a detail block.
+def sanitize(text: String, +multiline: Bool, acc: String) -> String:
   match text:
     case SNil{}:
-      ""
-    case SCon{c, rest}:
-      SCon{safe_char(c), safe(rest)}
+      String.reverse(acc)
+    case SCon{+c, rest}:
+      next = Bool.pick(Char, multiline && Char.is_eq(c, '\n'), c, safe_char(c))
+      sanitize(rest, multiline, SCon{next, acc})
+
+def safe(text: String) -> String:
+  sanitize(text, False{}, "")
 
 def fit(xs: +List<String>, +room: Nat) -> String:
   match xs:

@@ -8,24 +8,32 @@ PREFIX ?= $(HOME)/.local
 DESTDIR ?=
 REFERENCE_CLI ?=
 
-.PHONY: test verify demo build install integration integration-native integration-cli compare
+.PHONY: mutation test verify demo build install integration integration-native integration-cli compare
 
 test:
-	$(BEND) PROOF.bend
-	$(BEND) SYNC_PROOF.bend
-	$(BEND) tests.bend
+	$(BEND) proofs/PROOF.bend
+	$(BEND) proofs/SYNC_PROOF.bend
+	$(BEND) tests/tests.bend
+	$(BEND) tests/cleanup.bend
 
 verify:
-	$(BEND) PROOF.bend --verdict
-	$(BEND) SYNC_PROOF.bend --verdict
-	$(BEND) tests.bend
+	$(BEND) proofs/PROOF.bend --verdict
+	$(BEND) proofs/SYNC_PROOF.bend --verdict
+	$(BEND) tests/tests.bend
+	$(BEND) tests/cleanup.bend
+
+mutation:
+	bash tests/mutation.sh "$(BEND)"
 
 demo:
-	$(BEND) example.bend
+	$(BEND) tests/example.bend
 
 build: bin/git-inn
 
-bin/git-inn: $(wildcard *.bend) Makefile
+RUNTIME_DIRS := application cli domain git storage terminal
+RUNTIME := main.bend $(shell find $(RUNTIME_DIRS) -type f -name '*.bend')
+
+bin/git-inn: $(RUNTIME) Makefile
 	mkdir -p bin
 	PATH="$(CURDIR)/.tools/bin:$$PATH" $(BEND) main.bend -o $@
 
@@ -43,12 +51,14 @@ integration-native: build
 	$(MAKE) integration-cli CLI=./bin/git-inn
 
 CLI ?= ./git-inn
-integration-cli:
-	bash tests/integration.sh "$(CLI)"
-	bash tests/sync.sh "$(CLI)"
-	bash tests/fetch.sh "$(CLI)"
-	bash tests/import.sh "$(CLI)"
-	bash tests/views.sh "$(CLI)"
-	bash tests/discovery.sh "$(CLI)"
-	bash tests/zones.sh "$(CLI)"
+SUITES := integration sync fetch migrations import views discovery zones watch
+CHECKS := $(addprefix check-,$(SUITES))
+.PHONY: $(CHECKS)
+
+integration-cli: $(CHECKS)
+
+check-watch:
 	python3 tests/watch.py "$(CLI)"
+
+$(filter-out check-watch,$(CHECKS)): check-%:
+	bash "tests/$*.sh" "$(CLI)"

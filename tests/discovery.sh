@@ -63,3 +63,48 @@ inode=$(stat -c %i "clone π/$marker")
 (cd shortcut && "$cli" release c1 --token "$token") | jq -e '.status=="free"' >/dev/null
 [[ $(sql 'SELECT count(*) FROM leases') == 0 ]]
 echo 'PASS marker verification before migration and in-place v3 upgrade with a live lease'
+
+export REPO_POOL="$tmp/recovery"
+"$cli" init >/dev/null
+"$cli" repo add demo --sync none >/dev/null
+mkdir rooms
+cat >missing.json <<'JSON'
+{"version":1,"leases":{},"history":[{"id":"e","repo":"lost","event":"released","reservation_id":"old",
+"owner":"demo","task":"Archive","at":"2020-03-04T08:12:35Z"}]}
+JSON
+"$cli" import missing.json --root rooms --repo demo --legacy-stopped >/dev/null
+repository rooms/lost
+repository rooms/ready
+"$cli" checkout add demo rooms/ready >/dev/null
+expect_error 2 checkout_exists checkout add demo rooms/lost --name wrong
+inode=$(stat -c %i "rooms/lost/$marker")
+"$cli" status | jq -e '.[0].status=="unavailable" and .[0].note=="binding_incomplete" and .[1].status=="free"' >/dev/null
+rc=0
+"$cli" doctor >report || rc=$?
+[[ $rc == 4 ]]
+jq -e '.issues==["lost unavailable binding_incomplete"]' report >/dev/null
+"$cli" claim auto --task sibling | jq -e '.checkout=="ready"' >/dev/null
+"$cli" checkout add demo rooms/lost >/dev/null
+[[ $(stat -c %i "rooms/lost/$marker") == "$inode" ]]
+"$cli" doctor | jq -e '.healthy' >/dev/null
+expect_error 3 checkout_registered --pool "$pool" checkout add backend rooms/lost
+"$cli" doctor | jq -e '.healthy' >/dev/null
+echo 'PASS isolated incomplete marker and in-place registration retry'
+
+python3 - "$cli" "rooms/lost/$marker" <<'PYTHON'
+import json
+import sqlite3
+import subprocess
+import sys
+
+cli, marker = sys.argv[1:]
+with sqlite3.connect(marker) as lock:
+    lock.execute("BEGIN EXCLUSIVE")
+    status = json.loads(subprocess.check_output([cli, "status", "--json"]))
+    assert status[0]["note"] == "busy" and status[1]["status"] == "claimed"
+    result = subprocess.run([cli, "claim", "lost", "--task", "busy"], capture_output=True)
+    assert result.returncode == 3 and json.loads(result.stderr)["error"]["code"] == "busy"
+    lock.rollback()
+PYTHON
+"$cli" doctor | jq -e '.healthy' >/dev/null
+echo 'PASS an exclusive marker lock is temporary and local to its checkout'

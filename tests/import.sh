@@ -12,14 +12,14 @@ cat >pool.json <<'JSON'
 {
   "version":1,"custom":true,
   "leases":{
-    "c1":{"state":"claimed","token":"old-secret","owner":"demo","task":"Restore café menu",
+    "c1":{"state":"claimed","token":"--old=secret==","owner":"demo","task":"Restore café menu",
           "claimed_at":"2020-03-04T10:12:34+02:00","updated_at":"2020-03-04T10:13:34.125+02:00"},
-    "lost":{"state":"blocked","operation":"claim","token":"lost-secret","owner":"demo","task":"Recovery",
+    "lost":{"state":"blocked","operation":"claim","token":"--lost=secret","owner":"demo","task":"Recovery",
             "claimed_at":"2020-03-04T10:12:34Z","updated_at":"2020-03-04T10:15:34Z"}
   },
   "history":[
-    {"id":"e1","repo":"c1","event":"claimed","reservation_id":"old-secret","owner":"demo","task":"Restore café menu","at":"2020-03-04T08:12:34Z","custom":{"ok":true}},
-    {"id":"e2","repo":"archive","event":"released","reservation_id":"archive-secret","owner":"demo","task":"Older","at":"2020-03-04T08:12:35Z"}
+    {"id":"prefix--old=secret==suffix","repo":"c1","event":"claimed","reservation_id":"--old=secret==","owner":"demo","task":"Restore café menu","at":"2020-03-04T08:12:34Z","custom":{"ok":true}},
+    {"id":"--old=secret==","repo":"archive","event":"released","reservation_id":"archive-secret","owner":"demo","task":"Older","at":"2020-03-04T08:12:35Z"}
   ]
 }
 JSON
@@ -41,13 +41,18 @@ echo 'PASS dry run leaves schema v2 intact until the next regular open'
 
 expect_error 2 cutover_required import pool.json "${options[@]}"
 expect_error 2 cutover_required import pool.json "${options[@]}" --dry-run --legacy-stopped
-for change in '.version=2' '.leases.c1.state="invalid"' '.leases.c1.token="lost-secret"' \
-    '.history[0].at="not a date"' 'del(.history[0].owner)' '.history[1].id="e1"' '.leases.lost.operation="invalid"'; do
+for change in '.version=2' '.leases.c1.state="invalid"' '.leases.c1.token="--lost=secret"' \
+    '.history[0].at="not a date"' 'del(.history[0].owner)' '.history[1].id=.history[0].id' '.leases.lost.operation="invalid"'; do
     jq "$change" pool.json >bad
     expect_error 2 invalid_import import bad "${options[@]}" --legacy-stopped
 done
 sed 's/"version":1/"version":1,"version":1/' original >bad
 expect_error 2 invalid_import import bad "${options[@]}" --dry-run
+for value in '"\u0000"' '"\u000b"' '("z" * 131072)'; do
+    jq ".leases.c1.token=$value" original >bad
+    expect_error 2 invalid_import import bad "${options[@]}" --dry-run
+    expect_error 2 invalid_import import bad "${options[@]}" --legacy-stopped
+done
 ln -s .. clones/lost
 expect_error 2 usage import pool.json "${options[@]}" --legacy-stopped
 rm clones/lost
@@ -67,14 +72,22 @@ sql 'DROP TRIGGER stop_import'
 (cd clones/c1 && unset REPO_POOL && "$cli" history --json --details) | cmp events -
 ! grep -q 'secret' state events || fail 'legacy token in public output'
 jq -e '.[0].status=="unavailable" and .[1].lease.updated_at=="2020-03-04T08:13:34.125Z" and .[1].stale and .[2].status=="blocked" and .[3].status=="free"' state >/dev/null
-jq -e --arg id "$(jq -er '.[1].lease.reservation_id' state)" '.[1].id=="e1" and .[1].reservation_id==$id and .[0].id=="e2"' events >/dev/null
-[[ $(sql "SELECT source_json->>'$.custom.ok' FROM events WHERE source_id='e1'") == 1 ]]
+jq -e --arg id "$(jq -er '.[1].lease.reservation_id' state)" '.[1].id=="legacy-1" and .[1].reservation_id==$id and .[0].id=="legacy-2"' events >/dev/null
+[[ $(sql "SELECT source_json->>'$.custom.ok' FROM events WHERE source_id='prefix--old=secret==suffix'") == 1 ]]
 [[ $(sql "SELECT metadata->>'$.custom' FROM imports") == 1 ]]
-"$cli" release c1 --owner demo --token old-secret >/dev/null
+# Reopening an existing import uses the same public projection.
+"$cli" import pool.json "${options[@]}" --legacy-stopped | jq -e '.already_imported' >/dev/null
+"$cli" history --details | cmp events -
+"$cli" history --table --details >table
+! grep -q 'secret' table || fail 'private identifier in history table'
+expect_error 2 usage heartbeat c1 --owner demo --token=
+expect_error 2 usage heartbeat c1 --owner demo --token=--old=secret== --token x
+"$cli" heartbeat c1 --owner demo --token=--old=secret== | jq -e '.state=="claimed"' >/dev/null
+"$cli" release c1 --owner demo --token=--old=secret== >/dev/null
 repository clones/lost
 "$cli" checkout add demo clones/lost >/dev/null
-"$cli" recover lost --owner demo --token lost-secret --action claim | jq -e '.state=="claimed"' >/dev/null
-"$cli" release lost --owner demo --token lost-secret >/dev/null
+"$cli" recover lost --owner demo --token=--lost=secret --action claim | jq -e '.state=="claimed"' >/dev/null
+"$cli" release lost --owner demo --token=--lost=secret >/dev/null
 "$cli" import pool.json "${options[@]}" --legacy-stopped | jq -e '.already_imported' >/dev/null
 [[ $(sql 'SELECT count(*) FROM leases') == 0 ]]
 expect_error 2 import_exists import pool.json --root clones --repo empty --dry-run

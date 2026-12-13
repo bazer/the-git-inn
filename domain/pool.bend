@@ -42,6 +42,13 @@ type Decision is Data:
   Applied{state: State, event: LeaseEvent}
   Rejected{reason: Reason}
 
+def event(decision: Decision) -> Maybe<LeaseEvent>:
+  match decision:
+    case Applied{_, entry}:
+      Some{entry}
+    case Rejected{_}:
+      None{}
+
 def next(before: State, decision: Decision) -> State:
   match decision:
     case Applied{state, _}:
@@ -181,16 +188,28 @@ type Selection is Data:
   Stopped{reason: Reason}
   Selected{name: String, state: State, event: LeaseEvent}
 
-def select(name: String, decision: Decision, rest: Unit -> Selection) -> Selection:
+# Only an unavailable candidate permits a search to continue. Once the
+# decision is applied, later candidates must never see the request.
+def skip(decision: Decision) -> Bool:
   match decision:
     case Rejected{Reserved{}}:
-      rest(Unit{})
+      True{}
     case Rejected{NotReady{}}:
+      True{}
+    case _:
+      False{}
+
+def choose(advance: Bool, name: String, decision: Decision, rest: Unit -> Selection) -> Selection:
+  match advance decision:
+    case True{} _:
       rest(Unit{})
-    case Rejected{reason}:
+    case False{} Rejected{reason}:
       Stopped{reason}
-    case Applied{state, event}:
+    case False{} Applied{state, event}:
       Selected{name, state, event}
+
+def select(name: String, +decision: Decision, rest: Unit -> Selection) -> Selection:
+  choose(skip(decision), name, decision, rest)
 
 def auto(xs: List<Candidate>, +lease: Lease) -> Selection:
   match xs:

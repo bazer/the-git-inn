@@ -1,12 +1,11 @@
 import Base
+import ../domain/readiness.bend as G
+import ../application/common.bend as C
 import ./local.bend as Git
 
 # An empty remote means a local-only repo. Never put a URL in this value.
-type Config is Data:
-  Config{base: String, remote: String, identity: String}
-
-def base(config: Config) -> String:
-  Config{branch, _, _} = config
+def base(config: G.Config) -> String:
+  G.Config{branch, _, _} = config
   branch
 
 def upstream(remote: String, branch: String) -> String:
@@ -29,75 +28,75 @@ def authority(s: String, acc: String) -> String:
     case SCon{c, more}:
       authority(more, SCon{c, acc})
 
-def normalize(+url: String, path: String, prefix: String) -> IO(String):
+def normalize(+url: String, path: String, prefix: String) -> C.TaskIO(String):
   match prefix:
     case "":
-      do IO<String>:
+      do C.TaskIO<String>:
         local : String = Bool.pick(String, String.starts_with(url, "/"), url, path ++ "/" ++ url)
         r : Git.Output <- Git.run("realpath", ["-m", "--", local])
         return Git.line(r)
     case +scheme:
       +start = scheme ++ "://"
-      IO.pure(String, Bool.pick(String, String.starts_with(url, start),
+      C.TaskIO.pure(String, Bool.pick(String, String.starts_with(url, start),
         start ++ authority(String.drop(url, String.length(start)), ""), url))
 
+# Git treats a colon as an SCP separator only before the first slash.
+# A URI has a scheme followed by ://. Both network forms stay independent
+# of the checkout path, while local paths are resolved from that checkout.
 def prefix(parts: +List<String>) -> String:
   match parts:
-    case first <> Con{_, _}:
-      first
+    case +first <> Con{_, _}:
+      Bool.pick(String, String.contains(first, "/"), "", first)
     case _:
       ""
 
 # Hash on stdin. Never expose a remote URL or Git diagnostic in the pool,
 # command arguments, status, history or errors.
-def digest(+url: String, path: String, valid: Bool) -> IO(String):
+def digest(+url: String, path: String, valid: Bool) -> C.TaskIO(String):
   match valid:
     case False{}:
-      IO.pure(String, "")
+      C.TaskIO.pure(String, "")
     case True{}:
-      do IO<String>:
+      do C.TaskIO<String>:
         +value : String <- normalize(url, path, prefix(String.split(url, ':')))
         hash : Git.Output <- Git.process("sha256sum", [], value, 15000)
         +hex : String = String.take(Git.line(hash), 64n)
         return Bool.pick(String, Bool.not(String.is_empty(value)) && Nat.is_eq(String.length(hex), 64n), hex, "")
 
-def identity(+path: String, remote: String) -> IO(String):
+def identity(+path: String, remote: String) -> C.TaskIO(String):
   match remote:
     case "":
-      IO.pure(String, "")
+      C.TaskIO.pure(String, "")
     case name:
-      do IO<String>:
+      do C.TaskIO<String>:
         r : Git.Output <- Git.git(path, ["remote", "get-url", name])
         +url : String = Git.line(r)
         digest(url, path, Bool.not(String.is_empty(url) || String.contains(url, "\n") || String.contains(url, "\r")))
 
-type Tracking is Data:
-  Tracking{problem: String, upstream: String, tip: String, ahead: String, behind: String}
+def unknown(reason: G.Check) -> G.Tracking:
+  G.Tracking{reason, "", "", "", ""}
 
-def unknown(reason: String) -> Tracking:
-  Tracking{reason, "", "", "", ""}
-
-def distance(ref: String, tip: String, fields: +List<String>) -> Tracking:
+def distance(ref: String, tip: String, fields: +List<String>) -> G.Tracking:
   match fields:
     case +ahead <> behind <> Nil{}:
-      reason = Bool.pick(String, String.eq(ahead, "0"), "", "base_ahead")
-      Tracking{reason, ref, tip, ahead, behind}
+      reason = Bool.pick(G.Check, String.eq(ahead, "0"), G.Eligible{}, G.Ineligible{G.BaseAhead{}})
+      G.Tracking{reason, ref, tip, ahead, behind}
     case _:
-      unknown("upstream_invalid")
+      unknown(G.Ineligible{G.UpstreamInvalid{}})
 
-def compare(path: String, local: String, +ref: String, +tip: String, valid: Bool) -> IO(Tracking):
+def compare(path: String, local: String, +ref: String, +tip: String, valid: Bool) -> C.TaskIO(G.Tracking):
   match valid:
     case False{}:
-      IO.pure(Tracking, unknown("upstream_invalid"))
+      C.TaskIO.pure(G.Tracking, unknown(G.Ineligible{G.UpstreamInvalid{}}))
     case True{}:
-      do IO<Tracking>:
+      do C.TaskIO<G.Tracking>:
         counts : Git.Output <- Git.git(path, ["rev-list", "--left-right", "--count", local ++ "..." ++ tip])
         return distance(ref, tip, String.split(Git.line(counts), '\t'))
 
 # Check the actual mapping in addition to the configured remote and merge
 # ref. Reject symbolic destinations before writing the tracking ref.
-def tracking(+path: String, +branch: String, +name: String, +local: String) -> IO(Tracking):
-  do IO<Tracking>:
+def tracking(+path: String, +branch: String, +name: String, +local: String) -> C.TaskIO(G.Tracking):
+  do C.TaskIO<G.Tracking>:
     +source : String = "refs/heads/" ++ branch
     +ref : String = upstream(name, branch)
     remote : Git.Output <- Git.git(path, ["config", "--get-all", "branch." ++ branch ++ ".remote"])
@@ -112,12 +111,12 @@ def tracking(+path: String, +branch: String, +name: String, +local: String) -> I
       && Bool.not(String.is_empty(tip) || String.is_empty(local))
     compare(path, local, ref, tip, valid)
 
-def inspect(+path: String, local: String, config: Config) -> IO(Tracking):
+def inspect(+path: String, local: String, config: G.Config) -> C.TaskIO(G.Tracking):
   match config:
-    case Config{_, "", _}:
-      IO.pure(Tracking, unknown(""))
-    case Config{branch, +name, expected}:
-      do IO<Tracking>:
+    case G.Config{_, "", _}:
+      C.TaskIO.pure(G.Tracking, unknown(G.Eligible{}))
+    case G.Config{branch, +name, expected}:
+      do C.TaskIO<G.Tracking>:
         +actual : String <- identity(path, name)
         valid : Bool = Bool.not(String.is_empty(actual)) && String.eq(actual, expected)
-        Bool.pick(IO(Tracking), valid, tracking(path, branch, name, local), IO.pure(Tracking, unknown("remote_changed")))
+        Bool.pick(C.TaskIO(G.Tracking), valid, tracking(path, branch, name, local), C.TaskIO.pure(G.Tracking, unknown(G.Ineligible{G.RemoteChanged{}})))

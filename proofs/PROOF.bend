@@ -1,5 +1,6 @@
 import Base
-import ./pool.bend as P
+import ../domain/projection.bend as View
+import ../domain/pool.bend as P
 import ./equality.bend as Eq
 import ./LAWS.bend as Laws
 
@@ -213,3 +214,154 @@ def Laws.auto_stops_at_first_ready(name, rest, lease, valid):
       == P.Selected{name, P.Held{lease, P.Pending{P.Claim{}}, P.started_at(lease)},
                     P.ClaimStarted{}} : P.Selection}
   {==}
+
+def Laws.phase_roundtrip(phase):
+  match phase:
+    case P.Pending{P.Claim{}}:
+      {==}
+    case P.Pending{P.Release{}}:
+      {==}
+    case P.Claimed{}:
+      {==}
+    case P.Blocked{P.Claim{}}:
+      {==}
+    case P.Blocked{P.Release{}}:
+      {==}
+
+def Laws.free_rejects_actions(key, action, now):
+  {==}
+
+def Laws.invalid_lease_rejected(lease, ready, invalid):
+  match ready:
+    case True{}:
+      Equal.cong(Bool, P.Decision, b => P.start(lease, True{}, b),
+        P.valid(lease), False{}, invalid)
+    case False{}:
+      Equal.cong(Bool, P.Decision, b => P.start(lease, False{}, b),
+        P.valid(lease), False{}, invalid)
+
+def Laws.wrong_completion_rejected(lease, now, pending, result):
+  match pending:
+    case P.Claim{}:
+      {==}
+    case P.Release{}:
+      {==}
+
+def Laws.blocked_needs_retry(lease, now, blocked, op, result):
+  {==}
+
+def Laws.duplicate_completion_rejected(lease, now, op, result):
+  {==}
+
+# Additional checks on decisions and output projections.
+law accepted_event:
+  for state: P.State
+  for +entry: P.LeaseEvent
+  {P.event(P.Applied{state, entry}) == Some{entry} : Maybe<P.LeaseEvent>}
+
+def accepted_event(state, entry):
+  {==}
+
+law no_rejected_event:
+  for reason: P.Reason
+  {P.event(P.Rejected{reason}) == None{} : Maybe<P.LeaseEvent>}
+
+def no_rejected_event(reason):
+  {==}
+
+law saved_stops_search:
+  for state: P.State
+  for entry: P.LeaseEvent
+  {P.skip(P.Applied{state, entry}) == False{} : Bool}
+
+def saved_stops_search(state, entry):
+  {==}
+
+law public_status:
+  {View.token_column(View.status(False{})) == "" : String}
+
+def public_status():
+  {==}
+
+law public_history:
+  {View.token_column(View.history()) == "" : String}
+
+def public_history():
+  {==}
+
+# Specify the journal independently of the state update. These laws pin
+# the event kind even if a transition still returns the correct next state.
+def start_event(ready: Bool, valid: Bool) -> Maybe<P.LeaseEvent>:
+  match ready valid:
+    case True{} True{}:
+      Some{P.ClaimStarted{}}
+    case _ _:
+      None{}
+
+law start_journal:
+  for lease: P.Lease
+  for +ready: Bool
+  for +valid: Bool
+  {P.event(P.start(lease, ready, valid)) == start_event(ready, valid) : Maybe<P.LeaseEvent>}
+
+def start_journal(lease, ready, valid):
+  match ready valid:
+    case True{} True{}:
+      {==}
+    case True{} False{}:
+      {==}
+    case False{} True{}:
+      {==}
+    case False{} False{}:
+      {==}
+
+def retry_event(allowed: Bool, ready: Bool) -> Maybe<P.LeaseEvent>:
+  match allowed ready:
+    case True{} True{}:
+      Some{P.ClaimResumed{}}
+    case _ _:
+      None{}
+
+law retry_journal:
+  for lease: P.Lease
+  for now: Nat
+  for +allowed: Bool
+  for +ready: Bool
+  {P.event(P.resume(lease, now, allowed, ready)) == retry_event(allowed, ready) : Maybe<P.LeaseEvent>}
+
+def retry_journal(lease, now, allowed, ready):
+  match allowed ready:
+    case False{} _:
+      {==}
+    case True{} False{}:
+      {==}
+    case True{} True{}:
+      {==}
+
+def sync_event(op: P.Operation, result: P.ResultOfSync) -> P.LeaseEvent:
+  match op result:
+    case P.Claim{} P.Success{}:
+      P.ClaimFinished{}
+    case P.Release{} P.Success{}:
+      P.Released{}
+    case failed P.Failure{}:
+      P.Failed{failed}
+
+law sync_journal:
+  for lease: P.Lease
+  for now: Nat
+  for +op: P.Operation
+  for +result: P.ResultOfSync
+  {P.event(P.finish(lease, now, P.Pending{op}, op, result))
+    == Some{sync_event(op, result)} : Maybe<P.LeaseEvent>}
+
+def sync_journal(lease, now, op, result):
+  match op result:
+    case P.Claim{} P.Success{}:
+      {==}
+    case P.Claim{} P.Failure{}:
+      {==}
+    case P.Release{} P.Success{}:
+      {==}
+    case P.Release{} P.Failure{}:
+      {==}

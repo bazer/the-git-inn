@@ -7,6 +7,7 @@ from pathlib import Path
 import pty
 import select
 import signal
+import sqlite3
 import struct
 import subprocess
 import sys
@@ -74,11 +75,15 @@ class Terminal:
         else:
             self.send(key)
         self.process.wait(timeout=5)
+        self.restored()
+        assert self.process.returncode == (0 if key == b"q" and not sig else 130), self.data[-2000:]
+
+    def restored(self):
         self.drain(.2)
         assert b"\x1b[?1049l" in self.data, "Alternate screen was not restored"
         assert b"\x1b[?25h" in self.data, "Cursor was not restored"
         assert termios.tcgetattr(self.slave) == self.before, "Terminal input flags were not restored"
-        assert self.process.returncode == (0 if key == b"q" and not sig else 130), self.data[-2000:]
+        assert b"\x1b[?7h" in self.data, "Line wrapping was not restored"
 
     def dispose(self):
         if self.process.poll() is None:
@@ -162,5 +167,88 @@ with tempfile.TemporaryDirectory(prefix="git-inn-terminal-") as temporary:
         terminal.expect("LIVE")
         terminal.close(key=b"\x03")
         print("PASS Ctrl+C terminal restoration")
+    finally:
+        terminal.dispose()
+
+    database = root / ".repo-pool-bend/pool.db"
+    with sqlite3.connect(database) as db:
+        db.execute("""UPDATE events SET source_id='private-id',source_json='{"reservation_id":"other"}'
+                      WHERE sequence=(SELECT max(sequence) FROM events)""")
+    terminal = Terminal(root, "history", "--watch", "--interval", ".15")
+    try:
+        terminal.expect("LIVE")
+        terminal.send(b"\r")
+        terminal.expect("HISTORY DETAILS")
+        terminal.send(b"\x1b[F")
+        terminal.expect("legacy-")
+        assert b"private-id" not in terminal.data
+        terminal.close()
+        print("PASS private imported IDs stay out of watch details")
+    finally:
+        terminal.dispose()
+
+    # Exercise keyset navigation above the 32-bit boundary. Use gaps so
+    # sequence arithmetic cannot be mistaken for row offsets.
+    base = 2 ** 40
+    insert = """INSERT INTO events(sequence,at,kind,checkout,reservation_id,owner,task,operation)
+                VALUES(?,1735689600000,'claimed','work','id','pager',?,'')"""
+    with sqlite3.connect(database) as db:
+        db.executemany(insert, ((base + 2*i, f"page-task-{i:05}") for i in range(16400)))
+
+    terminal = Terminal(root, "history", "work", "--owner", "pager", "--watch", "--interval", ".15")
+    try:
+        terminal.expect("page-task-16399")
+        terminal.send(b"\x1b[6~")
+        terminal.expect("page-task-16386")
+        terminal.send(b"\x1b[6~")
+        terminal.expect("page-task-16373")
+        terminal.send(b"\r")
+        terminal.expect(f'"sequence": {base + 2*16373}')
+        terminal.send(b"\x1b[F")
+        terminal.expect('"head":')
+        with sqlite3.connect(database) as db:
+            db.execute(insert, (base + 32800, "new-live-task"))
+        terminal.data = b""
+        terminal.expect('"head":')
+        assert b"new-live-task" not in terminal.data
+        terminal.send(b"\x1b")
+        terminal.expect("page-task-16373")
+        terminal.send(b"\x1b[5~")
+        terminal.expect("page-task-16386")
+        terminal.send(b"\x1b[F")
+        terminal.expect("page-task-00000")
+        terminal.send(b"\x1b[5~")
+        terminal.expect("page-task-00013")
+        terminal.send(b"\x1b[H")
+        terminal.expect("new-live-task")
+        terminal.close()
+    finally:
+        terminal.dispose()
+
+    terminal = Terminal(root, "history", "work", "--owner", "pager", "--watch", "--interval", ".15",
+                        "--before", str(base + 200), "--limit", "42")
+    try:
+        terminal.expect("page-task-00099")
+        assert b"page-task-00100" not in terminal.data
+        terminal.send(b"\x1b[F")
+        terminal.expect("page-task-00058")
+        assert b"page-task-00057" not in terminal.data
+        terminal.send(b"\r")
+        terminal.expect(f'"sequence": {base + 116}')
+        terminal.close()
+        print("PASS large history, selection, frozen details, sequence gaps and bounded navigation")
+    finally:
+        terminal.dispose()
+
+    terminal = Terminal(root, "history", "--watch", "--interval", ".15")
+    try:
+        terminal.expect("LIVE")
+        with sqlite3.connect(database) as db:
+            db.execute("ALTER TABLE events RENAME TO unavailable_events")
+        terminal.process.wait(timeout=8)
+        terminal.restored()
+        assert terminal.process.returncode == 1
+        assert b'"code":"sqlite_error"' in terminal.data.split(b"\x1b[?1049l")[-1]
+        print("PASS refresh failure preserves the diagnostic and restores the terminal")
     finally:
         terminal.dispose()

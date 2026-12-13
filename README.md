@@ -17,7 +17,7 @@ for the CLI, Git operations and reservation rules, with SQLite for local
 storage. It runs without a server or a background process.
 
 **Experimental · 0.5.0** — Try it with disposable, independent clones on a
-local filesystem. See the [known issues and roadmap](PLAN.md) before using
+local filesystem. Read the [Stage 6 results](docs/stage-6.md) before using
 it on a working project. Never register the same clone with two pool managers.
 
 ## Install
@@ -95,8 +95,8 @@ changes and can switch back to the base branch. Your work branches and
 commits stay in the clone. If a Git operation fails, the reservation remains
 with its owner until they [recover it](docs/guide.md#recovery).
 
-The project includes [18 reservation laws](LAWS.bend) and
-[three Git decision proofs](SYNC_PROOF.bend). BendTT checks the model.
+The project includes [24 reservation laws](proofs/LAWS.bend) and
+[Git decision proofs](proofs/SYNC_PROOF.bend). BendTT checks the model.
 Integration tests exercise real Git processes, SQLite transactions, competing
 claims, crashes and the terminal.
 
@@ -106,7 +106,8 @@ claims, crashes and the terminal.
   reservation throughout a session.
 - [Development and testing](docs/guide.md#development-and-testing) explains
   how to run the proofs and integration suites.
-- [Stage 6 plan](PLAN.md) tracks known failures, proposed fixes and new laws.
+- [Stage 6 plan](PLAN.md) tracks the fixes, proofs and measurements.
+- [Verification and benchmarks](docs/stage-6.md) cover the trial and its limits.
 
 ## License
 
