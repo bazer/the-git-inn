@@ -101,6 +101,68 @@ cascades away on successful release. Per-session SQLite lock files under
 mutations also hold a Linux file lock on the marker so an orphaned Git
 process can block recovery after the CLI dies.
 
+## Set up an agent pool
+
+```sh
+git inn --pool "/work/agent pool" setup https://github.com/bazer/the-git-inn.git --rooms 3
+cd "/work/agent pool"
+git inn doctor
+git inn claim auto --task "Review a change"
+```
+
+Choose the destination with `--pool` or `REPO_POOL`. Otherwise setup creates
+a directory named after the repository in the current directory. The default
+repository name is the source basename without `.git`. Use `--repo NAME` for
+a different name or a source with spaces. Defaults are `--base-branch main`,
+`--remote origin` and `--sync on-claim`. Choose `both` or `none` explicitly
+when needed. Even with `none`, setup binds a source for cloning. Local
+reservation operations still skip all remote checks.
+
+Supply a trusted local path or Git address without embedded credentials,
+query or fragment. Use a Git credential helper or SSH agent. Choose a total
+of 1 to 1000 rooms. Each room has an independent object store, working tree
+and marker. Setup verifies the branch and tracking configuration, registers
+each successful clone and reports canonical paths and health as JSON.
+Use the normal claim, heartbeat and release workflow after setup.
+
+Repeat the same command after a failure. Existing registrations count
+toward the target. Setup never adopts an unregistered directory. If a
+process stopped after publishing a clone but before registering it, confirm
+all Git processes stopped, verify the path and source, then complete
+`checkout add REPO PATH` before retrying. Failed staging directories under
+`.repo-pool-bend/clone.*` are left for inspection. Keep any work you find.
+A second setup may report `busy` while the first is running.
+
+## Expand a pool
+
+```sh
+git inn expand --rooms 6 --table
+git inn --pool "/work/agent pool" expand --repo backend --rooms 6 --json
+```
+
+Choose the repository with `--repo` in a multi-repository pool. The target
+counts every registered room for that repository, including occupied and
+unavailable rooms. Equal or smaller targets leave all rooms in place.
+Growth uses the first unused names starting at `repo-0` under the pool
+root and preserves the repository's base, remote name and sync policy.
+For example, growing from three to six adds `repo-3` through `repo-5`.
+
+The client checks the effective fetch URL of a bound clone against the
+stored identity. If it cannot find a safe match, pass `--source ADDRESS`.
+The supplied source must match that same identity. Older local-only
+repositories without a registered identity cannot be expanded safely.
+Use setup with a new repository name and independent rooms.
+
+Setup and expansion share a separate SQLite lock in `rooms.db`. A competing
+command waits up to five seconds, then reports `busy`. Retry after it finishes.
+Each addition commits separately. As with setup, retry after a failed clone
+or interruption. If a path conflict stops progress, check the reported path
+before retrying. Never delete existing work to make room. Errors include the
+failed path, prior total and paths added so far in `error.details` for clone
+or registration failures. The default JSON report lists the resulting total,
+added paths, unavailable rooms and health issues. Use `--table` for text.
+Health issues return exit code 4 and leave successful additions in place.
+
 ## Choosing a checkout
 
 - `git inn repo add backend` defaults to `--base-branch main`,
@@ -127,6 +189,22 @@ Changes, untracked files and ignored files that a switch would overwrite can
 block a release.
 
 ## Fast-forward synchronization
+
+Choose a policy with `repo add REPO --sync POLICY` when creating a repository.
+
+| Policy | Claim | Release |
+|---|---|---|
+| `both` (also `ff-only`) | Fetch and fast-forward | Fetch and fast-forward |
+| `on-claim` (recommended for agents) | Fetch and fast-forward | Check locally and return to base |
+| `none` | Check locally | Check locally and return to base |
+
+An offline `on-claim` return still checks the remote identity, upstream and
+unpublished base commits against local tracking data. The next claim must
+fetch successfully. Recovery follows the policy for the saved operation.
+Schema 5 preserves existing policy names, including the `repo add` default
+`ff-only`, and all active leases. Version 1 repositories remain local-only.
+Upgrade all clients together. To change policy, set up a separate repository
+with fresh clones after returning active rooms.
 
 The first clone determines the repository's fetch remote.
 [Remote identification](../git/remote.bend) asks Git for the effective fetch URL
@@ -303,8 +381,8 @@ these clones from then on.
 ## Storage and concurrency
 
 The [registry](../storage/registry.bend) stores configuration, reservations and events
-in `.repo-pool-bend/pool.db` using SQLite WAL and schema version 4. Opening a
-version 1, 2 or 3 database, even for `status`, runs the [schema upgrades](../storage/schema.bend)
+in `.repo-pool-bend/pool.db` using SQLite WAL and schema version 5. Opening a
+version 1, 2, 3 or 4 database, even for `status`, runs the [schema upgrades](../storage/schema.bend)
 in a transaction. An import commits its schema upgrade together with the
 imported data. A preview or rejected import leaves the old schema intact.
 Existing repositories retain sync settings, active reservations and history.

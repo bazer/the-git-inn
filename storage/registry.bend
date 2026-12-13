@@ -94,7 +94,7 @@ def open(path: String) -> C.TaskIO(U32):
     +db : U32 <- connect(file)
     C.on_error(U32, (do C.TaskIO<U32>:
       v : String <- Schema.version(db)
-      C.require(C.contains(["1", "2", "3", "4"], v), 2, "schema_version", "Unsupported database version.")
+      C.require(C.contains(["1", "2", "3", "4", "5"], v), 2, "schema_version", "Unsupported database version.")
       registered : String <- D.scalar(db, "SELECT root FROM settings", [])
       C.usage(String.eq(root, registered), "Pool root has changed.")
       return db
@@ -107,13 +107,13 @@ def repo_add(+db: U32, +repo: String, +base: String, +remote: String, +mode: Str
   do C.TaskIO<String>:
     C.name(repo)
     C.name(remote)
-    C.usage(C.contains(["", "none", "ff-only"], mode), "Use --sync ff-only or --sync none.")
+    C.usage(C.contains(["", "none", "ff-only", "both", "on-claim"], mode), "Use --sync both, on-claim or none.")
     Git.validate_branch(base)
     Git.validate_branch(remote)
     D.exec(db, "BEGIN IMMEDIATE")
     D.execute(db, "INSERT INTO repositories(name,base_branch,remote,sync_mode) VALUES(?,?,?,?) ON CONFLICT(name) DO NOTHING",
       [repo, base, remote, C.nonempty(mode, "ff-only")])
-    +out : String <- D.scalar(db, "SELECT " ++ repo_json() ++ " FROM repositories WHERE name=?1 AND base_branch=?2 AND remote=?3 AND (?4='' OR sync_mode=?4)", [repo, base, remote, mode])
+    +out : String <- D.scalar(db, "SELECT " ++ repo_json() ++ " FROM repositories WHERE name=?1 AND base_branch=?2 AND remote=?3 AND (?4='' OR sync_mode=?4 OR (sync_mode IN ('both','ff-only') AND ?4 IN ('both','ff-only')))", [repo, base, remote, mode])
     C.require(Bool.not(String.is_empty(out)), 2, "repo_exists", "Repository has different settings.")
     D.exec(db, "COMMIT")
     return out
@@ -181,7 +181,7 @@ def checkout_add(+db: U32, +repo: String, raw: String, requested: String) -> C.T
     C.name(name)
     usable : Bool <- Git.independent(path)
     C.usage(usable, "Expected an independent Git checkout root outside other pools.")
-    +remote : String <- D.scalar(db, "SELECT remote FROM repositories WHERE name=? AND sync_mode='ff-only'", [repo])
+    +remote : String <- D.scalar(db, "SELECT remote FROM repositories WHERE name=? AND (sync_mode<>'none' OR remote_identity<>'')", [repo])
     +identity : String <- Remote.identity(path, remote)
     C.require(String.is_empty(remote) || Bool.not(String.is_empty(identity)), 2, "remote_missing", "Cannot identify the configured fetch remote.")
     +gate : U32 <- connect(marker(path))

@@ -11,14 +11,18 @@ import ./terminal/screen.bend as Screen
 import 0xd916b8d7dbe2b6ec06b01bff3ac75f31/tty.bend as T
 import ./domain/pool.bend as P
 import ./application/legacy.bend as Legacy
+import ./application/rooms.bend as Rooms
+import ./application/expand.bend as Expand
 import ./application/views.bend as V
 
 def help() -> String:
   "The Git Inn — A Bend & Breakfast for Git clones.\n\ngit inn [--pool PATH] COMMAND [--json]\n"
   ++ "  init [--name NAME] [--time-zone IANA_ID]\n"
+  ++ "  setup SOURCE --rooms N [--repo NAME] [--base-branch main] [--remote origin] [--sync on-claim|both|none]\n"
+  ++ "  expand --rooms N [--repo NAME] [--source SOURCE] [--table|--json]\n"
   ++ "  doctor\n"
   ++ "  import FILE --root DIR --repo REPO (--dry-run | --legacy-stopped)\n"
-  ++ "  repo add REPO [--base-branch main] [--remote origin] [--sync ff-only|none] | repo list\n"
+  ++ "  repo add REPO [--base-branch main] [--remote origin] [--sync both|on-claim|none|ff-only] | repo list\n"
   ++ "  checkout add REPO PATH [--name NAME] | checkout list\n"
   ++ "  book TASK [--session NAME] [--repo REPO] (session defaults to CODEX_THREAD_ID)\n"
   ++ "  resume | leave | retry [--session NAME] [--repo REPO]\n"
@@ -32,7 +36,7 @@ def help() -> String:
   ++ "  Views: --table | --json | --watch [--interval 3]   --width COLUMNS   --color auto|always|never\n"
   ++ "Pool: --pool, REPO_POOL, nearest pool or checkout marker. Init defaults to the current directory and UTC.\n"
   ++ "Owner: --owner, REPO_POOL_OWNER or CODEX_THREAD_ID.\n"
-  ++ "New repositories default to ff-only. Use --sync none for local-only work. Release can switch to the base branch."
+  ++ "repo add defaults to ff-only (both). For agent pools use --sync on-claim. Use --sync none for local-only work. Release can switch to the base branch."
 
 def number(n: Maybe<&2, Nat>) -> C.TaskIO(Nat):
   match n:
@@ -131,6 +135,8 @@ def view(db: U32, +a: A.Args, +history: Bool, name: String) -> C.TaskIO(String):
 
 def command(db: U32, +a: A.Args, words: +List<String>) -> C.TaskIO(String):
   match words:
+    case "expand" <> Nil{}:
+      Expand.expand(db, a)
     case "doctor" <> Nil{}:
       do C.TaskIO<String>:
         A.only(a, [])
@@ -205,6 +211,8 @@ def dispatch(+a: A.Args, path: String, words: +List<String>, show_help: Bool, ve
       C.TaskIO.pure(String, "git-inn 0.5.0")
     case Nil{} _ _:
       C.TaskIO.pure(String, help())
+    case "setup" <> url <> Nil{} _ _:
+      Rooms.setup(a, path, url)
     case "init" <> Nil{} _ _:
       do C.TaskIO<String>:
         A.only(a, ["--name", "--time-zone"])

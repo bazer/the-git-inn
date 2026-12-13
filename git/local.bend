@@ -57,8 +57,11 @@ def git_args(path: String, args: List<String>) -> List<String>:
      "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1",
      "GIT_NO_REPLACE_OBJECTS=1", "git", "-C", path], args)
 
+def git_timeout(path: String, args: List<String>, timeout: U32) -> C.TaskIO(Output):
+  process("env", git_args(path, args), "", timeout)
+
 def git(path: String, args: List<String>) -> C.TaskIO(Output):
-  process("env", git_args(path, args), "", 15000)
+  git_timeout(path, args, 15000)
 
 # SQLite releases the checkout gate if the CLI dies. Keep an independent
 # Linux flock in the Git process itself until that mutation has stopped.
