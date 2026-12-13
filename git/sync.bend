@@ -29,9 +29,9 @@ def fast_forward(+path: String, +config: G.Config, +tip: String, problem: G.Chec
       do C.TaskIO<G.Outcome>:
         # Use the exact commit we inspected, even if a background fetch
         # updates the tracking ref between inspection and merge.
-        changed : Git.Output <- Git.git(path, ["-c", "submodule.recurse=false", "-c", "merge.autoStash=false",
+        changed : Git.Output <- Git.mutate(path, ["-c", "submodule.recurse=false", "-c", "merge.autoStash=false",
           "-c", "branch." ++ Remote.base(config) ++ ".mergeOptions=", "merge", "--ff-only",
-          "--no-autostash", "--no-overwrite-ignore", "--no-edit", "--no-squash", "--no-stat", tip])
+          "--no-autostash", "--no-overwrite-ignore", "--no-edit", "--no-squash", "--no-stat", tip], 15000)
         after : G.Snapshot <- inspect(path, config)
         return Bool.pick(G.Outcome, Git.ok(changed), G.verify(after, config, tip), failed(G.Ineligible{G.FastForwardFailed{}}))
     case issue:
@@ -55,7 +55,7 @@ def update(+path: String, problem: G.Check, config: G.Config, s: G.Snapshot) -> 
         # Explicit source + destination and an empty refmap avoid updating
         # other refs via remote.*.fetch. A missing source fails the fetch.
         spec : String = "+refs/heads/" ++ base ++ ":" ++ Remote.upstream(remote, base)
-        fetched : Git.Output <- Git.git_timeout(path, ["fetch", "--no-recurse-submodules", "--no-tags",
+        fetched : Git.Output <- Git.mutate(path, ["fetch", "--no-recurse-submodules", "--no-tags",
           "--no-prune", "--no-prune-tags", "--no-write-fetch-head", "--refmap=", "--no-auto-maintenance", remote, spec], 120000)
         +cfg : G.Config = G.Config{base, remote, identity}
         checked : G.Snapshot <- inspect(path, cfg)
@@ -67,8 +67,8 @@ def switch_base(+path: String, +config: G.Config, problem: G.Check) -> C.TaskIO(
   match problem:
     case G.Eligible{}:
       do C.TaskIO<G.Outcome>:
-        changed : Git.Output <- Git.git(path, ["switch", "--no-guess", "--no-recurse-submodules",
-          "--no-overwrite-ignore", Remote.base(config)])
+        changed : Git.Output <- Git.mutate(path, ["switch", "--no-guess", "--no-recurse-submodules",
+          "--no-overwrite-ignore", Remote.base(config)], 15000)
         +after : G.Snapshot <- inspect(path, config)
         issue : G.Check = Bool.pick(G.Check, Git.ok(changed), G.ready(after, config), G.Ineligible{G.SwitchFailed{}})
         update(path, issue, config, after)

@@ -27,16 +27,40 @@ cmp guide selected
 printf 'local instructions\n' | cmp - "$REPO_POOL/AGENTS.md"
 
 # Parse the four exact shell invocations as data. Do not evaluate generated text.
-python3 - "$REPO_POOL" <<'PY'
+repository c1
+"$cli" checkout add backend c1 >/dev/null
+python3 - "$REPO_POOL" "$cli" <<'PY'
 from pathlib import Path
+import os
 import re
 import shlex
+import subprocess
 import sys
 
 commands = [shlex.split(text) for text in re.findall(r"`(git inn [^`]+)`", Path("guide").read_text())]
 prefix = ["git", "inn", "--pool", sys.argv[1]]
 assert commands == [prefix + args for args in (
     ["book", "Describe the task", "--repo", "backend"], ["resume"], ["leave"], ["retry"])]
+
+# Execute only the exact, checked argument vectors, once per fresh process.
+env = dict(os.environ, REPO_POOL="/nonexistent/project")
+binary = sys.argv[2]
+def run(index, blocked=False):
+    result = subprocess.run([binary, *commands[index][2:]], env=env, capture_output=True,
+                            timeout=30, stdin=subprocess.DEVNULL)
+    assert result.returncode == (4 if blocked else 0), (index, result.returncode)
+    return result.stdout
+
+room = Path("c1").resolve()
+assert bytes(room) in run(0)
+assert bytes(room) in run(1)
+(room / "draft").write_text("unsaved")
+run(2, blocked=True)
+assert (room / "draft").read_text() == "unsaved"
+(room / "draft").unlink()
+assert b"free" in run(3)
+run(0)
+assert b"free" in run(2)
 PY
 export REPO_POOL="$tmp/"'a`b``c'
 "$cli" init >/dev/null
