@@ -56,7 +56,7 @@ def flag(s: String) -> Bool:
               "--watch", "--table", "--dry-run", "--legacy-stopped"], s)
 
 def takes_value(s: String) -> Bool:
-  C.contains(["--rooms", "--pool", "--name", "--base-branch", "--remote", "--sync", "--repo", "--owner", "--task",
+  C.contains(["--rooms", "--source", "--pool", "--name", "--base-branch", "--remote", "--sync", "--repo", "--owner", "--task",
               "--prefer", "--token", "--action", "--limit", "--stale-minutes", "--before",
               "--root", "--interval", "--width", "--color", "--time-zone"], s)
 

@@ -96,6 +96,36 @@ all Git processes stopped, verify the path and source, then complete
 `.repo-pool-bend/clone.*` are left for inspection. Keep any work you find.
 A second setup may report `busy` while the first is running.
 
+## Expand a pool
+
+```sh
+git inn expand --rooms 6 --table
+git inn --pool "/work/agent pool" expand --repo backend --rooms 6 --json
+```
+
+Choose the repository with `--repo` in a multi-repository pool. The target
+counts every registered room for that repository, including occupied and
+unavailable rooms. Equal or smaller targets leave all rooms in place.
+Growth uses the first unused names starting at `repo-0` under the pool
+root and preserves the repository's base, remote name and sync policy.
+For example, growing from three to six adds `repo-3` through `repo-5`.
+
+The client checks the effective fetch URL of a bound clone against the
+stored identity. If it cannot find a safe match, pass `--source ADDRESS`.
+The supplied source must match that same identity. Older local-only
+repositories without a registered identity cannot be expanded safely.
+Use setup with a new repository name and independent rooms.
+
+Setup and expansion share a separate SQLite lock in `rooms.db`. A competing
+command waits up to five seconds, then reports `busy`. Retry after it finishes.
+Each addition commits separately. As with setup, retry after a failed clone
+or interruption. If a path conflict stops progress, check the reported path
+before retrying. Never delete existing work to make room. Errors include the
+failed path, prior total and paths added so far in `error.details` for clone
+or registration failures. The default JSON report lists the resulting total,
+added paths, unavailable rooms and health issues. Use `--table` for text.
+Health issues return exit code 4 and leave successful additions in place.
+
 ## Choosing a checkout
 
 - `git inn repo add backend` defaults to `--base-branch main`,

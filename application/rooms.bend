@@ -58,6 +58,21 @@ def add(+db: U32, repo: String, +root: String, +name: String, +url: String, conf
     registered : String <- R.checkout_add(db, repo, path, name)
     return path
 
+# Keep the original error and include progress from earlier committed rooms.
+# A failing registration may have an open pool transaction, so use the
+# count from before this attempt and leave rollback to connection cleanup.
+def progress(db: U32, total: Nat, added: String, path: String, result: Result<&1, &1, C.Problem, String>) -> C.TaskIO(String):
+  match result:
+    case Done{created}:
+      D.scalar(db, "SELECT json_insert(?,'$[#]',?)", [added, created])
+    case Fail{C.Diagnostic{status, message}}:
+      do C.TaskIO<String>:
+        error : String <- D.scalar(db, "SELECT json_set(?,'$.error.details',json_object('path',?,'total',CAST(? AS INTEGER),'added',json(?)))",
+          [message, path, Nat.show(total), added])
+        C.abort(String, status, error)
+    case Fail{other}:
+      C.reject(String, other)
+
 def grow(fuel: Nat, +db: U32, +repo: String, +root: String, +url: String, +config: G.Config,
          +target: Nat, +index: Nat, +added: String) -> C.TaskIO(String):
   match fuel:
@@ -66,14 +81,17 @@ def grow(fuel: Nat, +db: U32, +repo: String, +root: String, +url: String, +confi
     case 1n+rest:
       do C.TaskIO<String>:
         total : String <- D.scalar(db, "SELECT CAST(count(*) AS TEXT) FROM checkouts WHERE repository=?", [repo])
-        n : Nat <- C.number(Nat.read(total))
+        +n : Nat <- C.number(Nat.read(total))
         Bool.pick(C.TaskIO(String), Nat.is_ge(n, target), C.TaskIO.pure(String, added),
           (do C.TaskIO<String>:
             +name : String = "repo-" ++ Nat.show(index)
-            found : String <- D.scalar(db, "SELECT name FROM checkouts WHERE name=?", [name])
+            # A missing registered directory may have a custom checkout name.
+            # Its path stays reserved even while status reports unavailable.
+            found : String <- D.scalar(db, "SELECT name FROM checkouts WHERE name=? OR path=? LIMIT 1", [name, root ++ "/" ++ name])
             next : String <- Bool.pick(C.TaskIO(String), String.is_empty(found), (do C.TaskIO<String>:
-              path : String <- add(db, repo, root, name, url, config)
-              D.scalar(db, "SELECT json_insert(?,'$[#]',?)", [added, path])
+              result : Result<&1, &1, C.Problem, String> <- C.lift(Result<&1, &1, C.Problem, String>,
+                add(db, repo, root, name, url, config))
+              progress(db, n, added, root ++ "/" ++ name, result)
             ), C.TaskIO.pure(String, added))
             grow(rest, db, repo, root, url, config, target, Nat.add(index, 1n), next)
           ))
