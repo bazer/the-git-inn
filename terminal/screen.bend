@@ -19,10 +19,6 @@ def data(db: U32, query: Query, details: Bool, tokens: Bool) -> C.TaskIO(String)
     case Query{True{}, repo, name, owner, beats, limit, before, _}:
       V.history(db, repo, name, owner, details, beats, limit, before)
 
-def recent(db: U32, query: Query, details: Bool) -> C.TaskIO(String):
-  Query{_, repo, _, _, _, _, _, _} = query
-  V.history(db, repo, "", "", details, False{}, 20n, "")
-
 # Convert the same redacted JSON returned by the CLI into table rows.
 def projection(history: Bool) -> String:
   match history:
@@ -53,13 +49,16 @@ def read_rows(fuel: Nat, +stmt: U32, acc: +List<F.Row>, found: Bool) -> C.TaskIO
     case _ _:
       C.TaskIO.pure(+List<F.Row>, List.reverse(&2, F.Row, acc))
 
-def rows(db: U32, history: Bool, json: String) -> C.TaskIO(+List<F.Row>):
+def query_rows(db: U32, sql: String, args: List<String>) -> C.TaskIO(+List<F.Row>):
   do C.TaskIO<+List<F.Row>>:
-    +stmt : U32 <- D.prepare(db, "SELECT " ++ projection(history) ++ ",value FROM json_each(?)", [json])
+    +stmt : U32 <- D.prepare(db, sql, args)
     C.finally(+List<F.Row>, (do C.TaskIO<+List<F.Row>>:
       first : Bool <- D.step(stmt)
       read_rows(4294967295n, stmt, [], first)
     ), D.finalize(stmt))
+
+def rows(db: U32, history: Bool, json: String) -> C.TaskIO(+List<F.Row>):
+  query_rows(db, "SELECT " ++ projection(history) ++ ",value FROM json_each(?)", [json])
 
 def pretty(+db: U32, entries: +List<F.Row>) -> C.TaskIO(String):
   match entries:

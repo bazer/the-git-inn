@@ -187,6 +187,59 @@ with tempfile.TemporaryDirectory(prefix="git-inn-terminal-") as temporary:
     finally:
         terminal.dispose()
 
+    # Exercise keyset navigation above the 32-bit boundary. Use gaps so
+    # sequence arithmetic cannot be mistaken for row offsets.
+    base = 2 ** 40
+    insert = """INSERT INTO events(sequence,at,kind,checkout,reservation_id,owner,task,operation)
+                VALUES(?,1735689600000,'claimed','work','id','pager',?,'')"""
+    with sqlite3.connect(database) as db:
+        db.executemany(insert, ((base + 2*i, f"page-task-{i:05}") for i in range(16400)))
+
+    terminal = Terminal(root, "history", "work", "--owner", "pager", "--watch", "--interval", ".15")
+    try:
+        terminal.expect("page-task-16399")
+        terminal.send(b"\x1b[6~")
+        terminal.expect("page-task-16386")
+        terminal.send(b"\x1b[6~")
+        terminal.expect("page-task-16373")
+        terminal.send(b"\r")
+        terminal.expect(f'"sequence": {base + 2*16373}')
+        terminal.send(b"\x1b[F")
+        terminal.expect('"head":')
+        with sqlite3.connect(database) as db:
+            db.execute(insert, (base + 32800, "new-live-task"))
+        terminal.data = b""
+        terminal.expect('"head":')
+        assert b"new-live-task" not in terminal.data
+        terminal.send(b"\x1b")
+        terminal.expect("page-task-16373")
+        terminal.send(b"\x1b[5~")
+        terminal.expect("page-task-16386")
+        terminal.send(b"\x1b[F")
+        terminal.expect("page-task-00000")
+        terminal.send(b"\x1b[5~")
+        terminal.expect("page-task-00013")
+        terminal.send(b"\x1b[H")
+        terminal.expect("new-live-task")
+        terminal.close()
+    finally:
+        terminal.dispose()
+
+    terminal = Terminal(root, "history", "work", "--owner", "pager", "--watch", "--interval", ".15",
+                        "--before", str(base + 200), "--limit", "42")
+    try:
+        terminal.expect("page-task-00099")
+        assert b"page-task-00100" not in terminal.data
+        terminal.send(b"\x1b[F")
+        terminal.expect("page-task-00058")
+        assert b"page-task-00057" not in terminal.data
+        terminal.send(b"\r")
+        terminal.expect(f'"sequence": {base + 116}')
+        terminal.close()
+        print("PASS large history, selection, frozen details, sequence gaps and bounded navigation")
+    finally:
+        terminal.dispose()
+
     terminal = Terminal(root, "history", "--watch", "--interval", ".15")
     try:
         terminal.expect("LIVE")

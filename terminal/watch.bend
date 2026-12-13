@@ -1,4 +1,6 @@
 import Base
+import ./history.bend as H
+import ../application/views.bend as V
 import ../application/common.bend as C
 import ./display.bend as F
 import ./screen.bend as S
@@ -79,16 +81,18 @@ def move(key: String, +i: Nat, page: Nat, last: Nat) -> Nat:
     case _:
       i
 
-def freeze(db: U32, +row: F.Row, details: Bool, empty: Bool) -> C.TaskIO(Cursor):
+def freeze(+db: U32, +row: F.Row, details: Bool, empty: Bool) -> C.TaskIO(Cursor):
   match empty:
     case True{}:
       C.TaskIO.pure(Cursor, live(details))
     case False{}:
       do C.TaskIO<Cursor>:
-        body : String <- D.scalar(db, "SELECT json_pretty(?)", [F.json(row)])
+        +raw : String = F.json(row)
+        body : String <- Bool.pick(C.TaskIO(String), String.is_empty(raw),
+          V.detail(db, F.key(row)), D.scalar(db, "SELECT json_pretty(?)", [raw]))
         return Cursor{F.key(row), details, body, 0n}
 
-def navigate(db: U32, +rows: +List<F.Row>, +i: Nat, page: Nat, key: String, cursor: Cursor, last_line: Nat) -> C.TaskIO(Cursor):
+def navigate(db: U32, history: Bool, +rows: +List<F.Row>, +i: Nat, page: Nat, key: String, cursor: Cursor, last_line: Nat) -> C.TaskIO(Cursor):
   match key cursor:
     case "l" Cursor{_, details, _, _}:
       C.TaskIO.pure(Cursor, live(details))
@@ -105,7 +109,8 @@ def navigate(db: U32, +rows: +List<F.Row>, +i: Nat, page: Nat, key: String, curs
     case +pressed Cursor{_, details, "", _}:
       last = Nat.sub(List.length(&2, F.Row, rows), 1n)
       +next = move(pressed, i, page, last)
-      k = Bool.pick(String, Nat.is_eq(next, 0n), "", F.key(at(rows, next)))
+      end = history && (String.eq(pressed, "\u{1B}[F") || String.eq(pressed, "\u{1B}OF"))
+      k = Bool.pick(String, end, "end", Bool.pick(String, Nat.is_eq(next, 0n), "", F.key(at(rows, next))))
       C.TaskIO.pure(Cursor, Cursor{k, details, "", 0n})
     case pressed Cursor{anchor, details, opened, scroll}:
       C.TaskIO.pure(Cursor, Cursor{anchor, details, opened, move(pressed, scroll, page, last_line)})
@@ -148,14 +153,17 @@ def body(rows: +List<F.Row>, +history: Bool, +w: Nat, +page: Nat, +i: Nat, paint
       bound = Nat.sub(List.length(&2, String, lines), page)
       C.TaskIO.pure(+List<String>, List.take(&2, String, List.drop(&2, String, lines, Nat.min(bound, scroll)), page))
 
+def recent_query(query: S.Query) -> S.Query:
+  S.Query{_, repo, _, _, _, _, _, _} = query
+  S.Query{True{}, repo, "", "", False{}, 20n, "", 0n}
+
 def recent(+db: U32, query: S.Query, w: Nat, paint: Bool, +room: Nat, enabled: Bool, details: Bool, zone: String) -> C.TaskIO(+List<String>):
   match enabled:
     case False{}:
       C.TaskIO.pure(+List<String>, [])
     case True{}:
       do C.TaskIO<+List<String>>:
-        json : String <- S.recent(db, query, details)
-        rows : +List<F.Row> <- S.rows(db, True{}, json)
+        rows : +List<F.Row> <- H.latest(db, recent_query(query), details, Nat.sub(room, 3n), [])
         lines : +List<String> <- S.lines(List.take(&2, F.Row, rows, Nat.sub(room, 3n)), True{}, w, paint, "", zone)
         return "" <> "  RECENT HISTORY" <> lines
 
@@ -232,34 +240,67 @@ def input(term: Terminal, shape: Size) -> C.TaskIO(String):
       poll(100000n, device, Nat.add(now, interval), cap, shape), C.TaskIO.pure(String, "\u{3}")), restore(device, saved))
 
 type Frame is Data:
-  Frame{cursor: Cursor, key: String}
+  Frame{cursor: Cursor, key: String, cache: +List<F.Row>, count: Nat}
 
-def refresh(+db: U32, +query: S.Query, +term: Terminal, +cursor: Cursor) -> C.TaskIO(Frame):
+def load(+db: U32, +query: S.Query, +details: Bool, +count: Nat, open: Bool, history: Bool, anchor: String,
+         cache: +List<F.Row>) -> C.TaskIO(+List<F.Row>):
+  match open history anchor:
+    case True{} _ _:
+      C.TaskIO.pure(+List<F.Row>, [])
+    case False{} False{} _:
+      do C.TaskIO<+List<F.Row>>:
+        json : String <- S.data(db, query, True{}, False{})
+        S.rows(db, False{}, json)
+    case False{} True{} "":
+      H.latest(db, query, details, count, cache)
+    case False{} True{} +key:
+      do C.TaskIO<+List<F.Row>>:
+        +rows : +List<F.Row> <- H.around(db, query, details, count, key)
+        # A filter change or a bounded result can remove the anchor.
+        found : Bool = String.eq(key, "end") || String.eq(F.key(at(rows, selected(rows, key))), key)
+        Bool.pick(C.TaskIO(+List<F.Row>), found, C.TaskIO.pure(+List<F.Row>, rows), H.latest(db, query, details, count, []))
+
+# End is a one-frame request. Pin the actual sequence on arrival, and
+# resume live mode if a changed filter removed the selected event.
+def pin(cursor: Cursor, history: Bool, +selected_key: String) -> Cursor:
+  match cursor history:
+    case Cursor{+anchor, details, "", _} True{}:
+      +end = String.eq(anchor, "end")
+      keep = (end || String.eq(anchor, selected_key)) && Bool.not(String.is_empty(anchor))
+      Cursor{Bool.pick(String, keep, selected_key, ""), details, "", 0n}
+    case other _:
+      other
+
+def refresh(+db: U32, +query: S.Query, +term: Terminal, +cursor: Cursor, cache: +List<F.Row>, previous: Nat) -> C.TaskIO(Frame):
   Terminal{_, _, cap, color, _, zone} = term
-  Cursor{anchor, details, opened, _} = cursor
+  Cursor{+anchor, +details, +opened, _} = cursor
   do C.TaskIO<Frame>:
-    json : String <- S.data(db, query, details || Bool.not(S.history(query)), False{})
-    +rows : +List<F.Row> <- S.rows(db, S.history(query), json)
     dims : Maybe<&1, U32 & U32> <- C.lift(Maybe<&1, U32 & U32>, T.size())
     +shape : Size = size(dims, cap)
-    +i : Nat = selected(rows, anchor)
-    draw(db, query, rows, shape, color, i, cursor, zone)
+    +count : Nat = Nat.add(capacity(shape), 1n)
+    valid : +List<F.Row> = Bool.pick(+List<F.Row>, Nat.is_eq(count, previous), cache, [])
+    +history : Bool = S.history(query)
+    +rows : +List<F.Row> <- load(db, query, details, count, Bool.not(String.is_empty(opened)), history, anchor, valid)
+    +i : Nat = Bool.pick(Nat, history && String.eq(anchor, "end"), Nat.sub(List.length(&2, F.Row, rows), 1n), selected(rows, anchor))
+    +pinned : Cursor = pin(cursor, history, F.key(at(rows, i)))
+    draw(db, query, rows, shape, color, i, pinned, zone)
     +event : String <- input(term, shape)
     last : Nat = Nat.sub(List.length(&2, String, wrap(split_lines(opened, "", []), width(shape))), capacity(shape))
-    next : Cursor <- navigate(db, rows, i, capacity(shape), event, cursor, last)
-    return Frame{next, event}
+    next : Cursor <- navigate(db, history, rows, i, capacity(shape), event, pinned, last)
+    keep : Bool = history && String.is_empty(anchor) && String.is_empty(opened) && Bool.not(String.eq(event, "d"))
+    return Frame{next, event, Bool.pick(+List<F.Row>, keep, rows, []), count}
 
 def loop(fuel: Nat, +db: U32, +query: S.Query, +term: Terminal, state: Frame) -> C.TaskIO(Bool):
   match fuel state:
-    case _ Frame{_, "q"}:
+    case _ Frame{_, "q", _, _}:
       C.TaskIO.pure(Bool, True{})
-    case _ Frame{_, "\u{3}"}:
+    case _ Frame{_, "\u{3}", _, _}:
       C.TaskIO.pure(Bool, False{})
     case 0n _:
       C.TaskIO.pure(Bool, True{})
-    case 1n+n Frame{cursor, _}:
+    case 1n+n Frame{cursor, _, cache, previous}:
       do C.TaskIO<Bool>:
-        next : Frame <- refresh(db, query, term, cursor)
+        next : Frame <- refresh(db, query, term, cursor, cache, previous)
         loop(n, db, query, term, next)
 
 def check_query(+db: U32, q: S.Query) -> C.TaskIO(Unit):
@@ -280,6 +321,6 @@ def run(+db: U32, +query: S.Query, details: Bool, cap: Nat, color: Bool, interva
     sig : U32 <- C.lift(U32, Proc.signal.poll())
     term : Terminal = Terminal{device, Git.line(r), cap, color, interval, zone}
     C.lift(Unit, IO.write("\u{1B}[?1049h\u{1B}[?25l\u{1B}[?7l"))
-    normal : Bool <- C.finally(Bool, loop(4294967295n, db, query, term, Frame{live(details), ""}), leave())
+    normal : Bool <- C.finally(Bool, loop(4294967295n, db, query, term, Frame{live(details), "", [], 0n}), leave())
     C.require(normal, 130, "cancelled", "Watch interrupted.")
     return ""

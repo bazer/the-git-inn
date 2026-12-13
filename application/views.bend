@@ -73,20 +73,36 @@ def status(+db: U32, repo: String, show: Bool, minutes: Nat, details: Bool) -> C
     values : +List<String> <- rows(names, db, show, Nat.mul(minutes, 60000n), details)
     return "[" ++ String.join(values, ",") ++ "]"
 
+# JSON and interactive details share a single allowlist of public fields.
+def event_json() -> String:
+  "json_object('sequence',sequence,'at',strftime('%Y-%m-%dT%H:%M:%fZ',at/1000.0,'unixepoch'),"
+  ++ "'event',kind,'repository',repository,'checkout',checkout,'reservation_id',reservation_id,'owner',owner,'task',task,'operation',operation,"
+  ++ "'id',CASE WHEN source_id IS NOT NULL THEN 'legacy-'||sequence END,"
+  ++ "'error',nullif(error,''),'head',nullif(head,'')" ++ View.token_column(View.history()) ++ ")"
+
+def event_source() -> String:
+  " FROM events e JOIN checkouts c ON c.name=e.checkout "
+
+def filters() -> String:
+  "WHERE (?1='' OR c.repository=?1) AND (?2='' OR checkout=?2) AND (?3='' OR e.owner=?3) "
+  ++ "AND (?4='1' OR kind NOT IN ('claim_started','claim_resumed','release_started')) "
+  ++ "AND (?5='1' OR kind<>'heartbeat') AND (?7='' OR sequence<CAST(?7 AS INTEGER)) "
+
+def arguments(repo: String, checkout: String, owner: String, details: Bool,
+              beats: Bool, +limit: Nat, before: String) -> List<String>:
+  [repo, checkout, owner, Bool.pick(String, details, "1", "0"), Bool.pick(String, beats, "1", "0"),
+   Bool.pick(String, Nat.is_eq(limit, 0n), "-1", Nat.show(limit)), before]
+
 def history(+db: U32, +repo: String, checkout: String, owner: String, details: Bool,
-            beats: Bool, +limit: Nat, before: String) -> C.TaskIO(String):
+            beats: Bool, limit: Nat, before: String) -> C.TaskIO(String):
   do C.TaskIO<String>:
     R.repo_exists(db, repo)
-    D.scalar(db, "SELECT json_group_array(json_object('sequence',sequence,'at',strftime('%Y-%m-%dT%H:%M:%fZ',at/1000.0,'unixepoch'),"
-      ++ "'event',kind,'repository',repository,'checkout',checkout,'reservation_id',reservation_id,'owner',owner,'task',task,'operation',operation,"
-      ++ "'id',CASE WHEN source_id IS NOT NULL THEN 'legacy-'||sequence END,"
-      ++ "'error',nullif(error,''),'head',nullif(head,'')" ++ View.token_column(View.history()) ++ ")) "
-      ++ "FROM (SELECT e.*,c.repository FROM events e JOIN checkouts c ON c.name=e.checkout "
-      ++ "WHERE (?1='' OR c.repository=?1) AND (?2='' OR checkout=?2) AND (?3='' OR e.owner=?3) "
-      ++ "AND (?4='1' OR kind NOT IN ('claim_started','claim_resumed','release_started')) "
-      ++ "AND (?5='1' OR kind<>'heartbeat') AND (?7='' OR sequence<CAST(?7 AS INTEGER)) ORDER BY sequence DESC LIMIT ?6)",
-      [repo, checkout, owner, Bool.pick(String, details, "1", "0"), Bool.pick(String, beats, "1", "0"),
-       Bool.pick(String, Nat.is_eq(limit, 0n), "-1", Nat.show(limit)), before])
+    D.scalar(db, "SELECT json_group_array(" ++ event_json() ++ ") FROM (SELECT e.*,c.repository"
+      ++ event_source() ++ filters() ++ "ORDER BY sequence DESC LIMIT ?6)",
+      arguments(repo, checkout, owner, details, beats, limit, before))
+
+def detail(db: U32, sequence: String) -> C.TaskIO(String):
+  D.scalar(db, "SELECT json_pretty(" ++ event_json() ++ ")" ++ event_source() ++ "WHERE sequence=CAST(? AS INTEGER)", [sequence])
 
 def diagnosis(report: String, healthy: Bool) -> C.TaskIO(String):
   match healthy:
