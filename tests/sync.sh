@@ -155,3 +155,23 @@ sql .dump >>observed
 if grep -Eq 'private-|example\.invalid|https://' observed; then fail "remote URL leaked"; fi
 [[ $(sql 'PRAGMA integrity_check') == ok && -z $(sql 'PRAGMA foreign_key_check') ]]
 echo 'PASS URL identity, changed remote and redaction on status, errors, history and storage'
+
+"$cli" repo add colon >/dev/null
+for d in left right; do
+    mkdir "$d"
+    repository "$d/seed"
+    git clone -q --bare "$d/seed" "$d/remote:main.git"
+    git clone -q "./$d/remote:main.git" "$d/room"
+    git -C "$d/room" remote set-url origin ../remote:main.git
+done
+"$cli" checkout add colon left/room --name first >/dev/null
+expect_error 2 remote_mismatch checkout add colon right/room --name second
+git -C right/room remote set-url origin "$tmp/left/remote:main.git"
+"$cli" checkout add colon right/room --name second >/dev/null
+old=$(printf %s '../remote:main.git' | sha256sum | cut -d' ' -f1)
+sql "UPDATE repositories SET remote_identity='$old' WHERE name='colon'"
+expect_error 2 remote_mismatch checkout add colon left/room --name first
+expect_error 4 not_ready claim first --task changed
+jq -e '.error.details.reason=="remote_changed"' err >/dev/null
+[[ $(sql "SELECT remote_identity FROM repositories WHERE name='colon'") == "$old" ]]
+echo 'PASS local colon paths, equivalent remotes and unchanged ambiguous bindings'

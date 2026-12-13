@@ -198,10 +198,20 @@ def marker(path: String) -> String:
 def pool_id(db: U32) -> IO(String):
   D.scalar(db, "SELECT id FROM settings", [])
 
+# An interrupted registration can leave an empty SQLite file. Do not prepare
+# a query against binding until its schema exists. Never replace the file.
+def binding(+gate: U32, id: String, name: String) -> IO(String):
+  do IO<String>:
+    shape : String <- D.scalar(gate, "SELECT CAST(count(*) AS TEXT) FROM pragma_table_info('binding') WHERE name IN ('singleton','pool_id','checkout')", [])
+    Bool.pick(IO(String), String.eq(shape, "3"),
+      D.scalar(gate, "SELECT CASE WHEN count(*)=0 THEN 'binding_incomplete' "
+        ++ "WHEN count(*)=1 AND singleton=1 AND pool_id=? AND checkout=? THEN '' ELSE 'binding_changed' END FROM binding", [id, name]),
+      IO.pure(String, "binding_incomplete"))
+
 def belongs(gate: U32, id: String, name: String) -> IO(Bool):
   do IO<Bool>:
-    found : String <- D.scalar(gate, "SELECT 'yes' FROM binding WHERE pool_id=? AND checkout=?", [id, name])
-    return String.eq(found, "yes")
+    issue : String <- binding(gate, id, name)
+    return String.is_empty(issue)
 
 def bind_checkout(+db: U32, +gate: U32, +name: String) -> IO(Unit):
   do IO<Unit>:

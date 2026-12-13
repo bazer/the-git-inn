@@ -96,8 +96,17 @@ The first clone determines the repository's fetch remote.
 and stores a SHA-256 hash. It removes user information before the hostname
 in URLs containing `://`. The path, query and fragment remain part of the
 identity. SSH and HTTPS addresses are distinct. A changed remote produces
-`remote_changed`. Use absolute local paths and avoid relative paths containing
-a colon until [issue A1](../PLAN.md#high-priority) is fixed.
+`remote_changed`. Local paths (including `../remote:main.git`) are resolved from each clone.
+A colon before the first slash can introduce an SCP-style address.
+
+Pools created with older clients may have stored an ambiguous hash for a
+local path containing a colon. A mismatch stops registration or sync without
+rewriting the binding. Stop using the affected repository and verify each
+remote from its clone. Preserve all reservations, work and original markers.
+For a fresh start, create a separate pool with new clones of the verified
+remote. Keep any held checkout reserved until its owner has saved their
+work and the original binding has been reconciled. There is no automatic
+rebinding or transfer of leases.
 
 1. Before a claim, the client checks the configured upstream and the local
    tracking reference. Incorrect tracking produces `upstream_invalid`. Local
@@ -205,8 +214,7 @@ with the original `--task` and `--token`. For `claim_blocked`, the token is in
 `error.details.reservation.token`. If the process stopped before responding,
 `git inn status --json --show-tokens` can display the pool's tokens. Keep this
 output private. Anyone with access to the database can read these values.
-Normal status, heartbeat and history omit the token field. Check the
-[known import limitations](../PLAN.md#medium-priority) before sharing history.
+Normal status, heartbeat and history omit the token field. Review task and owner text before sharing history.
 
 ## Importing legacy JSON
 
@@ -241,8 +249,11 @@ these clones from then on.
   `reservation_id` can equal the token. The importer gives each reservation
   a fresh public ID and links matching events to it. Original events with
   extra fields and top-level metadata remain in the private database.
-  Review [A3 and A4](../PLAN.md#6a--fix-the-six-reproduced-failures) for
-  limitations involving token syntax and event IDs.
+  Public history identifies each imported event as `legacy-<sequence>`,
+  including events imported before this change. Original IDs stay private.
+  Use `--token="$token"` for tokens beginning with `--`. Embedded equals
+  signs are preserved. Tokens must be nonblank and fit in a single argument
+  (up to 131,063 bytes with the option prefix and terminating NUL).
 - The pool data is written in one transaction. Checkout markers live in
   separate files. Repeat the same import after an interruption. The file's
   SHA-256 digest prevents recreating a reservation that was already imported.

@@ -16,9 +16,9 @@ def inspect(db: U32, name: String, +path: String, config: Remote.Config, accessi
       do IO<Sync.Snapshot>:
         +gate : U32 <- D.open(R.marker(path))
         id : String <- R.pool_id(db)
-        ours : Bool <- R.belongs(gate, id, name)
+        +issue : String <- R.binding(gate, id, name)
         D.close(gate)
-        Bool.pick(IO(Sync.Snapshot), ours, Sync.inspect(path, config), IO.pure(Sync.Snapshot, Sync.unavailable("binding_changed")))
+        Bool.pick(IO(Sync.Snapshot), String.is_empty(issue), Sync.inspect(path, config), IO.pure(Sync.Snapshot, Sync.unavailable(issue)))
 
 def status_json(+db: U32, +name: String, show: Bool, threshold: Nat, config: Remote.Config, +s: Sync.Snapshot, files: String) -> IO(String):
   Sync.Snapshot{Git.Info{branch, _, head, base_head}, Remote.Tracking{_, upstream, tip, ahead, behind}} = s
@@ -80,7 +80,7 @@ def history(+db: U32, +repo: String, checkout: String, owner: String, details: B
     R.repo_exists(db, repo)
     D.scalar(db, "SELECT json_group_array(json_object('sequence',sequence,'at',strftime('%Y-%m-%dT%H:%M:%fZ',at/1000.0,'unixepoch'),"
       ++ "'event',kind,'repository',repository,'checkout',checkout,'reservation_id',reservation_id,'owner',owner,'task',task,'operation',operation,"
-      ++ "'id',CASE WHEN source_id<>(source_json->>'$.reservation_id') THEN source_id END,"
+      ++ "'id',CASE WHEN source_id IS NOT NULL THEN 'legacy-'||sequence END,"
       ++ "'error',nullif(error,''),'head',nullif(head,''))) "
       ++ "FROM (SELECT e.*,c.repository FROM events e JOIN checkouts c ON c.name=e.checkout "
       ++ "WHERE (?1='' OR c.repository=?1) AND (?2='' OR checkout=?2) AND (?3='' OR e.owner=?3) "
@@ -107,7 +107,7 @@ def doctor(+db: U32) -> IO(String):
       ++ "UNION ALL SELECT 'foreign_key' FROM pragma_foreign_key_check "
       ++ "UNION ALL SELECT (value->>'checkout')||' '||(value->>'status')||' '||coalesce(value->>'$.lease.error',value->>'note','') "
       ++ "FROM json_each(?1) WHERE value->>'status' IN ('blocked','claiming','releasing','unavailable') "
-      ++ "OR value->>'note' IN ('unavailable','binding_changed','remote_changed','upstream_invalid','base_ahead','git_failed') "
+      ++ "OR value->>'note' IN ('unavailable','binding_incomplete','binding_changed','remote_changed','upstream_invalid','base_ahead','git_failed') "
       ++ "UNION ALL SELECT (value->>'checkout')||' stale' FROM json_each(?1) WHERE value->>'stale')", [state])
     +ok : Bool = String.eq(issues, "[]")
     report : String <- D.scalar(db, "SELECT json_object('healthy',json(?),'issues',json(?),'name',name,'root',root,"

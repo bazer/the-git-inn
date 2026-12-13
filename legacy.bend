@@ -14,7 +14,7 @@ def check(db: U32, condition: String, message: String) -> IO(Unit):
     C.require(String.eq(ok, "ok"), 2, "invalid_import", message)
 
 def missing(+key: String) -> String:
-  "(json_type(j,'$." ++ key ++ "') IS NOT 'text' OR trim(j->>'$." ++ key ++ "',char(9,10,13,32))='')"
+  "(json_type(j,'$." ++ key ++ "') IS NOT 'text' OR trim(j->>'$." ++ key ++ "',char(9,10,11,12,13,32))='')"
 
 def millis(+key: String) -> String:
   +x = "(j->>'$." ++ key ++ "')"
@@ -42,7 +42,8 @@ def parse(+db: U32, doc: String) -> IO(Unit):
     D.exec(db, "CREATE TEMP TABLE old_events AS SELECT pos,j,j->>'$.repo' name,j->>'$.id' id,j->>'$.reservation_id' token,"
       ++ millis("at") ++ " stamp FROM (SELECT key pos,value j FROM source,json_each(doc,'$.history'))")
     check(db, "NOT EXISTS(SELECT 1 FROM old_leases WHERE " ++ missing("owner") ++ " OR " ++ missing("token")
-      ++ " OR " ++ missing("task") ++ " OR started IS NULL OR started<0 OR updated IS NULL OR updated<0 "
+      # Linux allows 128 KiB per argument on 4 KiB pages, including --token= and NUL.
+      ++ " OR length(CAST(token AS BLOB))>131063 OR " ++ missing("task") ++ " OR started IS NULL OR started<0 OR updated IS NULL OR updated<0 "
       ++ "OR (coalesce(j->>'$.pulled_at','')<>'' AND pulled IS NULL) OR state IS NULL OR NOT "
       ++ "((state='claiming' AND op='claim') OR (state='releasing' AND op='release') OR (state='claimed' AND op='') "
       ++ "OR (state='blocked' AND op IN ('claim','release')))) AND NOT EXISTS(SELECT 1 FROM old_leases GROUP BY token HAVING count(*)>1)",

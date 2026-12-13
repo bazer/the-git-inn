@@ -41,10 +41,13 @@ def normalize(+url: String, path: String, prefix: String) -> IO(String):
       IO.pure(String, Bool.pick(String, String.starts_with(url, start),
         start ++ authority(String.drop(url, String.length(start)), ""), url))
 
+# Git treats a colon as an SCP separator only before the first slash.
+# A URI has a scheme followed by ://. Both network forms stay independent
+# of the checkout path, while local paths are resolved from that checkout.
 def prefix(parts: +List<String>) -> String:
   match parts:
-    case first <> Con{_, _}:
-      first
+    case +first <> Con{_, _}:
+      Bool.pick(String, String.contains(first, "/"), "", first)
     case _:
       ""
 

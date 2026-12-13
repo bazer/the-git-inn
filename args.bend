@@ -81,13 +81,18 @@ def parse(xs: List<String>, +words_rev: +List<String>, +opts: +List<Option>, pen
       IO.pure(Args, Args{List.reverse(&2, String, words_rev), opts})
     case Nil{} _:
       C.fail(Args, 2, "usage", "Missing option value.")
-    case Con{+s, rest} "":
+    case Con{+raw, rest} "":
       do IO<Args>:
+        +inline : Bool = String.starts_with(raw, "--token=")
+        +s : String = Bool.pick(String, inline, "--token", raw)
+        +value : String = String.drop(raw, 8n)
+        C.usage(Bool.not(inline) || P.present(value), "Expected a non-empty token.")
         C.usage(Bool.not(String.starts_with(s, "-")) || flag(s) || takes_value(s), "Unknown option. Run git inn -h for help.")
         C.usage(String.is_empty(lookup(opts, s)), "Duplicate option.")
         w : +List<String> = Bool.pick(+List<String>, flag(s) || takes_value(s), words_rev, s <> words_rev)
-        o : +List<Option> = Bool.pick(+List<Option>, flag(s), Option{s, "1"} <> opts, opts)
-        parse(rest, w, o, Bool.pick(String, takes_value(s), s, ""))
+        +o : +List<Option> = Bool.pick(+List<Option>, flag(s), Option{s, "1"} <> opts, opts)
+        next : +List<Option> = Bool.pick(+List<Option>, inline, Option{s, value} <> o, o)
+        parse(rest, w, next, Bool.pick(String, takes_value(s) && Bool.not(inline), s, ""))
     case Con{+s, rest} name:
       do IO<Args>:
         C.usage(P.present(s) && Bool.not(String.starts_with(s, "--")), "Expected a non-empty option value.")

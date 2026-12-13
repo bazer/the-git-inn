@@ -23,6 +23,7 @@ def help() -> String:
   ++ "  heartbeat NAME --token TOKEN [--owner ID]\n"
   ++ "  release NAME --token TOKEN [--owner ID]\n"
   ++ "  recover NAME --action claim|release --token TOKEN [--owner ID]\n"
+  ++ "  Use --token=VALUE for tokens starting with --.\n"
   ++ "  status [--repo REPO] [--details] [--stale-minutes 60] [--json --show-tokens]\n"
   ++ "  history [NAME] [--repo REPO] [--owner ID] [--details] [--include-heartbeats] [--limit 30] [--before SEQUENCE]\n"
   ++ "  Views: --table | --json | --watch [--interval 3]   --width COLUMNS   --color auto|always|never\n"
