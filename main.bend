@@ -6,6 +6,7 @@ import ./storage/registry.bend as R
 import ./application/discovery.bend as Discovery
 import ./application/service.bend as S
 import ./application/sessions.bend as Sessions
+import ./application/room.bend as Room
 import ./terminal/watch.bend as W
 import ./terminal/screen.bend as Screen
 import 0xd916b8d7dbe2b6ec06b01bff3ac75f31/tty.bend as T
@@ -22,6 +23,7 @@ def help() -> String:
   ++ "  checkout add REPO PATH [--name NAME] | checkout list\n"
   ++ "  book TASK [--session NAME] [--repo REPO] (session defaults to CODEX_THREAD_ID)\n"
   ++ "  resume | leave | retry [--session NAME] [--repo REPO]\n"
+  ++ "  room [--session NAME] [--repo REPO] [--json] (read-only)\n"
   ++ "  claim NAME|auto --task TASK [--repo REPO] [--prefer NAME] [--owner ID] [--token TOKEN]\n"
   ++ "  heartbeat NAME --token TOKEN [--owner ID]\n"
   ++ "  release NAME --token TOKEN [--owner ID]\n"
@@ -209,6 +211,14 @@ def dispatch(+a: A.Args, path: String, words: +List<String>, show_help: Bool, ve
       do C.TaskIO<String>:
         A.only(a, ["--name", "--time-zone"])
         R.init(C.nonempty(path, "."), A.get(a, "--name"), A.get(a, "--time-zone"))
+    case "room" <> Nil{} _ _:
+      do C.TaskIO<String>:
+        A.only(a, ["--session", "--repo"])
+        session : String <- A.session(a)
+        +db : U32 <- Discovery.locate(path)
+        C.finally(String, Room.run(db, session, A.get(a, "--repo")), D.close(db))
+    case "room" <> _ _ _:
+      C.fail(String, 2, "usage", "Unexpected room arguments.")
     case "import" <> file <> Nil{} _ _:
       do C.TaskIO<String>:
         +db : U32 <- Discovery.locate(path)

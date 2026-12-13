@@ -79,7 +79,7 @@ git inn resume
 git inn leave
 ```
 
-All four session commands use normal pool discovery and accept `--repo`.
+All session commands use normal pool discovery and accept `--repo`.
 A new booking requires it if multiple repositories exist. Otherwise an
 existing binding selects the repository. Work in the absolute `path` from
 the JSON response. A repeated booking for the same task returns the same
@@ -100,6 +100,51 @@ cascades away on successful release. Per-session SQLite lock files under
 `.repo-pool-bend` stay in place to serialize concurrent bookings. Git
 mutations also hold a Linux file lock on the marker so an orphaned Git
 process can block recovery after the CLI dies.
+
+## Finding the active checkout
+
+Run `git inn room --json` from the pool root or a registered checkout.
+The command uses `--session NAME` or `CODEX_THREAD_ID`, even when the
+current directory belongs to another session. An optional `--repo` must
+match the local repository name. The lookup never books, updates a heartbeat,
+migrates the database or fetches.
+
+```json
+{
+  "checkout": "repo-0",
+  "path": "/work/the-git-inn/repo-0",
+  "repository": "bazer/the-git-inn",
+  "branch": "stage-7",
+  "base": "main",
+  "state": "claimed"
+}
+```
+
+`path` is the canonical checkout root. `branch` is null for a detached HEAD.
+`base` is the configured local base branch. For standard github.com HTTP(S),
+Git, SSH and `git@github.com:owner/name.git` fetch addresses, `repository`
+is the owner and repository name without the optional `.git` suffix.
+Local, missing, unrecognized or credential-bearing addresses fall back to
+the pool's repository name. The response omits URLs and reservation tokens.
+
+Use the path only on success. For example, an integration can run Git in
+the selected directory without changing the caller's working directory.
+
+```sh
+room=$(git inn room --json) || exit 1
+workdir=$(printf '%s' "$room" | jq -er 'select(.state == "claimed") | .path') || exit 1
+git -C "$workdir" status --short --branch
+```
+
+Failures print a JSON error on stderr and leave stdout empty. A missing
+identity gives `usage` (exit 2). A missing booking (`no_session`), duplicate
+binding (`session_ambiguous`), mismatched reservation (`session_changed`),
+wrong repository (`session_conflict`) or heartbeat older than 60 minutes
+(`session_stale`) gives exit 3. Verify ownership before using `resume` to
+refresh a stale heartbeat. A claiming, releasing or blocked room gives
+`session_pending` (exit 4), even if stale. Inspect status before retrying.
+A failed path or marker check also prevents selection. The result is a
+snapshot. Repeat the lookup when the booking changes.
 
 ## Choosing a checkout
 
