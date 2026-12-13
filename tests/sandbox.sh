@@ -52,7 +52,7 @@ GIT
 chmod +x tools/git
 export PATH="$tmp/tools:$PATH"
 diagnose 0
-for key in discovery database_write marker_write git git_local session; do check "$key" ok; done
+for key in discovery database_write marker_write git git_local session flock sha256sum; do check "$key" ok; done
 check remote untested
 [[ ! -e remote ]]
 "$cli" doctor --sandbox | grep -q 'room git_local ok'
@@ -64,6 +64,8 @@ export CODEX_THREAD_ID=PRIVATE
 for tool in realpath dirname env test stat; do ln -s "/usr/bin/$tool" "minimal/$tool"; done
 (PATH="$tmp/minimal" "$cli" doctor --sandbox --json >report 2>diagnostics && exit 1 || [[ $? == 4 ]])
 check git unavailable
+check flock unavailable
+check sha256sum unavailable
 check git_local untested
 touch minimal/git
 (PATH="$tmp/minimal" "$cli" doctor --sandbox --json >report 2>diagnostics && exit 1 || [[ $? == 4 ]])

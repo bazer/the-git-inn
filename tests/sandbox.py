@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise a staged installation in fresh Linux namespaces, without a shell."""
+import json
 import os
 from pathlib import Path
 import sqlite3
@@ -94,6 +95,8 @@ def trial(root):
     assert bytes(b) in invoke("alpha", "expand", "--rooms", "2")
     assert reservations() == saved
     assert bytes(b) in invoke("beta", "book", "Second task")
+    assert json.loads(invoke("beta", "room", "--json", cwd=a))["path"] == str(b)
+    assert json.loads(invoke("alpha", "room", "--json"))["path"] == str(a)
     assert bytes(a) in invoke("alpha", "resume", cwd=a)
     assert bytes(b) in invoke("beta", "resume", cwd=b, via_git=True)
     assert b"claimed" in invoke("alpha", "status")

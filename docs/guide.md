@@ -213,8 +213,8 @@ git-inn --pool "/path to/pool" doctor --sandbox --session example --json
 git-inn doctor --sandbox --probe-remote
 ```
 
-The default check stays local. It checks pool discovery, Git execution,
-session identity, SQLite writer access and each registered clone's marker
+The default check stays local. It checks pool discovery, execution of
+`git`, `flock` and `sha256sum`, session identity, SQLite writer access and each registered clone's marker
 and local Git access. SQLite needs write access to the database, marker
 and their containing directories. Each writer probe rolls back immediately.
 Diagnosis never upgrades the schema, books a room, fetches or updates refs.

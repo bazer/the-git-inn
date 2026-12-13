@@ -194,22 +194,29 @@ def located(result: Result<&1, &1, C.Problem, U32>, git: Bool, probe: Bool) -> C
         return pool_result(outcome)
 
 # GNU env distinguishes an executable that cannot run from a missing one.
-def git_result(r: Result<&1, &1, U32 & String, U32 & (String & String)>) -> Finding:
+def availability(tool: String, r: Result<&1, &1, U32 & String, U32 & (String & String)>) -> Finding:
   match r:
     case Done{(0, _)}:
       ok()
     case Done{(126, _)}:
-      Finding{"denied", "Allow execution of Git."}
+      Finding{"denied", "Allow execution of " ++ tool ++ "."}
     case _:
-      unavailable("Install Git and check PATH.")
+      unavailable("Install " ++ tool ++ " and check PATH.")
+
+def executable(+tool: String) -> C.TaskIO(Finding):
+  do C.TaskIO<Finding>:
+    version : Result<&1, &1, U32 & String, U32 & (String & String)> <-
+      C.lift(Result<&1, &1, U32 & String, U32 & (String & String)>, Process.run("env", [tool, "--version"], "", 4096, 5000))
+    return availability(tool, version)
 
 def run(path: String, session: String, probe: Bool, json: Bool) -> C.TaskIO(String):
   do C.TaskIO<String>:
     thread : String <- C.env("CODEX_THREAD_ID")
     identity : Finding = Bool.pick(Finding, P.present(C.nonempty(session, thread)), ok(), unavailable("Supply --session NAME or set CODEX_THREAD_ID."))
-    version : Result<&1, &1, U32 & String, U32 & (String & String)> <-
-      C.lift(Result<&1, &1, U32 & String, U32 & (String & String)>, Process.run("env", ["git", "--version"], "", 4096, 5000))
-    +git : Finding = git_result(version)
+    +git : Finding <- executable("git")
+    flock : Finding <- executable("flock")
+    hash : Finding <- executable("sha256sum")
     result : Result<&1, &1, C.Problem, U32> <- C.lift(Result<&1, &1, C.Problem, U32>, Discovery.locate(path, root => open_pool(root)))
     checks : +List<Check> <- located(result, passed(git), probe)
-    report(Check{"session", "", identity} <> Check{"git", "", git} <> checks, json)
+    report(Check{"session", "", identity} <> Check{"git", "", git} <>
+      Check{"flock", "", flock} <> Check{"sha256sum", "", hash} <> checks, json)
