@@ -295,11 +295,11 @@ make integration
 make integration-native
 ```
 
-- `make test` checks the [proofs](../PROOF.bend) with Bend and runs nine
-  [scenario groups](../tests.bend) against the [model](../pool.bend).
+- `make test` checks the [proofs](../proofs/PROOF.bend) with Bend and runs nine
+  [scenario groups](../tests/tests.bend) against the [model](../domain/pool.bend).
 - `make verify` also checks the proofs with the BendTT kernel. Use
   `.tools/bin/bendtt` or set `BENDTT`. Bend can build the kernel with Lean 4.34.0.
-- `make demo` [simulates](../example.bend) a failed fetch and recovery in
+- `make demo` [simulates](../tests/example.bend) a failed fetch and recovery in
   memory without calling Git.
 - `make integration` runs the CLI from source. `make integration-native` tests
   the compiled executable and a [staged installation](../tests/install.sh).
@@ -322,10 +322,10 @@ cover [import](../tests/import.sh), [tables](../tests/views.sh),
 [discovery](../tests/discovery.sh), [time zones and pagination](../tests/zones.sh)
 and [terminal interaction](../tests/watch.py).
 
-The [24 reservation laws](../LAWS.bend) describe pure functions. For example,
+The [24 reservation laws](../proofs/LAWS.bend) describe pure functions. For example,
 `lease_lifetime` says the ID, owner, token, task and start time survive until
 the matching owner and token complete the release. Three core
-[proofs](../SYNC_PROOF.bend) cover decisions based on a Git snapshot.
+[proofs](../proofs/SYNC_PROOF.bend) cover decisions based on a Git snapshot.
 Local and tracking problems prevent a claim. A mismatched HEAD fails the
 final check. The kernel also verifies the wrong-branch, base and upstream
 cases, event selection, automatic search termination and the omission of the

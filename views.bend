@@ -1,7 +1,7 @@
 import Base
-import ./projection.bend as View
-import ./readiness.bend as G
-import ./pool.bend as P
+import ./domain/projection.bend as View
+import ./domain/readiness.bend as G
+import ./domain/pool.bend as P
 import ./registry.bend as R
 import ./local.bend as Git
 import ./sync.bend as Sync

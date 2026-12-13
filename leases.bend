@@ -1,7 +1,7 @@
 import Base
-import ./projection.bend as View
-import ./phase.bend as Phase
-import ./pool.bend as P
+import ./domain/projection.bend as View
+import ./domain/phase.bend as Phase
+import ./domain/pool.bend as P
 import ./common.bend as C
 import ./db.bend as D
 

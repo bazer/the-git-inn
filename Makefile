@@ -11,26 +11,29 @@ REFERENCE_CLI ?=
 .PHONY: mutation test verify demo build install integration integration-native integration-cli compare
 
 test:
-	$(BEND) PROOF.bend
-	$(BEND) SYNC_PROOF.bend
-	$(BEND) tests.bend
+	$(BEND) proofs/PROOF.bend
+	$(BEND) proofs/SYNC_PROOF.bend
+	$(BEND) tests/tests.bend
 	$(BEND) tests/cleanup.bend
 
 verify:
-	$(BEND) PROOF.bend --verdict
-	$(BEND) SYNC_PROOF.bend --verdict
-	$(BEND) tests.bend
+	$(BEND) proofs/PROOF.bend --verdict
+	$(BEND) proofs/SYNC_PROOF.bend --verdict
+	$(BEND) tests/tests.bend
 	$(BEND) tests/cleanup.bend
 
 mutation:
 	bash tests/mutation.sh "$(BEND)"
 
 demo:
-	$(BEND) example.bend
+	$(BEND) tests/example.bend
 
 build: bin/git-inn
 
-bin/git-inn: $(wildcard *.bend) Makefile
+RUNTIME_DIRS := application cli domain git storage terminal
+RUNTIME := $(wildcard *.bend $(addsuffix /*.bend,$(RUNTIME_DIRS)))
+
+bin/git-inn: $(RUNTIME) Makefile
 	mkdir -p bin
 	PATH="$(CURDIR)/.tools/bin:$$PATH" $(BEND) main.bend -o $@
 

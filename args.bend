@@ -1,6 +1,6 @@
 import Base
 import ./common.bend as C
-import ./pool.bend as P
+import ./domain/pool.bend as P
 
 type Option is Data:
   Option{name: String, value: String}

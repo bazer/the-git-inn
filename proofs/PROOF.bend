@@ -1,6 +1,6 @@
 import Base
-import ./projection.bend as View
-import ./pool.bend as P
+import ../domain/projection.bend as View
+import ../domain/pool.bend as P
 import ./equality.bend as Eq
 import ./LAWS.bend as Laws
 

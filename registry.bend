@@ -1,6 +1,6 @@
 import Base
 import ./schema.bend as Schema
-import ./readiness.bend as G
+import ./domain/readiness.bend as G
 import ./db.bend as D
 import ./common.bend as C
 import ./local.bend as Git

@@ -1,5 +1,5 @@
 import Base
-import ./readiness.bend as G
+import ./domain/readiness.bend as G
 import ./common.bend as C
 
 # Process.run passes literal argv entries. Git output and errors can contain

@@ -8,7 +8,7 @@ import ./service.bend as S
 import ./watch.bend as W
 import ./screen.bend as Screen
 import 0xd916b8d7dbe2b6ec06b01bff3ac75f31/tty.bend as T
-import ./pool.bend as P
+import ./domain/pool.bend as P
 import ./legacy.bend as Legacy
 import ./views.bend as V
 

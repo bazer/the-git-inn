@@ -1,6 +1,6 @@
 import Base
-import ./readiness.bend as G
-import ./pool.bend as P
+import ./domain/readiness.bend as G
+import ./domain/pool.bend as P
 import ./registry.bend as R
 import ./db.bend as D
 import ./leases.bend as L

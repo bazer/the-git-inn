@@ -120,7 +120,7 @@ Keep fixes separate from directory moves. Introduce the small parts of
   indexes, foreign keys, active leases and event ordering. Preserve the
   rollback of schema changes during `import --dry-run`.
 - [x] Share the decision to skip a candidate or stop searching between
-  [the model](pool.bend) and [the CLI](service.bend). Today the CLI calls
+  [the model](domain/pool.bend) and [the CLI](service.bend). Today the CLI calls
   `P.auto` on one candidate at a time and separately decides when to continue.
   Keep the lock and state recheck for each candidate. Test that a failed
   fetch after a saved claim leaves every later candidate untouched.
@@ -147,7 +147,7 @@ phase mapping.
   the new proof fails.
 - [x] Next, prove that accepted decisions select the correct event, rejected
   decisions emit none, and the shared selection rule stops after a saved
-  claim. Extend [the Git proofs](SYNC_PROOF.bend) to cover the wrong branch
+  claim. Extend [the Git proofs](proofs/SYNC_PROOF.bend) to cover the wrong branch
   and agreement between HEAD, the base branch and the expected upstream tip.
   Keep transaction atomicity and real Git behavior under integration tests.
 - [x] Explore separate Bend types for public and private lease data. Prove

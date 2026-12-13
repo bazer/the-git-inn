@@ -1,5 +1,5 @@
 import Base
-import ./readiness.bend as G
+import ../domain/readiness.bend as G
 
 # Given a snapshot, neither a branch match nor successful tracking checks
 # can suppress a local problem.

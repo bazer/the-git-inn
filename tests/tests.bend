@@ -1,5 +1,5 @@
 import Base
-import ./pool.bend as P
+import ../domain/pool.bend as P
 
 def key() -> P.Credentials:
   P.Credentials{"émile", "token-1"}

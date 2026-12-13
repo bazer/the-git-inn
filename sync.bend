@@ -1,5 +1,5 @@
 import Base
-import ./readiness.bend as G
+import ./domain/readiness.bend as G
 import ./common.bend as C
 import ./local.bend as Git
 import ./remote.bend as Remote
