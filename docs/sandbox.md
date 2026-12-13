@@ -29,7 +29,9 @@ hooks, filters, transports and credential helpers.
 | --- | --- |
 | All | Installed binary, loader, system libraries including SQLite, coreutils, find and util-linux flock on PATH and read access to the selected pool. Allow SQLite WAL and shared-memory files in the private pool directory. |
 | Discovery from a checkout | Git and read access to its repository and marker. An explicit pool path avoids discovery through Git. |
-| Status | Local Git, checkout files and markers for full status. No remote access. |
+| Status | Local Git, checkout files and markers for full status. Use `status --fast` for reservation data without per-room Git checks. |
+| Room | Read access to the private binding, marker, checkout and local Git configuration. No fetch or heartbeat. |
+| Setup and expansion | Write access to the destination, private staging area and new clones. Read access to the clone source, including network access for network remotes. |
 | Book and retry a claim | Write access to pool data, checkout marker and lock files, worktree and Git directory. Access to the configured remote for synchronized repositories. |
 | Resume | Write access to the pool database and checkout lock, plus local Git inspection. |
 | Leave and retry a return | Local writes as for booking. Only two-way synchronization needs the remote during return. |
@@ -52,10 +54,29 @@ bare remote is mounted read-only when online and omitted when offline.
 The harness checks the result from outside the sandbox. It never gives
 the CLI a caller-managed token or a file containing a previous response.
 
-The trial exercises both entry points, pool setup, sandbox diagnosis,
-the seven-line guide, expansion during an active booking, two sessions, a lost booking
-response, a dirty return and recovery, offline returns, and a blocked
-claim with a failed retry followed by recovery. It verifies both topic
-commits and the final pool health. This is a Linux namespace test against
-a local remote. It does not certify a particular editor's allowlist,
-credential helper or access to a network host.
+## Trial results
+
+On 2026-12-13 the integrated build at
+[`b2d3e74`](https://github.com/bazer/the-git-inn/commit/b2d3e74fb5fa89ee0a288f6af47da5b113463d32)
+passed `make sandbox` on Linux 7.3.8 with Bubblewrap 0.13.1, Bend 2.0.41,
+Git 2.56.1 and SQLite 3.55.0. The host created the disposable pool, made
+topic commits and inspected the final state. The installed client ran the
+following operations in separate sandboxes.
+
+- Local diagnosis passed and `instructions` printed seven lines. The
+  [guide test](../tests/instructions.sh) also ran the exact generated
+  argument lists in separate processes, including a blocked return.
+- After losing the first response, repeating `book` returned the same room
+  and reservation. Expanding the pool gave a second session its own room.
+  Even inside the first checkout, `room --json` selected the second session's
+  checkout. Both `git-inn resume` and `git inn resume` worked.
+- An unsaved file blocked return and remained intact. After committing it,
+  `retry` and the other session's `leave` succeeded with the remote absent.
+  The next offline booking and its first retry stayed blocked. Restoring
+  the remote let `retry` finish. Both topic commits survived and both rooms
+  were free on the base branch.
+
+The harness checked for reservation credentials in both output streams.
+The [diagnostic fixtures](../tests/sandbox.sh) separately simulate missing
+or denied tools. The namespace trial uses a local remote and does not
+certify a particular editor's allowlist, credential helper or network host.

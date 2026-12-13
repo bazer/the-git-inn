@@ -4,8 +4,9 @@ An agent should be able to book a room, resume work in a fresh shell and
 return the room with three commands. The target is a seven-line project
 guide with no caller-managed token, JSON parsing, temporary file or script.
 
-**Proposed interface.** These examples describe Stage 7. The
-[current guide](docs/guide.md) covers the released commands.
+The [user guide](docs/guide.md#session-commands) describes the Stage 7
+commands. See the [isolated trial](docs/sandbox.md) for the tested workflow
+and [status measurements](docs/fast-status.md) for the performance comparison.
 
 ```sh
 git inn book "Implement history pagination"
@@ -22,11 +23,9 @@ resolve the cause, confirm that the previous operation has stopped and run
 
 ## Parallel work
 
-Each row is a separately reviewable change. **Needs** lists work required
-for final integration. Design and fixture work can start earlier. Merge
-7A early to avoid repeated path changes. Start the session model and
-storage together, and agree on the binding and transition rules before
-connecting the commands. Coordinate schema upgrades between 7B.1 and 7D.
+Each row maps a work item to its issue. **Needs** lists the dependencies
+for final integration. The integrated build uses the `src/` layout, shares
+the session model with the proofs and migrates older pools to schema 5.
 
 | Issue | Work item | Priority | Needs |
 | --- | --- | --- | --- |
@@ -195,7 +194,7 @@ readiness as unchecked. Retain the full checks for booking and diagnosis.
 Measure latency, peak memory and subprocesses on 10, 50 and 100 clones.
 
 Expose the current session's checkout to tools that open a pool directory
-containing multiple repositories. A proposed `git inn room --json` response
+containing multiple repositories. A `git inn room --json` response
 looks like this.
 
 ```json

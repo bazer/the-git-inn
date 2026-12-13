@@ -2,7 +2,7 @@
 
 Choose a release with a Linux asset on [GitHub Releases](https://github.com/bazer/the-git-inn/releases).
 The supported target is Linux x86-64 with glibc 2.39 or newer. Builds use
-Ubuntu 24.04. Install Git, GNU coreutils, findutils and a shared
+Ubuntu 24.04. Install Git, GNU coreutils, findutils, util-linux `flock` and a shared
 `libsqlite3.so.0` with JSON support and `json_pretty` (SQLite 3.46+).
 Check your SQLite version separately because the distribution's default
 library may be older. Set `BEND_LIBSQLITE` to an absolute library path

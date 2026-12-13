@@ -125,9 +125,9 @@ only the saved operation. A missing binding cannot authorize a change.
 Inspect status privately and use explicit recovery if necessary.
 
 The first booking creates a private `sessions` table in the pool database
-without changing the schema version. Its row commits with the lease and
-is deleted in the successful return transaction. A foreign key also handles
-release by older clients. Per-session SQLite lock files under
+after any [schema upgrade](#storage-and-concurrency). Its row commits with
+the lease and is deleted in the successful return transaction. A foreign key
+also handles the low-level `release` command. Per-session SQLite lock files under
 `.repo-pool-bend` stay in place to serialize concurrent bookings. Git
 mutations also hold a Linux file lock on the marker so an orphaned Git
 process can block recovery after the CLI dies.
@@ -230,9 +230,10 @@ git-inn doctor --sandbox --probe-remote
 ```
 
 The default check stays local. It checks pool discovery, execution of
-`git`, `flock` and `sha256sum`, session identity, SQLite writer access and each registered clone's marker
-and local Git access. SQLite needs write access to the database, marker
-and their containing directories. Each writer probe rolls back immediately.
+`git`, `flock` and `sha256sum`, session identity, SQLite writer access and
+each registered clone's marker and local Git access. SQLite needs write
+access to the database, marker and their containing directories.
+Each writer probe rolls back immediately.
 Diagnosis never upgrades the schema, books a room, fetches or updates refs.
 It does not test a branch switch or guarantee that a later write will succeed.
 
@@ -601,6 +602,10 @@ make integration-native
 - `make integration` runs the CLI from source. `make integration-native` tests
   the compiled executable and a [staged installation](../tests/install.sh).
   Both suites need Bash, `jq`, `sqlite3` and Python 3 for the pseudoterminal.
+- `make sandbox` runs the [installed workflow](sandbox.md) in isolated Linux
+  namespaces. It requires Bubblewrap and support for unprivileged user namespaces.
+- `make check-version check-package` checks the build identity and rehearses
+  [packaging](releases.md) without publishing a release.
 - If you have the original .NET Repo Pool CLI, run
   `make compare REFERENCE_CLI=/path/to/repo-pool`. This optional
   [comparison](../tests/compare.sh) exercises discovery, fast-forward,

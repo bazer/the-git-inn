@@ -17,8 +17,9 @@ for the CLI, Git operations and reservation rules, with SQLite for local
 storage. It runs without a server or a background process.
 
 **Experimental** — Try it with disposable, independent clones on a
-local filesystem. Read the [Stage 6 results](docs/stage-6.md) before using
-it on a working project. Never register the same clone with two pool managers.
+local filesystem. Read the [sandbox trial](docs/sandbox.md) and
+[upgrade notes](docs/guide.md#storage-and-concurrency) before using it
+on a working project. Never register the same clone with two pool managers.
 
 ## Install
 
@@ -42,6 +43,21 @@ git inn -h
 Git finds the installed `git-inn` executable on your `PATH`. You can also run
 `git-inn --help` directly. The compiled executable runs without Bend.
 
+## Set up a pool
+
+From the parent directory, choose a new pool path and a trusted repository.
+This example creates three independent clones and prints project instructions.
+
+```sh
+git inn --pool ./team-pool setup https://github.com/bazer/the-git-inn.git --rooms 3
+cd team-pool
+git inn instructions
+```
+
+By default, booking fetches the latest base branch and returning a room
+works offline. Use `git inn expand --rooms 6` to grow to six rooms in total.
+See [setup and expansion](docs/guide.md#set-up-an-agent-pool) for other policies.
+
 ## Book a room
 
 For an existing pool with one repository, run these commands from its root.
@@ -62,6 +78,12 @@ Git commands have stopped, resolve the cause and run `git inn retry`.
 Run `git inn instructions` to print seven lines for your project. Supply
 `--repo NAME` in a pool with multiple repositories. The
 [user guide](docs/guide.md#agent-instructions) covers explicit pool selection.
+
+In a sandbox, allow the installed `git-inn` executable and run
+`git-inn doctor --sandbox` to check local access. You can invoke
+`git-inn book "Fix the checkout flow"`, `git-inn resume` and `git-inn leave`
+directly. See the [required permissions](docs/sandbox.md#host-permissions).
+Use `git inn room --json` to locate the active checkout from another tool.
 
 ### Low-level example for scripts
 
@@ -119,8 +141,9 @@ changes and can switch back to the base branch. Your work branches and
 commits stay in the clone. If a Git operation fails, the reservation remains
 with its owner until they [recover it](docs/guide.md#recovery).
 
-The project includes [24 reservation laws](proofs/LAWS.bend) and
-[Git decision proofs](proofs/SYNC_PROOF.bend). BendTT checks the model.
+The project includes [24 reservation laws](proofs/LAWS.bend),
+[Git decision proofs](proofs/SYNC_PROOF.bend) and
+[session proofs](proofs/SESSION_PROOF.bend). BendTT checks the model.
 Integration tests exercise real Git processes, SQLite transactions, competing
 claims, crashes and the terminal.
 
@@ -130,8 +153,9 @@ claims, crashes and the terminal.
   reservation throughout a session.
 - [Development and testing](docs/guide.md#development-and-testing) explains
   how to run the proofs and integration suites.
-- [Stage 7 plan](PLAN.md) tracks the proposed agent workflow and parallel work.
-- [Verification and benchmarks](docs/stage-6.md) cover the trial and its limits.
+- [Stage 7 plan](PLAN.md) maps each part of the workflow to its GitHub issue.
+- [Fast status measurements](docs/fast-status.md) compare reservation lookup
+  with full checkout inspection for pools of 10, 50 and 100 rooms.
 
 ## License
 
