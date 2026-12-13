@@ -42,6 +42,7 @@ connecting the commands. Coordinate schema upgrades between 7B.1 and 7D.
 | [#11](https://github.com/bazer/the-git-inn/issues/11) | 7D — Support `both`, `on-claim` and `none` synchronization policies | High | Ready to start |
 | [#12](https://github.com/bazer/the-git-inn/issues/12) | 7E.1 — Create a pool and independent clones with `setup` | High | [#11](https://github.com/bazer/the-git-inn/issues/11) |
 | [#13](https://github.com/bazer/the-git-inn/issues/13) | 7E.2 — Generate concise project instructions with `git inn instructions` | High | [#4](https://github.com/bazer/the-git-inn/issues/4), [#5](https://github.com/bazer/the-git-inn/issues/5), [#6](https://github.com/bazer/the-git-inn/issues/6), [#7](https://github.com/bazer/the-git-inn/issues/7) |
+| [#21](https://github.com/bazer/the-git-inn/issues/21) | 7E.3 — Expand an existing pool to a target room count with `git inn expand` | High | [#12](https://github.com/bazer/the-git-inn/issues/12) |
 | [#14](https://github.com/bazer/the-git-inn/issues/14) | 7F — Explain blocked operations and give a safe next command | High | Ready to start |
 | [#15](https://github.com/bazer/the-git-inn/issues/15) | 7G.1 — Report the release, commit, schema and Bend versions | High | Ready to start |
 | [#16](https://github.com/bazer/the-git-inn/issues/16) | 7G.2 — Run the model, proofs and integration suites on GitHub Actions | High | Ready to start |
@@ -139,16 +140,24 @@ recovery. An offline return under `on-claim` must protect local work. The
 next claim must synchronize before declaring the room ready. No policy
 may silently weaken its checks when the network is unavailable.
 
-## 7E — Setup and agent instructions
+## 7E — Setup, expansion and agent instructions
 
 ```sh
 git inn setup https://github.com/bazer/the-git-inn.git --rooms 3
+git inn expand --rooms 6
 git inn instructions
 ```
 
 Create a pool, clone independent rooms, register them and check their
 health. Report the resulting paths and settings. A retry after partial
 setup must preserve existing files, branches, reservations and bindings.
+
+`expand` takes the desired total for the selected repository, including
+occupied rooms. Growing from three rooms to six adds three independent
+clones using the existing remote, base branch and sync policy. Register and
+verify each addition. Repeating the target adds nothing. A smaller target
+never deletes rooms. Concurrent or interrupted runs must preserve existing
+work and completed additions without exceeding the target.
 
 Print concise, project-specific English Markdown to stdout. Cover booking,
 the returned path, heartbeat, task branches, return, recovery and respect
