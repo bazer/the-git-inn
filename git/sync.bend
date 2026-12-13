@@ -63,7 +63,12 @@ def update(+path: String, problem: G.Check, config: G.Config, s: G.Snapshot) -> 
     case issue _:
       C.TaskIO.pure(G.Outcome, failed(issue))
 
-def switch_base(+path: String, +config: G.Config, problem: G.Check) -> C.TaskIO(G.Outcome):
+# Only suppress the fetch after ready() has checked the actual upstream,
+# remote identity and unpublished base commits against local tracking data.
+def target(config: G.Config, local: Bool) -> G.Config:
+  Bool.pick(G.Config, local, G.Config{"", "", ""}, config)
+
+def switch_base(+path: String, +config: G.Config, problem: G.Check, local: Bool) -> C.TaskIO(G.Outcome):
   match problem:
     case G.Eligible{}:
       do C.TaskIO<G.Outcome>:
@@ -71,13 +76,13 @@ def switch_base(+path: String, +config: G.Config, problem: G.Check) -> C.TaskIO(
           "--no-overwrite-ignore", Remote.base(config)])
         +after : G.Snapshot <- inspect(path, config)
         issue : G.Check = Bool.pick(G.Check, Git.ok(changed), G.ready(after, config), G.Ineligible{G.SwitchFailed{}})
-        update(path, issue, config, after)
+        update(path, issue, target(config, local), after)
     case issue:
       C.TaskIO.pure(G.Outcome, failed(issue))
 
-def run(+path: String, +config: G.Config, release: Bool) -> C.TaskIO(G.Outcome):
+def run(+path: String, +config: G.Config, release: Bool, +local: Bool) -> C.TaskIO(G.Outcome):
   do C.TaskIO<G.Outcome>:
     +before : G.Snapshot <- inspect(path, config)
     switch : Bool = release && Bool.not(G.on_base(before, config))
-    Bool.pick(C.TaskIO(G.Outcome), switch, switch_base(path, config, G.clean(before)),
-      update(path, G.ready(before, config), config, before))
+    Bool.pick(C.TaskIO(G.Outcome), switch, switch_base(path, config, G.clean(before), local),
+      update(path, G.ready(before, config), target(config, local), before))

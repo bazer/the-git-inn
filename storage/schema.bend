@@ -17,10 +17,19 @@ def create_v1(+db: U32) -> C.TaskIO(Unit):
       ++ "checkout TEXT NOT NULL REFERENCES checkouts(name), reservation_id TEXT NOT NULL, owner TEXT NOT NULL, task TEXT NOT NULL, operation TEXT NOT NULL)")
     D.exec(db, "CREATE INDEX events_checkout ON events(checkout,sequence DESC)")
 
+# Widen the constraint in place without replacing the referenced table.
+def from_v4(+db: U32) -> C.TaskIO(Unit):
+  do C.TaskIO<Unit>:
+    D.exec(db, "ALTER TABLE repositories RENAME COLUMN sync_mode TO previous_mode")
+    D.exec(db, "ALTER TABLE repositories ADD COLUMN sync_mode TEXT NOT NULL DEFAULT 'none' CHECK(sync_mode IN ('none','ff-only','both','on-claim'))")
+    D.exec(db, "UPDATE repositories SET sync_mode=previous_mode")
+    D.exec(db, "ALTER TABLE repositories DROP COLUMN previous_mode")
+    D.exec(db, "PRAGMA user_version=5")
+
 def from_v3(+db: U32) -> C.TaskIO(Unit):
   do C.TaskIO<Unit>:
     D.exec(db, "ALTER TABLE settings ADD COLUMN time_zone TEXT NOT NULL DEFAULT 'UTC'")
-    D.exec(db, "PRAGMA user_version=4")
+    from_v4(db)
 
 def from_v2(+db: U32) -> C.TaskIO(Unit):
   do C.TaskIO<Unit>:
@@ -49,6 +58,8 @@ def upgrade(+db: U32, v: String) -> C.TaskIO(Unit):
     case "3":
       from_v3(db)
     case "4":
+      from_v4(db)
+    case "5":
       C.TaskIO.pure(Unit, Unit{})
     case _:
       C.fail(Unit, 2, "schema_version", "Unsupported database version.")
@@ -60,7 +71,7 @@ def version(db: U32) -> C.TaskIO(String):
 # the schema under the lock in case another client upgraded it first.
 def begin_upgrade(+db: U32, v: String) -> C.TaskIO(Bool):
   match v:
-    case "4":
+    case "5":
       C.TaskIO.pure(Bool, False{})
     case _:
       do C.TaskIO<Bool>:

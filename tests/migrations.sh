@@ -16,7 +16,7 @@ cat >invalid.json <<'JSON'
 {"version":1,"leases":{"missing":{"state":"claimed","token":"  ","owner":"demo","task":"Check rollback",
  "claimed_at":"2020-03-04T10:12:34Z","updated_at":"2020-03-04T10:13:34Z"}}}
 JSON
-for v in 1 2 3; do
+for v in 1 2 3 4; do
     export REPO_POOL="$tmp/v$v"
     db="$REPO_POOL/.repo-pool-bend/pool.db"
     repository "room$v"
@@ -29,7 +29,8 @@ for v in 1 2 3; do
     snapshot >fresh
     sql 'SELECT checkout,reservation_id,owner,token,task,claimed_at,updated_at,state,operation FROM leases;
          SELECT sequence,at,kind,checkout,reservation_id,owner,task,operation FROM events ORDER BY sequence;' >saved
-    sql "ALTER TABLE settings DROP COLUMN time_zone; PRAGMA user_version=$v;"
+    sql "PRAGMA user_version=$v;"
+    if (( v < 4 )); then sql 'ALTER TABLE settings DROP COLUMN time_zone'; fi
     if (( v < 3 )); then
         sql 'DROP TABLE imports; ALTER TABLE events DROP COLUMN source_id; ALTER TABLE events DROP COLUMN source_json;'
     fi
@@ -52,13 +53,13 @@ for v in 1 2 3; do
         snapshot | cmp old -
     done
     "$cli" import input.json --repo empty --root empty --legacy-stopped | jq -e '.dry_run==false' >/dev/null
-    [[ $(sql 'PRAGMA user_version') == 4 && $(sql 'SELECT count(*) FROM imports') == 1 ]]
+    [[ $(sql 'PRAGMA user_version') == 5 && $(sql 'SELECT count(*) FROM imports') == 1 ]]
     "$cli" status | jq -e '.[0].status=="claimed"' >/dev/null
-    [[ $(sql 'PRAGMA user_version') == 4 && -z $(sql 'PRAGMA foreign_key_check') ]]
+    [[ $(sql 'PRAGMA user_version') == 5 && -z $(sql 'PRAGMA foreign_key_check') ]]
     snapshot | cmp fresh -
     sql 'SELECT checkout,reservation_id,owner,token,task,claimed_at,updated_at,state,operation FROM leases;
          SELECT sequence,at,kind,checkout,reservation_id,owner,task,operation FROM events ORDER BY sequence;' | cmp saved -
     "$cli" release "room$v" --token "$token" >/dev/null
     [[ $(sql 'SELECT max(sequence) FROM events') == 5 ]]
-    echo "PASS v$v preview and rejection rollback, v4 import, schema equivalence and lease continuity"
+    echo "PASS v$v preview and rejection rollback, v5 import, schema equivalence and lease continuity"
 done

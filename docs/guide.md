@@ -91,6 +91,22 @@ block a release.
 
 ## Fast-forward synchronization
 
+Choose a policy with `repo add REPO --sync POLICY` when creating a repository.
+
+| Policy | Claim | Release |
+|---|---|---|
+| `both` (also `ff-only`) | Fetch and fast-forward | Fetch and fast-forward |
+| `on-claim` (recommended for agents) | Fetch and fast-forward | Check locally and return to base |
+| `none` | Check locally | Check locally and return to base |
+
+An offline `on-claim` return still checks the remote identity, upstream and
+unpublished base commits against local tracking data. The next claim must
+fetch successfully. Recovery follows the policy for the saved operation.
+Schema 5 preserves existing policy names, including the `repo add` default
+`ff-only`, and all active leases. Version 1 repositories remain local-only.
+Upgrade all clients together. To change policy, set up a separate repository
+with fresh clones after returning active rooms.
+
 The first clone determines the repository's fetch remote.
 [Remote identification](../git/remote.bend) asks Git for the effective fetch URL
 and stores a SHA-256 hash. It removes user information before the hostname
@@ -266,8 +282,8 @@ these clones from then on.
 ## Storage and concurrency
 
 The [registry](../storage/registry.bend) stores configuration, reservations and events
-in `.repo-pool-bend/pool.db` using SQLite WAL and schema version 4. Opening a
-version 1, 2 or 3 database, even for `status`, runs the [schema upgrades](../storage/schema.bend)
+in `.repo-pool-bend/pool.db` using SQLite WAL and schema version 5. Opening a
+version 1, 2, 3 or 4 database, even for `status`, runs the [schema upgrades](../storage/schema.bend)
 in a transaction. An import commits its schema upgrade together with the
 imported data. A preview or rejected import leaves the old schema intact.
 Existing repositories retain sync settings, active reservations and history.

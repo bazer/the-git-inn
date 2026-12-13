@@ -36,7 +36,7 @@ COMMIT;'
 "$cli" import pool.json "${options[@]}" --dry-run | jq -e '.dry_run and .events==2' >/dev/null
 [[ $(sql 'PRAGMA user_version') == 2 && $(sql "SELECT count(*) FROM sqlite_master WHERE name='imports'") == 0 ]]
 "$cli" status | jq -e 'length==0' >/dev/null
-[[ $(sql 'PRAGMA user_version') == 4 ]]
+[[ $(sql 'PRAGMA user_version') == 5 ]]
 echo 'PASS dry run leaves schema v2 intact until the next regular open'
 
 expect_error 2 cutover_required import pool.json "${options[@]}"

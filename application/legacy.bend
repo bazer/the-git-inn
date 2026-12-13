@@ -25,7 +25,6 @@ def millis(+key: String) -> String:
 
 def parse(+db: U32, doc: String) -> C.TaskIO(Unit):
   do C.TaskIO<Unit>:
-    D.exec(db, "PRAGMA temp_store=MEMORY")
     D.exec(db, "CREATE TEMP TABLE source(doc TEXT NOT NULL)")
     D.execute(db, "INSERT INTO source VALUES(?)", [doc])
     check(db, "(SELECT json_valid(doc) FROM source)", "Expected JSON.")
@@ -198,7 +197,7 @@ def plan(+db: U32, +repo: String, +root: String, +hash: String, +dry: Bool, upgr
         C.usage(Git.ok(dirs), "Cannot list legacy checkout root.")
         discover(db, String.split(Git.text(dirs), '\u{0}'))
         names : String <- D.scalar(db, "SELECT coalesce(group_concat(name,char(10)),'') FROM candidates", [])
-        remote : String <- D.scalar(db, "SELECT remote FROM repositories WHERE name=? AND sync_mode='ff-only'", [repo])
+        remote : String <- D.scalar(db, "SELECT remote FROM repositories WHERE name=? AND sync_mode<>'none'", [repo])
         prepare(db, root, remote, R.names(names))
         # Current schemas need a writer lock only after inspecting the clones.
         Bool.pick(C.TaskIO(Unit), dry || upgrading, C.TaskIO.pure(Unit, Unit{}), D.exec(db, "BEGIN IMMEDIATE"))
@@ -251,7 +250,8 @@ def run(+db: U32, +a: A.Args, +file: String) -> C.TaskIO(String):
     +hash : String = String.take(Git.line(digest), 64n)
     C.require(Nat.is_eq(String.length(hash), 64n), 1, "io_error", "Cannot hash import file.")
     # Commit the upgrade and import together. On failure or preview,
-    # closing the connection rolls both back. A repeat on v4 is read-only.
+    # closing the connection rolls both back. A repeat on v5 is read-only.
+    D.exec(db, "PRAGMA temp_store=MEMORY")
     +upgrading : Bool <- Schema.stage(db)
     +prior : String <- previous(db, repo, root, hash, dry)
     out : String <- plan(db, repo, root, hash, dry, upgrading, doc, prior)

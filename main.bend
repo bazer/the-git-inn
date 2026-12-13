@@ -17,7 +17,7 @@ def help() -> String:
   ++ "  init [--name NAME] [--time-zone IANA_ID]\n"
   ++ "  doctor\n"
   ++ "  import FILE --root DIR --repo REPO (--dry-run | --legacy-stopped)\n"
-  ++ "  repo add REPO [--base-branch main] [--remote origin] [--sync ff-only|none] | repo list\n"
+  ++ "  repo add REPO [--base-branch main] [--remote origin] [--sync both|on-claim|none|ff-only] | repo list\n"
   ++ "  checkout add REPO PATH [--name NAME] | checkout list\n"
   ++ "  claim NAME|auto --task TASK [--repo REPO] [--prefer NAME] [--owner ID] [--token TOKEN]\n"
   ++ "  heartbeat NAME --token TOKEN [--owner ID]\n"
@@ -29,7 +29,7 @@ def help() -> String:
   ++ "  Views: --table | --json | --watch [--interval 3]   --width COLUMNS   --color auto|always|never\n"
   ++ "Pool: --pool, REPO_POOL, nearest pool or checkout marker. Init defaults to the current directory and UTC.\n"
   ++ "Owner: --owner, REPO_POOL_OWNER or CODEX_THREAD_ID.\n"
-  ++ "New repositories default to ff-only. Use --sync none for local-only work. Release can switch to the base branch."
+  ++ "repo add defaults to ff-only (both). For agent pools use --sync on-claim. Use --sync none for local-only work. Release can switch to the base branch."
 
 def number(n: Maybe<&2, Nat>) -> C.TaskIO(Nat):
   match n:

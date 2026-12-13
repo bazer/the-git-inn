@@ -232,5 +232,5 @@ COMMIT;'
 "$cli" init >/dev/null
 "$cli" repo add old | jq -e '.sync_mode=="none"' >/dev/null
 "$cli" release local1 --token "$token" >/dev/null
-[[ $(sql 'PRAGMA user_version') == 4 && $(sql 'SELECT count(*) FROM events') == 4 ]]
+[[ $(sql 'PRAGMA user_version') == 5 && $(sql 'SELECT count(*) FROM events') == 4 ]]
 echo 'PASS v1 migration preserves local-only behavior, credentials and history'

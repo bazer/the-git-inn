@@ -87,9 +87,10 @@ def finish(+db: U32, +name: String, key: P.Credentials, +op: P.Operation, result
     D.exec(db, "COMMIT")
     report(op, reason, out)
 
-def complete(db: U32, name: String, path: String, config: G.Config, key: P.Credentials, +op: P.Operation) -> C.TaskIO(String):
+def complete(+db: U32, +name: String, path: String, config: G.Config, key: P.Credentials, +op: P.Operation) -> C.TaskIO(String):
   do C.TaskIO<String>:
-    result : G.Outcome <- Sync.run(path, config, is_release(op))
+    policy : String <- D.scalar(db, "SELECT sync_mode FROM repositories r JOIN checkouts c ON c.repository=r.name WHERE c.name=?", [name])
+    result : G.Outcome <- Sync.run(path, config, is_release(op), is_release(op) && String.eq(policy, "on-claim"))
     finish(db, name, key, op, result)
 
 def committed(db: U32, name: String, path: String, config: G.Config, key: P.Credentials, job: Job) -> C.TaskIO(String):

@@ -80,7 +80,7 @@ def write_held(+db: U32, name: String, state: P.State, event: P.LeaseEvent, erro
         D.execute(db, "UPDATE leases SET state=?1,operation=?2,updated_at=?3,"
           ++ "error=CASE WHEN ?4='heartbeat' THEN error ELSE ?5 END,"
           ++ "pulled_at=CASE WHEN ?4='claimed' AND EXISTS(SELECT 1 FROM checkouts c JOIN repositories r "
-          ++ "ON r.name=c.repository WHERE c.name=?6 AND r.sync_mode='ff-only') THEN ?3 ELSE pulled_at END "
+          ++ "ON r.name=c.repository WHERE c.name=?6 AND r.sync_mode<>'none') THEN ?3 ELSE pulled_at END "
           ++ "WHERE checkout=?6 AND reservation_id=?7",
           [Phase.state_name(p), Phase.operation(p), Nat.show(at), event_name(change), error, name, id])
         one_change(db)

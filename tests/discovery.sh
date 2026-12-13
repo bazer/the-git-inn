@@ -56,7 +56,7 @@ sqlite3 "clone π/$marker" "UPDATE binding SET pool_id='wrong'"
 sqlite3 "clone π/$marker" "UPDATE binding SET pool_id='$(sql 'SELECT id FROM settings')'; DROP TABLE location;"
 (cd 'clone π' && expect_error 2 pool_location_missing status && rm out err)
 "$cli" --pool "$pool" status --json | jq -e '.[0].status=="claimed"' >/dev/null
-[[ $(sql 'PRAGMA user_version') == 4 && $(sql 'SELECT time_zone FROM settings') == UTC ]]
+[[ $(sql 'PRAGMA user_version') == 5 && $(sql 'SELECT time_zone FROM settings') == UTC ]]
 inode=$(stat -c %i "clone π/$marker")
 "$cli" --pool "$pool" checkout add backend 'clone π' --name c1 >/dev/null
 [[ $(stat -c %i "clone π/$marker") == "$inode" ]]
