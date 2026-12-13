@@ -1,0 +1,144 @@
+import Base
+import ./common.bend as C
+import ./views.bend as V
+import ../cli/args.bend as A
+import ../storage/db.bend as D
+import ../storage/registry.bend as R
+import ../git/local.bend as Git
+import ../git/remote.bend as Remote
+import ../git/sync.bend as Sync
+import ../domain/readiness.bend as G
+
+def count(a: A.Args) -> C.TaskIO(Nat):
+  do C.TaskIO<Nat>:
+    +raw : String <- A.required(a, "--rooms")
+    C.usage(Nat.is_le(String.length(raw), 4n) && List.all(~&2, ~Char, ~Char.is_digit, String.to_list(raw)), "Use --rooms 1 to 1000.")
+    +n : Nat <- C.number(Nat.read(raw))
+    C.usage(Nat.is_gt(n, 0n) && Nat.is_le(n, 1000n), "Use --rooms 1 to 1000.")
+    return n
+
+# Never copy embedded credentials into new remotes or derive names from them.
+def safe(+url: String) -> Bool:
+  Bool.not(String.is_empty(url) || String.starts_with(url, "-") || String.contains(url, "\n")
+    || String.contains(url, "\r") || String.contains(url, "?") || String.contains(url, "#")
+    || (String.contains(url, "://") && String.contains(url, "@")))
+
+def source(+url: String, path: String) -> C.TaskIO(String):
+  do C.TaskIO<String>:
+    C.usage(safe(url), "Supply a source without credentials, query or fragment. Use a Git credential helper.")
+    prefix : String = Remote.prefix(String.split(url, ':'))
+    Bool.pick(C.TaskIO(String), String.is_empty(prefix), Remote.normalize(url, path, ""), C.TaskIO.pure(String, url))
+
+def default_name(url: String) -> String:
+  +name = Git.basename(url)
+  +length = String.length(name)
+  Bool.pick(String, String.eq(String.drop(name, Nat.sub(length, 4n)), ".git"), String.take(name, Nat.sub(length, 4n)), name)
+
+# Clone in a unique private directory. An interrupted Git process can only
+# write to its own staging directory. Never reuse or remove a failed clone.
+def add(+db: U32, repo: String, +root: String, +name: String, +url: String, config: G.Config) -> C.TaskIO(String):
+  G.Config{+base, +remote, identity} = config
+  do C.TaskIO<String>:
+    +path : String = root ++ "/" ++ name
+    exists : Bool <- Git.test("-e", path)
+    link : Bool <- Git.test("-L", path)
+    C.require(Bool.not(exists || link), 4, "path_conflict", "Room path already exists. Inspect the destination before retrying.")
+    temp : Git.Output <- Git.run("mktemp", ["-d", "--", root ++ "/.repo-pool-bend/clone.XXXXXXXX"])
+    +stage : String = Git.line(temp)
+    C.require(Bool.not(String.is_empty(stage)), 4, "stage_failed", "Cannot create a private clone directory.")
+    cloned : Git.Output <- Git.git_timeout(root, ["clone", "--quiet", "--no-local", "--no-recurse-submodules",
+      "--origin", remote, "--branch", base, "--", url, stage], 120000)
+    C.require(Git.ok(cloned), 4, "clone_failed", "Clone failed. Check source, branch and access, then retry.")
+    +cfg : G.Config = G.Config{base, remote, identity}
+    snapshot : G.Snapshot <- Sync.inspect(stage, cfg)
+    C.require(G.ok(G.ready(snapshot, cfg)), 4, "clone_invalid", "Clone failed base, tracking or remote checks.")
+    moved : Git.Output <- Git.run("mv", ["-Tn", "--", stage, path])
+    left : Bool <- Git.test("-e", stage)
+    C.require(Git.ok(moved) && Bool.not(left), 4, "path_conflict", "Cannot publish clone without overwriting existing files.")
+    registered : String <- R.checkout_add(db, repo, path, name)
+    return path
+
+def grow(fuel: Nat, +db: U32, +repo: String, +root: String, +url: String, +config: G.Config,
+         +target: Nat, +index: Nat, +added: String) -> C.TaskIO(String):
+  match fuel:
+    case 0n:
+      C.fail(String, 3, "busy", "Registration changed during setup. Retry.")
+    case 1n+rest:
+      do C.TaskIO<String>:
+        total : String <- D.scalar(db, "SELECT CAST(count(*) AS TEXT) FROM checkouts WHERE repository=?", [repo])
+        n : Nat <- C.number(Nat.read(total))
+        Bool.pick(C.TaskIO(String), Nat.is_ge(n, target), C.TaskIO.pure(String, added),
+          (do C.TaskIO<String>:
+            +name : String = "repo-" ++ Nat.show(index)
+            found : String <- D.scalar(db, "SELECT name FROM checkouts WHERE name=?", [name])
+            next : String <- Bool.pick(C.TaskIO(String), String.is_empty(found), (do C.TaskIO<String>:
+              path : String <- add(db, repo, root, name, url, config)
+              D.scalar(db, "SELECT json_insert(?,'$[#]',?)", [added, path])
+            ), C.TaskIO.pure(String, added))
+            grow(rest, db, repo, root, url, config, target, Nat.add(index, 1n), next)
+          ))
+
+def report(+db: U32, +repo: String, added: String) -> C.TaskIO(String):
+  do C.TaskIO<String>:
+    +state : String <- V.status(db, repo, False{}, 60n, False{})
+    +issues : String <- V.health(db, state)
+    +ok : Bool = String.eq(issues, "[]")
+    result : String <- D.scalar(db, "SELECT json_object('repository',r.name,'root',s.root,'base_branch',base_branch,"
+      ++ "'sync_mode',sync_mode,'remote',remote,'total',json_array_length(?1),'added',json(?2),"
+      ++ "'paths',json((SELECT json_group_array(value->>'path') FROM json_each(?1))),"
+      ++ "'unavailable',json((SELECT json_group_array(value->>'checkout') FROM json_each(?1) WHERE value->>'status'='unavailable')),"
+      ++ "'healthy',json(?3),'issues',json(?4),'next',CASE WHEN ?3='true' THEN 'Claim a room with git inn claim auto --repo '||r.name||' --task TASK' "
+      ++ "ELSE 'Inspect git inn status --details and resolve the reported issues.' END) "
+      ++ "FROM repositories r,settings s WHERE r.name=?5", [state, added, Bool.pick(String, ok, "true", "false"), issues, repo])
+    V.diagnosis(result, ok)
+
+# Only a new, empty repository may establish its source. In particular,
+# setup cannot silently rebind an existing untracked local-only collection.
+def provision(+db: U32, +repo: String, +root: String, +url: String, base: String, remote: String, +n: Nat) -> C.TaskIO(String):
+  do C.TaskIO<String>:
+    +digest : String <- Remote.digest(url, root, True{})
+    C.usage(Bool.not(String.is_empty(digest)), "Cannot identify clone source.")
+    D.execute(db, "UPDATE repositories SET remote_identity=? WHERE name=? AND remote_identity='' "
+      ++ "AND NOT EXISTS(SELECT 1 FROM checkouts WHERE repository=repositories.name)", [digest, repo])
+    expected : String <- D.scalar(db, "SELECT remote_identity FROM repositories WHERE name=?", [repo])
+    C.require(String.eq(expected, digest), 2, "remote_mismatch", "Source does not match the repository binding.")
+    registered : String <- D.scalar(db, "SELECT CAST(count(*) AS TEXT) FROM checkouts", [])
+    size : Nat <- C.number(Nat.read(registered))
+    added : String <- grow(Nat.add(1n, Nat.add(size, n)), db, repo, root, url, G.Config{base, remote, digest}, n, 0n, "[]")
+    report(db, repo, added)
+
+# A separate SQLite file serializes room creation across processes. Git
+# operations never hold a pool database write transaction.
+def serialized(root: String, action: C.TaskIO(String)) -> C.TaskIO(String):
+  do C.TaskIO<String>:
+    +gate : U32 <- R.connect(root ++ "/.repo-pool-bend/rooms.db")
+    C.finally(String, (do C.TaskIO<String>:
+      D.exec(gate, "BEGIN IMMEDIATE")
+      action
+    ), D.close(gate))
+
+def setup(+a: A.Args, path: String, raw: String) -> C.TaskIO(String):
+  do C.TaskIO<String>:
+    A.only(a, ["--rooms", "--repo", "--base-branch", "--remote", "--sync"])
+    n : Nat <- count(a)
+    cwd : String <- Git.canonical(".")
+    +url : String <- source(raw, cwd)
+    +repo : String = C.nonempty(A.get(a, "--repo"), default_name(url))
+    +remote : String = C.nonempty(A.get(a, "--remote"), "origin")
+    +base : String = C.nonempty(A.get(a, "--base-branch"), "main")
+    +mode : String = C.nonempty(A.get(a, "--sync"), "on-claim")
+    C.name(repo)
+    C.name(remote)
+    Git.validate_branch(base)
+    Git.validate_branch(remote)
+    C.usage(C.contains(["both", "none", "on-claim", "ff-only"], mode), "Use --sync both, on-claim or none.")
+    +destination : String = C.nonempty(path, repo)
+    destination_path : Git.Output <- Git.run("realpath", ["-m", "--", destination])
+    C.usage(Bool.not(String.eq(Git.line(destination_path), url)), "Choose a --pool directory separate from the source.")
+    initialized : String <- R.init(destination, "", "")
+    +root : String <- Git.canonical(destination)
+    +db : U32 <- R.open(root)
+    C.finally(String, serialized(root, (do C.TaskIO<String>:
+      settings : String <- R.repo_add(db, repo, base, remote, mode)
+      provision(db, repo, root, url, base, remote, n)
+    )), D.close(db))

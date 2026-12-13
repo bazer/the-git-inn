@@ -64,6 +64,38 @@ the correct pool and checkout name. The existing lock file and lease survive.
 git inn --pool /path/to/pool checkout add backend /path/to/clone --name c1
 ```
 
+## Set up an agent pool
+
+```sh
+git inn --pool "/work/agent pool" setup https://github.com/bazer/the-git-inn.git --rooms 3
+cd "/work/agent pool"
+git inn doctor
+git inn claim auto --task "Review a change"
+```
+
+Choose the destination with `--pool` or `REPO_POOL`. Otherwise setup creates
+a directory named after the repository in the current directory. The default
+repository name is the source basename without `.git`. Use `--repo NAME` for
+a different name or a source with spaces. Defaults are `--base-branch main`,
+`--remote origin` and `--sync on-claim`. Choose `both` or `none` explicitly
+when needed. Even with `none`, setup binds a source for cloning. Local
+reservation operations still skip all remote checks.
+
+Supply a trusted local path or Git address without embedded credentials,
+query or fragment. Use a Git credential helper or SSH agent. Choose a total
+of 1 to 1000 rooms. Each room has an independent object store, working tree
+and marker. Setup verifies the branch and tracking configuration, registers
+each successful clone and reports canonical paths and health as JSON.
+Use the normal claim, heartbeat and release workflow after setup.
+
+Repeat the same command after a failure. Existing registrations count
+toward the target. Setup never adopts an unregistered directory. If a
+process stopped after publishing a clone but before registering it, confirm
+all Git processes stopped, verify the path and source, then complete
+`checkout add REPO PATH` before retrying. Failed staging directories under
+`.repo-pool-bend/clone.*` are left for inspection. Keep any work you find.
+A second setup may report `busy` while the first is running.
+
 ## Choosing a checkout
 
 - `git inn repo add backend` defaults to `--base-branch main`,

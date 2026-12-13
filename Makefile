@@ -51,7 +51,7 @@ integration-native: build
 	$(MAKE) integration-cli CLI=./bin/git-inn
 
 CLI ?= ./git-inn
-SUITES := integration sync policies fetch migrations import views discovery zones watch
+SUITES := integration sync policies setup fetch migrations import views discovery zones watch
 CHECKS := $(addprefix check-,$(SUITES))
 .PHONY: $(CHECKS)
 

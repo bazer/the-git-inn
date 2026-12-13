@@ -111,16 +111,19 @@ def diagnosis(report: String, healthy: Bool) -> C.TaskIO(String):
     case False{}:
       C.reject(String, C.Unhealthy{report})
 
-def doctor(+db: U32) -> C.TaskIO(String):
-  do C.TaskIO<String>:
-    state : String <- status(db, "", False{}, 60n, False{})
-    +issues : String <- D.scalar(db, "SELECT json_group_array(issue) FROM ("
+def health(db: U32, state: String) -> C.TaskIO(String):
+  D.scalar(db, "SELECT json_group_array(issue) FROM ("
       ++ "SELECT 'sqlite_integrity' issue FROM pragma_integrity_check WHERE integrity_check<>'ok' "
       ++ "UNION ALL SELECT 'foreign_key' FROM pragma_foreign_key_check "
       ++ "UNION ALL SELECT (value->>'checkout')||' '||(value->>'status')||' '||coalesce(value->>'$.lease.error',value->>'note','') "
       ++ "FROM json_each(?1) WHERE value->>'status' IN ('blocked','claiming','releasing','unavailable') "
       ++ "OR value->>'note' IN ('unavailable','busy','binding_incomplete','binding_changed','remote_changed','upstream_invalid','base_ahead','git_failed') "
       ++ "UNION ALL SELECT (value->>'checkout')||' stale' FROM json_each(?1) WHERE value->>'stale')", [state])
+
+def doctor(+db: U32) -> C.TaskIO(String):
+  do C.TaskIO<String>:
+    state : String <- status(db, "", False{}, 60n, False{})
+    +issues : String <- health(db, state)
     +ok : Bool = String.eq(issues, "[]")
     report : String <- D.scalar(db, "SELECT json_object('healthy',json(?),'issues',json(?),'name',name,'root',root,"
       ++ "'database',root||'/.repo-pool-bend/pool.db','time_zone',time_zone) FROM settings", [Bool.pick(String, ok, "true", "false"), issues])

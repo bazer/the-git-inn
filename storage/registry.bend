@@ -181,7 +181,7 @@ def checkout_add(+db: U32, +repo: String, raw: String, requested: String) -> C.T
     C.name(name)
     usable : Bool <- Git.independent(path)
     C.usage(usable, "Expected an independent Git checkout root outside other pools.")
-    +remote : String <- D.scalar(db, "SELECT remote FROM repositories WHERE name=? AND sync_mode<>'none'", [repo])
+    +remote : String <- D.scalar(db, "SELECT remote FROM repositories WHERE name=? AND (sync_mode<>'none' OR remote_identity<>'')", [repo])
     +identity : String <- Remote.identity(path, remote)
     C.require(String.is_empty(remote) || Bool.not(String.is_empty(identity)), 2, "remote_missing", "Cannot identify the configured fetch remote.")
     +gate : U32 <- connect(marker(path))

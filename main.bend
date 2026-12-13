@@ -10,11 +10,13 @@ import ./terminal/screen.bend as Screen
 import 0xd916b8d7dbe2b6ec06b01bff3ac75f31/tty.bend as T
 import ./domain/pool.bend as P
 import ./application/legacy.bend as Legacy
+import ./application/rooms.bend as Rooms
 import ./application/views.bend as V
 
 def help() -> String:
   "The Git Inn — A Bend & Breakfast for Git clones.\n\ngit inn [--pool PATH] COMMAND [--json]\n"
   ++ "  init [--name NAME] [--time-zone IANA_ID]\n"
+  ++ "  setup SOURCE --rooms N [--repo NAME] [--base-branch main] [--remote origin] [--sync on-claim|both|none]\n"
   ++ "  doctor\n"
   ++ "  import FILE --root DIR --repo REPO (--dry-run | --legacy-stopped)\n"
   ++ "  repo add REPO [--base-branch main] [--remote origin] [--sync both|on-claim|none|ff-only] | repo list\n"
@@ -182,6 +184,8 @@ def dispatch(+a: A.Args, path: String, words: +List<String>, show_help: Bool, ve
       C.TaskIO.pure(String, "git-inn 0.5.0")
     case Nil{} _ _:
       C.TaskIO.pure(String, help())
+    case "setup" <> url <> Nil{} _ _:
+      Rooms.setup(a, path, url)
     case "init" <> Nil{} _ _:
       do C.TaskIO<String>:
         A.only(a, ["--name", "--time-zone"])

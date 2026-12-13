@@ -197,7 +197,7 @@ def plan(+db: U32, +repo: String, +root: String, +hash: String, +dry: Bool, upgr
         C.usage(Git.ok(dirs), "Cannot list legacy checkout root.")
         discover(db, String.split(Git.text(dirs), '\u{0}'))
         names : String <- D.scalar(db, "SELECT coalesce(group_concat(name,char(10)),'') FROM candidates", [])
-        remote : String <- D.scalar(db, "SELECT remote FROM repositories WHERE name=? AND sync_mode<>'none'", [repo])
+        remote : String <- D.scalar(db, "SELECT remote FROM repositories WHERE name=? AND (sync_mode<>'none' OR remote_identity<>'')", [repo])
         prepare(db, root, remote, R.names(names))
         # Current schemas need a writer lock only after inspecting the clones.
         Bool.pick(C.TaskIO(Unit), dry || upgrading, C.TaskIO.pure(Unit, Unit{}), D.exec(db, "BEGIN IMMEDIATE"))
