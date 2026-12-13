@@ -62,3 +62,25 @@ private err
 git -C c1 config --unset remote.origin.uploadpack
 legacy_return c1 thread
 echo 'PASS private binding, racing book, lost response, rollback and blocked claim'
+
+expect_error 3 no_session resume
+"$cli" book work --repo backend >work
+git -C c1 switch -qc topic
+git -C c1 config remote.origin.uploadpack false
+sql 'UPDATE leases SET updated_at=1'
+(cd c1 && unset REPO_POOL && "$cli" resume) >resumed
+private resumed
+jq -e --slurpfile old work '.branch=="topic" and .state=="claimed" and .task=="work" and
+    .reservation_id==$old[0].reservation_id and .claimed_at==$old[0].claimed_at' resumed >/dev/null
+[[ $(sql 'SELECT updated_at FROM leases') -gt 1 ]]
+(cd pool && unset REPO_POOL && "$cli" resume) >/dev/null
+"$cli" --pool other init >/dev/null
+expect_error 3 no_session resume --pool other
+expect_error 3 session_conflict resume --repo another
+sql "UPDATE sessions SET token='different'"
+expect_error 3 session_changed resume
+private err
+sql 'UPDATE sessions SET token=(SELECT token FROM leases)'
+[[ $(sql "SELECT count(*) FROM events WHERE kind='heartbeat'") == 2 ]]
+git -C c1 config --unset remote.origin.uploadpack
+echo 'PASS discovery, stale heartbeat, branch, credential and pool checks'
