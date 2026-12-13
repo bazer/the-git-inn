@@ -28,4 +28,4 @@ jobs:
       - if: matrix.suite == 'native'
         run: make build check-version integration-native check-package
       - if: matrix.suite == 'source'
-        run: make integration
+        run: make integration INN_TEST_CLAIM_BATCH=2

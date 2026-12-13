@@ -20,7 +20,7 @@ jobs:
           kernel: proofs
       - run: make test verify demo mutation
       - run: make build check-version integration-native
-      - run: make integration
+      - run: make integration INN_TEST_CLAIM_BATCH=2
       - name: Check release identity and test the package
         run: make package TAG="$GITHUB_REF_NAME" REVISION="$GITHUB_SHA"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

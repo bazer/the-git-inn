@@ -696,8 +696,14 @@ export PATH="$PWD/.tools/bin:$PATH"
 export BEND_LIBSQLITE="$PWD/.tools/libsqlite3.so.0"
 make test verify demo mutation
 make build check-version integration-native check-package
-make integration
+make integration INN_TEST_CLAIM_BATCH=2
 ```
+
+The native job races eight claims at once. Each source invocation also
+compiles the application, so the hosted source job runs the same eight
+attempts in pairs to limit peak memory. A local `make integration` defaults
+to eight simultaneous contenders. Set `INN_TEST_CLAIM_BATCH` to 2, 4 or 8
+to choose the number of concurrent claims in that test.
 
 The [setup script](../scripts/ci-tools.sh) verifies SHA-256 digests for
 Bend 2.0.41, SQLite 3.50.4 and Lean 4.34.0. It builds the SQLite CLI and
