@@ -18,8 +18,8 @@ def on_base(s: Snapshot, config: Remote.Config) -> Bool:
   String.eq(Git.branch(git), Remote.base(config))
 
 # Inspect only local data. Status and claim preflight never fetch.
-def inspect(+path: String, +config: Remote.Config) -> IO(Snapshot):
-  do IO<Snapshot>:
+def inspect(+path: String, +config: Remote.Config) -> C.TaskIO(Snapshot):
+  do C.TaskIO<Snapshot>:
     +git : Git.Info <- Git.inspect(path, Remote.base(config))
     tracking : Remote.Tracking <- Remote.inspect(path, base_head(git), config)
     return Snapshot{git, tracking}
@@ -46,10 +46,10 @@ def verify(+s: Snapshot, config: Remote.Config, +expected: String) -> Outcome:
   issue = C.nonempty(ready(s, config), Bool.pick(String, same, "", "sync_incomplete"))
   Outcome{issue, head}
 
-def fast_forward(+path: String, +config: Remote.Config, +tip: String, problem: String) -> IO(Outcome):
+def fast_forward(+path: String, +config: Remote.Config, +tip: String, problem: String) -> C.TaskIO(Outcome):
   match problem:
     case "":
-      do IO<Outcome>:
+      do C.TaskIO<Outcome>:
         # Use the exact commit we inspected, even if a background fetch
         # updates the tracking ref between inspection and merge.
         changed : Git.Output <- Git.git(path, ["-c", "submodule.recurse=false", "-c", "merge.autoStash=false",
@@ -58,23 +58,23 @@ def fast_forward(+path: String, +config: Remote.Config, +tip: String, problem: S
         after : Snapshot <- inspect(path, config)
         return Bool.pick(Outcome, Git.ok(changed), verify(after, config, tip), failed("fast_forward_failed"))
     case issue:
-      IO.pure(Outcome, failed(issue))
+      C.TaskIO.pure(Outcome, failed(issue))
 
-def after_fetch(path: String, +config: Remote.Config, fetched: Bool, +s: Snapshot) -> IO(Outcome):
+def after_fetch(path: String, +config: Remote.Config, fetched: Bool, +s: Snapshot) -> C.TaskIO(Outcome):
   match fetched:
     case False{}:
-      IO.pure(Outcome, failed("fetch_failed"))
+      C.TaskIO.pure(Outcome, failed("fetch_failed"))
     case True{}:
       Snapshot{_, Remote.Tracking{_, _, tip, _, _}} = s
       fast_forward(path, config, tip, ready(s, config))
 
-def update(+path: String, problem: String, config: Remote.Config, s: Snapshot) -> IO(Outcome):
+def update(+path: String, problem: String, config: Remote.Config, s: Snapshot) -> C.TaskIO(Outcome):
   match problem config:
     case "" Remote.Config{_, "", _}:
       Snapshot{Git.Info{_, _, head, _}, _} = s
-      IO.pure(Outcome, Outcome{"", head})
+      C.TaskIO.pure(Outcome, Outcome{"", head})
     case "" Remote.Config{+base, +remote, identity}:
-      do IO<Outcome>:
+      do C.TaskIO<Outcome>:
         # Explicit source + destination and an empty refmap avoid updating
         # other refs via remote.*.fetch. A missing source fails the fetch.
         spec : String = "+refs/heads/" ++ base ++ ":" ++ Remote.upstream(remote, base)
@@ -84,23 +84,23 @@ def update(+path: String, problem: String, config: Remote.Config, s: Snapshot) -
         checked : Snapshot <- inspect(path, cfg)
         after_fetch(path, cfg, Git.ok(fetched), checked)
     case issue _:
-      IO.pure(Outcome, failed(issue))
+      C.TaskIO.pure(Outcome, failed(issue))
 
-def switch_base(+path: String, +config: Remote.Config, problem: String) -> IO(Outcome):
+def switch_base(+path: String, +config: Remote.Config, problem: String) -> C.TaskIO(Outcome):
   match problem:
     case "":
-      do IO<Outcome>:
+      do C.TaskIO<Outcome>:
         changed : Git.Output <- Git.git(path, ["switch", "--no-guess", "--no-recurse-submodules",
           "--no-overwrite-ignore", Remote.base(config)])
         +after : Snapshot <- inspect(path, config)
         issue : String = Bool.pick(String, Git.ok(changed), ready(after, config), "switch_failed")
         update(path, issue, config, after)
     case issue:
-      IO.pure(Outcome, failed(issue))
+      C.TaskIO.pure(Outcome, failed(issue))
 
-def run(+path: String, +config: Remote.Config, release: Bool) -> IO(Outcome):
-  do IO<Outcome>:
+def run(+path: String, +config: Remote.Config, release: Bool) -> C.TaskIO(Outcome):
+  do C.TaskIO<Outcome>:
     +before : Snapshot <- inspect(path, config)
     switch : Bool = release && Bool.not(on_base(before, config))
-    Bool.pick(IO(Outcome), switch, switch_base(path, config, clean(before)),
+    Bool.pick(C.TaskIO(Outcome), switch, switch_base(path, config, clean(before)),
       update(path, ready(before, config), config, before))

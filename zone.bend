@@ -12,28 +12,28 @@ def file(zone: String) -> String:
   "/usr/share/zoneinfo/" ++ zone
 
 # Require a zoneinfo file. GNU date silently accepts many invalid TZ strings.
-def validate(zone: String) -> IO(Unit):
+def validate(zone: String) -> C.TaskIO(Unit):
   match zone:
     case "UTC":
-      IO.pure(Unit, Unit{})
+      C.TaskIO.pure(Unit, Unit{})
     case +name:
-      do IO<Unit>:
+      do C.TaskIO<Unit>:
         C.require(Bool.not(String.starts_with(name, "/") || String.contains(name, "//")
           || String.starts_with(name, "posix/") || String.starts_with(name, "right/"))
           && List.all(~&2, ~Char, ~(c => valid(c)), String.to_list(name)), 2, "invalid_time_zone", "Expected an IANA time zone.")
         header : Git.Output <- Git.run("head", ["-c", "4", "--", file(name)])
         C.require(String.eq(Git.text(header), "TZif"), 2, "invalid_time_zone", "Unknown time zone. Check system tzdata.")
 
-def read(+db: U32) -> IO(String):
-  do IO<String>:
+def read(+db: U32) -> C.TaskIO(String):
+  do C.TaskIO<String>:
     +zone : String <- D.scalar(db, "SELECT time_zone FROM settings", [])
     validate(zone)
     return zone
 
 # Input contains only dates built by SQLite in UTC. Convert a batch in one
 # process so each instant uses its own historical offset, including DST.
-def convert(zone: String, input: String) -> IO(String):
-  do IO<String>:
+def convert(zone: String, input: String) -> C.TaskIO(String):
+  do C.TaskIO<String>:
     +out : Git.Output <- Git.process("env", ["LC_ALL=C", "TZ=:" ++ file(zone), "date", "--file=-", "+%F %T"], input, 15000)
     C.require(Git.ok(out), 1, "time_conversion", "Cannot convert table times.")
     return Git.line(out)
@@ -45,10 +45,10 @@ def timestamps(rows: +List<F.Row>) -> +List<String>:
     case F.Row{_, _, _, _, _, _, +stamp, _} <> rest:
       Bool.pick(String, String.eq(stamp, "-"), "1970-01-01 00:00:00Z", stamp) <> timestamps(rest)
 
-def combine(rows: +List<F.Row>, times: +List<String>, acc: +List<F.Row>) -> IO(+List<F.Row>):
+def combine(rows: +List<F.Row>, times: +List<String>, acc: +List<F.Row>) -> C.TaskIO(+List<F.Row>):
   match rows times:
     case Nil{} Nil{}:
-      IO.pure(+List<F.Row>, List.reverse(&2, F.Row, acc))
+      C.TaskIO.pure(+List<F.Row>, List.reverse(&2, F.Row, acc))
     case F.Row{k, name, state, context, owner, task, stamp, json} <> rest local <> tail:
       value = Bool.pick(String, String.eq(stamp, "-"), "-", local)
       combine(rest, tail, F.Row{k, name, state, context, owner, task, value, json} <> acc)
@@ -60,34 +60,34 @@ def combine(rows: +List<F.Row>, times: +List<String>, acc: +List<F.Row>) -> IO(+
 def batch_size() -> Nat:
   256n
 
-def batches(fuel: Nat, +name: String, rows: +List<F.Row>) -> IO(+List<F.Row>):
+def batches(fuel: Nat, +name: String, rows: +List<F.Row>) -> C.TaskIO(+List<F.Row>):
   match fuel rows:
     case _ Nil{}:
-      IO.pure(+List<F.Row>, [])
+      C.TaskIO.pure(+List<F.Row>, [])
     case 0n _:
       C.fail(+List<F.Row>, 1, "time_conversion", "Too many rows.")
     case 1n+n +xs:
-      do IO<+List<F.Row>>:
+      do C.TaskIO<+List<F.Row>>:
         +batch : +List<F.Row> = List.take(&2, F.Row, xs, batch_size())
         dates : String <- convert(name, String.join(timestamps(batch), "\n") ++ "\n")
         part : +List<F.Row> <- combine(batch, String.split(dates, '\n'), [])
         tail : +List<F.Row> <- batches(n, name, List.drop(&2, F.Row, xs, batch_size()))
         return List.append(&2, F.Row, part, tail)
 
-def localize(zone: String, rows: +List<F.Row>, wide: Bool) -> IO(+List<F.Row>):
+def localize(zone: String, rows: +List<F.Row>, wide: Bool) -> C.TaskIO(+List<F.Row>):
   match zone wide:
     case "UTC" _:
-      IO.pure(+List<F.Row>, rows)
+      C.TaskIO.pure(+List<F.Row>, rows)
     case _ False{}:
-      IO.pure(+List<F.Row>, rows)
+      C.TaskIO.pure(+List<F.Row>, rows)
     case name True{}:
       batches(4294967295n, name, rows)
 
-def clock(db: U32, zone: String) -> IO(String):
+def clock(db: U32, zone: String) -> C.TaskIO(String):
   match zone:
     case "UTC":
       D.scalar(db, "SELECT strftime('%H:%M:%S','now')", [])
     case name:
-      do IO<String>:
+      do C.TaskIO<String>:
         now : String <- convert(name, "now\n")
         return String.drop(now, 11n)

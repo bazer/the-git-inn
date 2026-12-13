@@ -5,7 +5,7 @@ import 0x541e18196d74b5837e33acb4d6c3db64/sqlite.bend as S
 
 # A CLI invocation is a single process. Any fatal error terminates the
 # invocation and SQLite rolls back its open transactions on disconnect.
-def error(-A: Type, code: U32) -> IO(A):
+def error(-A: Type, code: U32) -> C.TaskIO(A):
   match code:
     case 5:
       C.fail(A, 3, "busy", "Another operation holds the lock.")
@@ -14,65 +14,65 @@ def error(-A: Type, code: U32) -> IO(A):
     case _:
       C.fail(A, 1, "sqlite_error", "SQLite failed. Inspect status before retrying.")
 
-def unwrap(-A: Type, r: Result<&1, &1, U32 & String, A>) -> IO(A):
+def unwrap(-A: Type, r: Result<&1, &1, U32 & String, A>) -> C.TaskIO(A):
   match r:
     case Done{value}:
-      IO.pure(A, value)
+      C.TaskIO.pure(A, value)
     case Fail{(code, _)}:
       error(A, code)
 
-def run(-A: Type, io: IO(Result<&1, &1, U32 & String, A>)) -> IO(A):
-  IO.bind(Result<&1, &1, U32 & String, A>, A, io, unwrap(A))
+def run(-A: Type, io: IO(Result<&1, &1, U32 & String, A>)) -> C.TaskIO(A):
+  IO.bind(Result<&1, &1, U32 & String, A>, Result<&1, &1, C.Problem, A>, io, unwrap(A))
 
-def open(path: String) -> IO(U32):
+def open(path: String) -> C.TaskIO(U32):
   run(U32, S.db.open(path))
 
-def close(db: U32) -> IO(Unit):
+def close(db: U32) -> C.TaskIO(Unit):
   run(Unit, S.db.close(db))
 
-def bind_all(args: List<String>, +stmt: U32, +index: U32) -> IO(Unit):
+def bind_all(args: List<String>, +stmt: U32, +index: U32) -> C.TaskIO(Unit):
   match args:
     case Nil{}:
-      IO.pure(Unit, Unit{})
+      C.TaskIO.pure(Unit, Unit{})
     case Con{arg, rest}:
-      do IO<Unit>:
+      do C.TaskIO<Unit>:
         run(Unit, S.stmt.bind.text(stmt, index, arg))
         bind_all(rest, stmt, U32.add(index, 1))
 
-def prepare(db: U32, sql: String, args: List<String>) -> IO(U32):
-  do IO<U32>:
+def prepare(db: U32, sql: String, args: List<String>) -> C.TaskIO(U32):
+  do C.TaskIO<U32>:
     +stmt : U32 <- run(U32, S.stmt.prepare(db, sql))
     bind_all(args, stmt, 1)
     return stmt
 
-def step(stmt: U32) -> IO(Bool):
+def step(stmt: U32) -> C.TaskIO(Bool):
   run(Bool, S.stmt.step(stmt))
 
-def finalize(stmt: U32) -> IO(Unit):
+def finalize(stmt: U32) -> C.TaskIO(Unit):
   run(Unit, S.stmt.finalize(stmt))
 
-def execute(db: U32, sql: String, args: List<String>) -> IO(Unit):
-  do IO<Unit>:
+def execute(db: U32, sql: String, args: List<String>) -> C.TaskIO(Unit):
+  do C.TaskIO<Unit>:
     +stmt : U32 <- prepare(db, sql, args)
     row : Bool <- step(stmt)
     finalize(stmt)
 
-def exec(db: U32, sql: String) -> IO(Unit):
+def exec(db: U32, sql: String) -> C.TaskIO(Unit):
   execute(db, sql, [])
 
-def columns(n: Nat, +stmt: U32, +index: U32) -> IO(List<String>):
+def columns(n: Nat, +stmt: U32, +index: U32) -> C.TaskIO(List<String>):
   match n:
     case 0n:
-      IO.pure(List<String>, [])
+      C.TaskIO.pure(List<String>, [])
     case 1n+p:
-      do IO<List<String>>:
+      do C.TaskIO<List<String>>:
         value : String <- run(String, S.stmt.column.text(stmt, index))
         rest : List<String> <- columns(p, stmt, U32.add(index, 1))
         return value <> rest
 
 # Read a single row. The empty list means no row, never a failed query.
-def row(db: U32, sql: String, args: List<String>, width: Nat) -> IO(List<String>):
-  do IO<List<String>>:
+def row(db: U32, sql: String, args: List<String>, width: Nat) -> C.TaskIO(List<String>):
+  do C.TaskIO<List<String>>:
     +stmt : U32 <- prepare(db, sql, args)
     found : Bool <- step(stmt)
     values : List<String> <- columns(Bool.pick(Nat, found, width, 0n), stmt, 0)
@@ -86,25 +86,25 @@ def scalar_value(values: List<String>) -> String:
     case Con{v, _}:
       v
 
-def scalar(db: U32, sql: String, args: List<String>) -> IO(String):
-  do IO<String>:
+def scalar(db: U32, sql: String, args: List<String>) -> C.TaskIO(String):
+  do C.TaskIO<String>:
     values : List<String> <- row(db, sql, args, 1n)
     return scalar_value(values)
 
-def now(db: U32) -> IO(Nat):
-  do IO<Nat>:
+def now(db: U32) -> C.TaskIO(Nat):
+  do C.TaskIO<Nat>:
     stamp : String <- scalar(db, "SELECT strftime('%s','now') || substr(strftime('%f','now'),4)", [])
     C.number(Nat.read(stamp))
 
-def random_part() -> IO(String):
-  do IO<String>:
-    r : Result<&1, &1, U32 & String, U32> <- IO.random_u32()
+def random_part() -> C.TaskIO(String):
+  do C.TaskIO<String>:
+    r : Result<&1, &1, U32 & String, U32> <- C.lift(Result<&1, &1, U32 & String, U32>, IO.random_u32())
     word : U32 <- C.checked(U32, r, "Cannot generate a random identifier.")
     +digits : String = U32.hex(word)
     return String.repeat("0", Nat.sub(8n, String.length(digits))) ++ digits
 
-def random_id() -> IO(String):
-  do IO<String>:
+def random_id() -> C.TaskIO(String):
+  do C.TaskIO<String>:
     a : String <- random_part()
     b : String <- random_part()
     c : String <- random_part()
@@ -113,20 +113,20 @@ def random_id() -> IO(String):
 
 # A separate connection per checkout holds a short-lived SQLite writer lock
 # across both pool transactions. A busy checkout is skippable for claim auto.
-def acquired(+stmt: U32, result: Result<&1, &1, U32 & String, Bool>) -> IO(Bool):
+def acquired(+stmt: U32, result: Result<&1, &1, U32 & String, Bool>) -> C.TaskIO(Bool):
   match result:
     case Done{_}:
-      do IO<Bool>:
+      do C.TaskIO<Bool>:
         run(Unit, S.stmt.finalize(stmt))
         return True{}
     case Fail{(code, _)}:
-      do IO<Bool>:
-        ignored : Result<&1, &1, U32 & String, Unit> <- S.stmt.finalize(stmt)
+      do C.TaskIO<Bool>:
+        ignored : Result<&1, &1, U32 & String, Unit> <- C.lift(Result<&1, &1, U32 & String, Unit>, S.stmt.finalize(stmt))
         C.require(U32.is_eq(code, 5), 1, "lock_failed", "Cannot lock checkout.")
         return False{}
 
-def try_lock(db: U32) -> IO(Bool):
-  do IO<Bool>:
+def try_lock(db: U32) -> C.TaskIO(Bool):
+  do C.TaskIO<Bool>:
     +stmt : U32 <- prepare(db, "BEGIN IMMEDIATE", [])
-    result : Result<&1, &1, U32 & String, Bool> <- S.stmt.step(stmt)
+    result : Result<&1, &1, U32 & String, Bool> <- C.lift(Result<&1, &1, U32 & String, Bool>, S.stmt.step(stmt))
     acquired(stmt, result)

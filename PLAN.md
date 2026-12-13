@@ -37,7 +37,7 @@ Keep fixes separate from directory moves. Introduce the small parts of
 
 ### High priority
 
-- [ ] **A1. Distinguish local remotes that contain a colon.** Create two
+- [x] **A1. Distinguish local remotes that contain a colon.** Create two
   unrelated bare repositories in different directories. Give each a sibling
   clone whose remote is `../remote:main.git`. Both registrations currently
   succeed under one logical repository. In [remote.bend](remote.bend),
@@ -47,7 +47,7 @@ Keep fixes separate from directory moves. Introduce the small parts of
   paths to the same repository still work. For existing ambiguous hashes,
   report the mismatch and document recovery before changing any binding.
 
-- [ ] **A2. Contain an incomplete checkout marker.** Import history for a
+- [x] **A2. Contain an incomplete checkout marker.** Import history for a
   missing checkout, recreate it and run `checkout add` with the wrong name.
   [Registration](registry.bend) can leave an empty marker database. Reading
   its missing `binding` table then aborts the entire command. Distinguish
@@ -57,7 +57,7 @@ Keep fixes separate from directory moves. Introduce the small parts of
   and `claim auto` to select a healthy sibling. Retry the correct registration
   without deleting the lock file or taking over another pool's binding.
 
-- [ ] **A3. Make imported tokens usable.** Import an active lease whose
+- [x] **A3. Make imported tokens usable.** Import an active lease whose
   synthetic token starts with `--`. The [importer](legacy.bend) accepts it
   but the [argument parser](args.bend) rejects it. Support
   `--token=VALUE` alongside the existing syntax, splitting only at the first
@@ -68,7 +68,7 @@ Keep fixes separate from directory moves. Introduce the small parts of
 
 ### Medium priority
 
-- [ ] **A4. Keep legacy event identifiers private.** Use synthetic history
+- [x] **A4. Keep legacy event identifiers private.** Use synthetic history
   where an event ID contains its reservation token or equals a different
   active token. [History output](views.bend) currently checks only exact
   equality with the same event's reservation ID. Give imported events a
@@ -77,7 +77,7 @@ Keep fixes separate from directory moves. Introduce the small parts of
   Update the [import test](tests/import.sh) that currently expects the
   original ID and document the public output change.
 
-- [ ] **A5. Restore the terminal on errors.** Trigger a database read
+- [x] **A5. Restore the terminal on errors.** Trigger a database read
   failure after [watch.bend](watch.bend) enters the alternate screen.
   The current error path can skip `leave()`. In
   [tests/watch.py](tests/watch.py), inject the failure independently of A2
@@ -85,7 +85,7 @@ Keep fixes separate from directory moves. Introduce the small parts of
   error code, terminal input flags, cursor visibility, line wrapping and
   return to the original screen. Retain the tests for `q`, Ctrl+C and SIGTERM.
 
-- [ ] **A6. Render long details in both runtimes.** Create a claim with a
+- [x] **A6. Render long details in both runtimes.** Create a claim with a
   24,000-character task and run `status --table --width 100 --details --color never`.
   The source runtime overflowed its stack while splitting the formatted
   JSON in [screen.bend](screen.bend). Use bounded or tail-recursive text

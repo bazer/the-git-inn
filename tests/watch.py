@@ -7,6 +7,7 @@ from pathlib import Path
 import pty
 import select
 import signal
+import sqlite3
 import struct
 import subprocess
 import sys
@@ -74,11 +75,15 @@ class Terminal:
         else:
             self.send(key)
         self.process.wait(timeout=5)
+        self.restored()
+        assert self.process.returncode == (0 if key == b"q" and not sig else 130), self.data[-2000:]
+
+    def restored(self):
         self.drain(.2)
         assert b"\x1b[?1049l" in self.data, "Alternate screen was not restored"
         assert b"\x1b[?25h" in self.data, "Cursor was not restored"
         assert termios.tcgetattr(self.slave) == self.before, "Terminal input flags were not restored"
-        assert self.process.returncode == (0 if key == b"q" and not sig else 130), self.data[-2000:]
+        assert b"\x1b[?7h" in self.data, "Line wrapping was not restored"
 
     def dispose(self):
         if self.process.poll() is None:
@@ -162,5 +167,35 @@ with tempfile.TemporaryDirectory(prefix="git-inn-terminal-") as temporary:
         terminal.expect("LIVE")
         terminal.close(key=b"\x03")
         print("PASS Ctrl+C terminal restoration")
+    finally:
+        terminal.dispose()
+
+    database = root / ".repo-pool-bend/pool.db"
+    with sqlite3.connect(database) as db:
+        db.execute("""UPDATE events SET source_id='private-id',source_json='{"reservation_id":"other"}'
+                      WHERE sequence=(SELECT max(sequence) FROM events)""")
+    terminal = Terminal(root, "history", "--watch", "--interval", ".15")
+    try:
+        terminal.expect("LIVE")
+        terminal.send(b"\r")
+        terminal.expect("HISTORY DETAILS")
+        terminal.send(b"\x1b[F")
+        terminal.expect("legacy-")
+        assert b"private-id" not in terminal.data
+        terminal.close()
+        print("PASS private imported IDs stay out of watch details")
+    finally:
+        terminal.dispose()
+
+    terminal = Terminal(root, "history", "--watch", "--interval", ".15")
+    try:
+        terminal.expect("LIVE")
+        with sqlite3.connect(database) as db:
+            db.execute("ALTER TABLE events RENAME TO unavailable_events")
+        terminal.process.wait(timeout=8)
+        terminal.restored()
+        assert terminal.process.returncode == 1
+        assert b'"code":"sqlite_error"' in terminal.data.split(b"\x1b[?1049l")[-1]
+        print("PASS refresh failure preserves the diagnostic and restores the terminal")
     finally:
         terminal.dispose()

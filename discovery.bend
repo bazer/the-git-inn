@@ -5,23 +5,23 @@ import ./local.bend as Git
 import ./registry.bend as R
 
 # Walk the physical path. Test each directory once, including /.
-def nearest(parts: +List<String>, +path: String) -> IO(String):
+def nearest(parts: +List<String>, +path: String) -> C.TaskIO(String):
   match parts:
     case Nil{}:
-      IO.pure(String, "")
+      C.TaskIO.pure(String, "")
     case part <> rest:
-      do IO<String>:
+      do C.TaskIO<String>:
         here : Bool <- Git.test("-f", path ++ "/.repo-pool-bend/pool.db")
         length : Nat = Nat.sub(String.length(path), Nat.add(String.length(part), 1n))
         parent : String = String.take(path, Nat.max(length, 1n))
-        Bool.pick(IO(String), here, IO.pure(String, path), nearest(rest, parent))
+        Bool.pick(C.TaskIO(String), here, C.TaskIO.pure(String, path), nearest(rest, parent))
 
 # The checkout marker is a hint. Before any migration or operation require
 # the pool to confirm its identity and the exact registered name and path.
-def verify(path: String, fields: List<String>) -> IO(U32):
+def verify(path: String, fields: List<String>) -> C.TaskIO(U32):
   match fields:
     case +root <> id <> name <> Nil{}:
-      do IO<U32>:
+      do C.TaskIO<U32>:
         C.require(String.starts_with(root, "/"), 2, "binding_invalid", "Invalid pool root in checkout marker.")
         +db : U32 <- R.open(root)
         match_found : String <- D.scalar(db, "SELECT 'yes' FROM settings s,checkouts c "
@@ -31,8 +31,8 @@ def verify(path: String, fields: List<String>) -> IO(U32):
     case _:
       C.fail(U32, 2, "binding_invalid", "Incomplete checkout marker.")
 
-def from_checkout() -> IO(U32):
-  do IO<U32>:
+def from_checkout() -> C.TaskIO(U32):
+  do C.TaskIO<U32>:
     repo : Git.Output <- Git.git(".", ["rev-parse", "--show-toplevel"])
     +path : String = Git.line(repo)
     C.require(Bool.not(String.is_empty(path)), 2, "pool_not_found", "No Git Inn pool here. Use --pool or init.")
@@ -48,18 +48,18 @@ def from_checkout() -> IO(U32):
     D.close(gate)
     verify(path, fields)
 
-def locate(path: String) -> IO(U32):
+def locate(path: String) -> C.TaskIO(U32):
   match path:
     case "":
-      do IO<U32>:
+      do C.TaskIO<U32>:
         +cwd : String <- Git.canonical(".")
         +root : String <- nearest(List.reverse(&2, String, String.split(cwd, '/')), cwd)
-        Bool.pick(IO(U32), String.is_empty(root), from_checkout(), R.open(root))
+        Bool.pick(C.TaskIO(U32), String.is_empty(root), from_checkout(), R.open(root))
     case configured:
       R.open(configured)
 
-def open(path: String, preview: Bool) -> IO(U32):
-  do IO<U32>:
+def open(path: String, preview: Bool) -> C.TaskIO(U32):
+  do C.TaskIO<U32>:
     +db : U32 <- locate(path)
     v : String <- R.version(db)
     R.migrate(db, v, preview)

@@ -22,14 +22,14 @@ def get(args: Args, name: String) -> String:
 def has(args: Args, name: String) -> Bool:
   Bool.not(String.is_empty(get(args, name)))
 
-def required(+args: Args, +name: String) -> IO(String):
-  do IO<String>:
+def required(+args: Args, +name: String) -> C.TaskIO(String):
+  do C.TaskIO<String>:
     +v : String = get(args, name)
     C.usage(P.present(v), "Missing required option. Run git inn -h for help.")
     return v
 
-def owner(args: Args) -> IO(String):
-  do IO<String>:
+def owner(args: Args) -> C.TaskIO(String):
+  do C.TaskIO<String>:
     configured : String <- C.env("REPO_POOL_OWNER")
     thread : String <- C.env("CODEX_THREAD_ID")
     +v : String = C.nonempty(get(args, "--owner"), C.nonempty(configured, thread))
@@ -43,7 +43,7 @@ def allowed(options: +List<Option>, +names: +List<String>) -> Bool:
     case Con{Option{name, _}, rest}:
       C.contains(names, name) && allowed(rest, names)
 
-def only(args: Args, names: +List<String>) -> IO(Unit):
+def only(args: Args, names: +List<String>) -> C.TaskIO(Unit):
   Args{_, options} = args
   C.usage(allowed(options, "--pool" <> "--json" <> names), "Unsupported option for this command.")
 
@@ -62,12 +62,12 @@ def takes_value(s: String) -> Bool:
 
 # SQLite sequences extend beyond Bend's Nat range. Keep the cursor decimal
 # through validation and let SQLite cast the bound text to a signed integer.
-def before(raw: String) -> IO(String):
+def before(raw: String) -> C.TaskIO(String):
   match raw:
     case "":
-      IO.pure(String, "")
+      C.TaskIO.pure(String, "")
     case text:
-      do IO<String>:
+      do C.TaskIO<String>:
         +digits : String = Nat.read.trim(text)
         +n : Nat = String.length(digits)
         valid : Bool = Nat.is_gt(n, 0n) && List.all(~&2, ~Char, ~Char.is_digit, String.to_list(digits))
@@ -75,14 +75,14 @@ def before(raw: String) -> IO(String):
         C.usage(valid, "Expected a positive SQLite sequence number.")
         return digits
 
-def parse(xs: List<String>, +words_rev: +List<String>, +opts: +List<Option>, pending: String) -> IO(Args):
+def parse(xs: List<String>, +words_rev: +List<String>, +opts: +List<Option>, pending: String) -> C.TaskIO(Args):
   match xs pending:
     case Nil{} "":
-      IO.pure(Args, Args{List.reverse(&2, String, words_rev), opts})
+      C.TaskIO.pure(Args, Args{List.reverse(&2, String, words_rev), opts})
     case Nil{} _:
       C.fail(Args, 2, "usage", "Missing option value.")
     case Con{+raw, rest} "":
-      do IO<Args>:
+      do C.TaskIO<Args>:
         +inline : Bool = String.starts_with(raw, "--token=")
         +s : String = Bool.pick(String, inline, "--token", raw)
         +value : String = String.drop(raw, 8n)
@@ -94,11 +94,11 @@ def parse(xs: List<String>, +words_rev: +List<String>, +opts: +List<Option>, pen
         next : +List<Option> = Bool.pick(+List<Option>, inline, Option{s, value} <> o, o)
         parse(rest, w, next, Bool.pick(String, takes_value(s) && Bool.not(inline), s, ""))
     case Con{+s, rest} name:
-      do IO<Args>:
+      do C.TaskIO<Args>:
         C.usage(P.present(s) && Bool.not(String.starts_with(s, "--")), "Expected a non-empty option value.")
         parse(rest, words_rev, Option{name, s} <> opts, "")
 
-def read() -> IO(Args):
-  do IO<Args>:
-    argv : List<String> <- IO.args()
+def read() -> C.TaskIO(Args):
+  do C.TaskIO<Args>:
+    argv : List<String> <- C.lift(List<String>, IO.args())
     parse(List.drop(&1, String, argv, 1n), [], [], "")

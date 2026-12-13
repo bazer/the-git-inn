@@ -175,3 +175,11 @@ expect_error 4 not_ready claim first --task changed
 jq -e '.error.details.reason=="remote_changed"' err >/dev/null
 [[ $(sql "SELECT remote_identity FROM repositories WHERE name='colon'") == "$old" ]]
 echo 'PASS local colon paths, equivalent remotes and unchanged ambiguous bindings'
+
+"$cli" repo add scp >/dev/null
+for name in one two; do
+    git clone -q upstream.git "$name"
+    git -C "$name" remote set-url origin git@example.invalid:project/repo.git
+    "$cli" checkout add scp "$name" >/dev/null
+done
+echo 'PASS SCP-style remotes stay independent of the checkout path'

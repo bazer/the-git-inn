@@ -1,4 +1,5 @@
 import Base
+import ./common.bend as C
 import ./local.bend as Git
 
 # An empty remote means a local-only repo. Never put a URL in this value.
@@ -29,16 +30,16 @@ def authority(s: String, acc: String) -> String:
     case SCon{c, more}:
       authority(more, SCon{c, acc})
 
-def normalize(+url: String, path: String, prefix: String) -> IO(String):
+def normalize(+url: String, path: String, prefix: String) -> C.TaskIO(String):
   match prefix:
     case "":
-      do IO<String>:
+      do C.TaskIO<String>:
         local : String = Bool.pick(String, String.starts_with(url, "/"), url, path ++ "/" ++ url)
         r : Git.Output <- Git.run("realpath", ["-m", "--", local])
         return Git.line(r)
     case +scheme:
       +start = scheme ++ "://"
-      IO.pure(String, Bool.pick(String, String.starts_with(url, start),
+      C.TaskIO.pure(String, Bool.pick(String, String.starts_with(url, start),
         start ++ authority(String.drop(url, String.length(start)), ""), url))
 
 # Git treats a colon as an SCP separator only before the first slash.
@@ -53,23 +54,23 @@ def prefix(parts: +List<String>) -> String:
 
 # Hash on stdin. Never expose a remote URL or Git diagnostic in the pool,
 # command arguments, status, history or errors.
-def digest(+url: String, path: String, valid: Bool) -> IO(String):
+def digest(+url: String, path: String, valid: Bool) -> C.TaskIO(String):
   match valid:
     case False{}:
-      IO.pure(String, "")
+      C.TaskIO.pure(String, "")
     case True{}:
-      do IO<String>:
+      do C.TaskIO<String>:
         +value : String <- normalize(url, path, prefix(String.split(url, ':')))
         hash : Git.Output <- Git.process("sha256sum", [], value, 15000)
         +hex : String = String.take(Git.line(hash), 64n)
         return Bool.pick(String, Bool.not(String.is_empty(value)) && Nat.is_eq(String.length(hex), 64n), hex, "")
 
-def identity(+path: String, remote: String) -> IO(String):
+def identity(+path: String, remote: String) -> C.TaskIO(String):
   match remote:
     case "":
-      IO.pure(String, "")
+      C.TaskIO.pure(String, "")
     case name:
-      do IO<String>:
+      do C.TaskIO<String>:
         r : Git.Output <- Git.git(path, ["remote", "get-url", name])
         +url : String = Git.line(r)
         digest(url, path, Bool.not(String.is_empty(url) || String.contains(url, "\n") || String.contains(url, "\r")))
@@ -88,19 +89,19 @@ def distance(ref: String, tip: String, fields: +List<String>) -> Tracking:
     case _:
       unknown("upstream_invalid")
 
-def compare(path: String, local: String, +ref: String, +tip: String, valid: Bool) -> IO(Tracking):
+def compare(path: String, local: String, +ref: String, +tip: String, valid: Bool) -> C.TaskIO(Tracking):
   match valid:
     case False{}:
-      IO.pure(Tracking, unknown("upstream_invalid"))
+      C.TaskIO.pure(Tracking, unknown("upstream_invalid"))
     case True{}:
-      do IO<Tracking>:
+      do C.TaskIO<Tracking>:
         counts : Git.Output <- Git.git(path, ["rev-list", "--left-right", "--count", local ++ "..." ++ tip])
         return distance(ref, tip, String.split(Git.line(counts), '\t'))
 
 # Check the actual mapping in addition to the configured remote and merge
 # ref. Reject symbolic destinations before writing the tracking ref.
-def tracking(+path: String, +branch: String, +name: String, +local: String) -> IO(Tracking):
-  do IO<Tracking>:
+def tracking(+path: String, +branch: String, +name: String, +local: String) -> C.TaskIO(Tracking):
+  do C.TaskIO<Tracking>:
     +source : String = "refs/heads/" ++ branch
     +ref : String = upstream(name, branch)
     remote : Git.Output <- Git.git(path, ["config", "--get-all", "branch." ++ branch ++ ".remote"])
@@ -115,12 +116,12 @@ def tracking(+path: String, +branch: String, +name: String, +local: String) -> I
       && Bool.not(String.is_empty(tip) || String.is_empty(local))
     compare(path, local, ref, tip, valid)
 
-def inspect(+path: String, local: String, config: Config) -> IO(Tracking):
+def inspect(+path: String, local: String, config: Config) -> C.TaskIO(Tracking):
   match config:
     case Config{_, "", _}:
-      IO.pure(Tracking, unknown(""))
+      C.TaskIO.pure(Tracking, unknown(""))
     case Config{branch, +name, expected}:
-      do IO<Tracking>:
+      do C.TaskIO<Tracking>:
         +actual : String <- identity(path, name)
         valid : Bool = Bool.not(String.is_empty(actual)) && String.eq(actual, expected)
-        Bool.pick(IO(Tracking), valid, tracking(path, branch, name, local), IO.pure(Tracking, unknown("remote_changed")))
+        Bool.pick(C.TaskIO(Tracking), valid, tracking(path, branch, name, local), C.TaskIO.pure(Tracking, unknown("remote_changed")))

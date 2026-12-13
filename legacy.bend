@@ -8,8 +8,8 @@ import ./remote.bend as Remote
 
 # Validate the actual bytes that are hashed and imported, without rereading
 # the source. The temporary tables are private to this process.
-def check(db: U32, condition: String, message: String) -> IO(Unit):
-  do IO<Unit>:
+def check(db: U32, condition: String, message: String) -> C.TaskIO(Unit):
+  do C.TaskIO<Unit>:
     ok : String <- D.scalar(db, "SELECT 'ok' WHERE " ++ condition, [])
     C.require(String.eq(ok, "ok"), 2, "invalid_import", message)
 
@@ -22,8 +22,8 @@ def millis(+key: String) -> String:
     ++ "AND date(substr(" ++ x ++ ",1,10),'+0 days')=substr(" ++ x ++ ",1,10) "
     ++ "THEN CAST(strftime('%s'," ++ x ++ ")*1000+substr(strftime('%f'," ++ x ++ "),4) AS INTEGER) END"
 
-def parse(+db: U32, doc: String) -> IO(Unit):
-  do IO<Unit>:
+def parse(+db: U32, doc: String) -> C.TaskIO(Unit):
+  do C.TaskIO<Unit>:
     D.exec(db, "PRAGMA temp_store=MEMORY")
     D.exec(db, "CREATE TEMP TABLE source(doc TEXT NOT NULL)")
     D.execute(db, "INSERT INTO source VALUES(?)", [doc])
@@ -56,38 +56,38 @@ def parse(+db: U32, doc: String) -> IO(Unit):
     D.exec(db, "INSERT INTO candidates(name) SELECT name FROM old_leases UNION SELECT name FROM old_events")
     check(db, "NOT EXISTS(SELECT 1 FROM candidates WHERE name='' OR instr(name,char(10)))", "Invalid checkout name.")
 
-def discover(+db: U32, names: +List<String>) -> IO(Unit):
+def discover(+db: U32, names: +List<String>) -> C.TaskIO(Unit):
   match names:
     case Nil{}:
-      IO.pure(Unit, Unit{})
+      C.TaskIO.pure(Unit, Unit{})
     case "" <> Nil{}:
-      IO.pure(Unit, Unit{})
+      C.TaskIO.pure(Unit, Unit{})
     case +name <> rest:
-      do IO<Unit>:
+      do C.TaskIO<Unit>:
         C.name(name)
         D.execute(db, "INSERT OR IGNORE INTO candidates(name) VALUES(?)", [name])
         discover(db, rest)
 
 # No marker is created in dry-run. A failed prior registration may have
 # left an empty database, which can still be bound on a real import.
-def check_marker(path: String, pool: String, name: String, exists: Bool) -> IO(Unit):
+def check_marker(path: String, pool: String, name: String, exists: Bool) -> C.TaskIO(Unit):
   match exists:
     case False{}:
-      IO.pure(Unit, Unit{})
+      C.TaskIO.pure(Unit, Unit{})
     case True{}:
-      do IO<Unit>:
+      do C.TaskIO<Unit>:
         +gate : U32 <- R.connect(R.marker(path))
         tables : String <- D.scalar(gate, "SELECT name FROM sqlite_master WHERE name='binding'", [])
-        ours : Bool <- Bool.pick(IO(Bool), String.is_empty(tables), IO.pure(Bool, True{}), R.belongs(gate, pool, name))
+        ours : Bool <- Bool.pick(C.TaskIO(Bool), String.is_empty(tables), C.TaskIO.pure(Bool, True{}), R.belongs(gate, pool, name))
         D.close(gate)
         C.require(ours, 3, "checkout_registered", "Checkout belongs to another pool.")
 
-def inspect(+db: U32, +path: String, +name: String, +remote: String, present: Bool) -> IO(Unit):
+def inspect(+db: U32, +path: String, +name: String, +remote: String, present: Bool) -> C.TaskIO(Unit):
   match present:
     case False{}:
       D.execute(db, "UPDATE candidates SET path=?,present=0 WHERE name=?", [path, name])
     case True{}:
-      do IO<Unit>:
+      do C.TaskIO<Unit>:
         valid : Bool <- Git.independent(path)
         C.usage(valid, "Expected an independent checkout outside other pools.")
         marker : Bool <- Git.test("-e", R.marker(path))
@@ -97,12 +97,12 @@ def inspect(+db: U32, +path: String, +name: String, +remote: String, present: Bo
         C.require(String.is_empty(remote) || Bool.not(String.is_empty(id)), 2, "remote_missing", "Missing fetch remote.")
         D.execute(db, "UPDATE candidates SET path=?,present=1,identity=? WHERE name=?", [path, id, name])
 
-def prepare(+db: U32, +root: String, +remote: String, names: +List<String>) -> IO(Unit):
+def prepare(+db: U32, +root: String, +remote: String, names: +List<String>) -> C.TaskIO(Unit):
   match names:
     case Nil{}:
-      IO.pure(Unit, Unit{})
+      C.TaskIO.pure(Unit, Unit{})
     case +name <> rest:
-      do IO<Unit>:
+      do C.TaskIO<Unit>:
         C.name(name)
         +path : String = root ++ "/" ++ name
         link : Bool <- Git.test("-L", path)
@@ -111,12 +111,12 @@ def prepare(+db: U32, +root: String, +remote: String, names: +List<String>) -> I
         inspect(db, path, name, remote, exists)
         prepare(db, root, remote, rest)
 
-def bind_all(+db: U32, names: +List<String>) -> IO(Unit):
+def bind_all(+db: U32, names: +List<String>) -> C.TaskIO(Unit):
   match names:
     case Nil{}:
-      IO.pure(Unit, Unit{})
+      C.TaskIO.pure(Unit, Unit{})
     case +name <> rest:
-      do IO<Unit>:
+      do C.TaskIO<Unit>:
         +path : String <- D.scalar(db, "SELECT path FROM candidates WHERE name=?", [name])
         usable : Bool <- Git.independent(path)
         C.usage(usable, "Checkout changed during import.")
@@ -128,8 +128,8 @@ def bind_all(+db: U32, names: +List<String>) -> IO(Unit):
         D.close(gate)
         bind_all(db, rest)
 
-def validate(+db: U32, +repo: String) -> IO(Unit):
-  do IO<Unit>:
+def validate(+db: U32, +repo: String) -> C.TaskIO(Unit):
+  do C.TaskIO<Unit>:
     used : String <- D.scalar(db, "SELECT 'yes' FROM checkouts WHERE repository=? AND (name IN "
       ++ "(SELECT checkout FROM events) OR name IN (SELECT checkout FROM leases)) LIMIT 1", [repo])
     C.require(String.is_empty(used), 2, "import_not_empty", "Destination already has history or leases.")
@@ -143,8 +143,8 @@ def validate(+db: U32, +repo: String) -> IO(Unit):
 
 # The old registry often used the secret token as its public reservation id.
 # Assign one fresh public id per legacy reservation, shared by its events.
-def save(+db: U32, +repo: String, root: String, hash: String) -> IO(Unit):
-  do IO<Unit>:
+def save(+db: U32, +repo: String, root: String, hash: String) -> C.TaskIO(Unit):
+  do C.TaskIO<Unit>:
     D.execute(db, "UPDATE repositories SET remote_identity=coalesce((SELECT identity FROM candidates WHERE present=1 LIMIT 1),'') "
       ++ "WHERE name=? AND remote_identity=''", [repo])
     D.execute(db, "INSERT INTO checkouts SELECT name,?,path FROM candidates WHERE true ON CONFLICT(name) DO NOTHING", [repo])
@@ -163,31 +163,31 @@ def save(+db: U32, +repo: String, root: String, hash: String) -> IO(Unit):
     present : String <- D.scalar(db, "SELECT coalesce(group_concat(name,char(10)),'') FROM candidates WHERE present=1", [])
     bind_all(db, R.names(present))
 
-def previous(+db: U32, +repo: String, +root: String, +hash: String, dry: Bool) -> IO(String):
-  do IO<String>:
+def previous(+db: U32, +repo: String, +root: String, +hash: String, dry: Bool) -> C.TaskIO(String):
+  do C.TaskIO<String>:
     +result : String <- D.scalar(db, "SELECT CASE WHEN repository=?1 AND root=?2 THEN json_object('sha256',sha256,'checkouts',checkouts,"
       ++ "'leases',leases,'events',events,'already_imported',json('true'),'dry_run',json(?4)) ELSE 'conflict' END FROM imports WHERE sha256=?3",
       [repo, root, hash, Bool.pick(String, dry, "true", "false")])
     C.require(Bool.not(String.eq(result, "conflict")), 2, "import_exists", "This source was imported elsewhere.")
     return result
 
-def apply(+db: U32, +repo: String, root: String, +hash: String, +dry: Bool, prior: String) -> IO(String):
+def apply(+db: U32, +repo: String, root: String, +hash: String, +dry: Bool, prior: String) -> C.TaskIO(String):
   match prior:
     case "":
-      do IO<String>:
+      do C.TaskIO<String>:
         validate(db, repo)
         summary : String <- D.scalar(db, "SELECT json_object('sha256',?,'checkouts',(SELECT count(*) FROM candidates),"
           ++ "'leases',(SELECT count(*) FROM old_leases),'events',(SELECT count(*) FROM old_events),"
           ++ "'already_imported',json('false'),'dry_run',json(?))", [hash, Bool.pick(String, dry, "true", "false")])
-        Bool.pick(IO(Unit), dry, IO.pure(Unit, Unit{}), save(db, repo, root, hash))
+        Bool.pick(C.TaskIO(Unit), dry, C.TaskIO.pure(Unit, Unit{}), save(db, repo, root, hash))
         return summary
     case result:
-      IO.pure(String, result)
+      C.TaskIO.pure(String, result)
 
-def plan(+db: U32, +repo: String, +root: String, +hash: String, +dry: Bool, doc: String, prior: String) -> IO(String):
+def plan(+db: U32, +repo: String, +root: String, +hash: String, +dry: Bool, doc: String, prior: String) -> C.TaskIO(String):
   match prior:
     case "":
-      do IO<String>:
+      do C.TaskIO<String>:
         parse(db, doc)
         +dirs : Git.Output <- Git.run("find", [root, "-mindepth", "1", "-maxdepth", "1", "-type", "d", "-name", "vMaster-*", "-printf", "%f\\0"])
         C.usage(Git.ok(dirs), "Cannot list legacy checkout root.")
@@ -195,36 +195,36 @@ def plan(+db: U32, +repo: String, +root: String, +hash: String, +dry: Bool, doc:
         names : String <- D.scalar(db, "SELECT coalesce(group_concat(name,char(10)),'') FROM candidates", [])
         remote : String <- D.scalar(db, "SELECT remote FROM repositories WHERE name=? AND sync_mode='ff-only'", [repo])
         prepare(db, root, remote, R.names(names))
-        Bool.pick(IO(Unit), dry, IO.pure(Unit, Unit{}), D.exec(db, "BEGIN IMMEDIATE"))
+        Bool.pick(C.TaskIO(Unit), dry, C.TaskIO.pure(Unit, Unit{}), D.exec(db, "BEGIN IMMEDIATE"))
         again : String <- previous(db, repo, root, hash, dry)
         out : String <- apply(db, repo, root, hash, dry, again)
-        Bool.pick(IO(Unit), dry, IO.pure(Unit, Unit{}), D.exec(db, "COMMIT"))
+        Bool.pick(C.TaskIO(Unit), dry, C.TaskIO.pure(Unit, Unit{}), D.exec(db, "COMMIT"))
         return out
     case result:
-      IO.pure(String, result)
+      C.TaskIO.pure(String, result)
 
-def content(pair: File & Result<&1, &1, U32 & String, String>) -> IO(String):
+def content(pair: File & Result<&1, &1, U32 & String, String>) -> C.TaskIO(String):
   (file, result) = pair
-  do IO<String>:
-    File.close(file)
+  do C.TaskIO<String>:
+    C.lift(Unit, File.close(file))
     C.checked(String, result, "Cannot read legacy file.")
 
-def read_sized(pair: File & Result<&1, &1, U32 & String, U32>) -> IO(String):
+def read_sized(pair: File & Result<&1, &1, U32 & String, U32>) -> C.TaskIO(String):
   (file, result) = pair
-  do IO<String>:
+  do C.TaskIO<String>:
     size : U32 <- C.checked(U32, result, "Cannot determine legacy file size.")
-    data : File & Result<&1, &1, U32 & String, String> <- File.read(file, size)
+    data : File & Result<&1, &1, U32 & String, String> <- C.lift(File & Result<&1, &1, U32 & String, String>, File.read(file, size))
     content(data)
 
-def read(path: String) -> IO(String):
-  do IO<String>:
-    opened : Result<&1, &1, U32 & String, File> <- File.open(path, "r")
+def read(path: String) -> C.TaskIO(String):
+  do C.TaskIO<String>:
+    opened : Result<&1, &1, U32 & String, File> <- C.lift(Result<&1, &1, U32 & String, File>, File.open(path, "r"))
     file : File <- C.checked(File, opened, "Cannot open legacy file.")
-    sized : File & Result<&1, &1, U32 & String, U32> <- File.size(file)
+    sized : File & Result<&1, &1, U32 & String, U32> <- C.lift(File & Result<&1, &1, U32 & String, U32>, File.size(file))
     read_sized(sized)
 
-def run(+db: U32, +a: A.Args, +file: String) -> IO(String):
-  do IO<String>:
+def run(+db: U32, +a: A.Args, +file: String) -> C.TaskIO(String):
+  do C.TaskIO<String>:
     A.only(a, ["--repo", "--root", "--legacy-stopped", "--dry-run"])
     +dry : Bool = A.has(a, "--dry-run")
     C.require(Bool.xor(dry, A.has(a, "--legacy-stopped")), 2, "cutover_required",

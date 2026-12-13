@@ -1,23 +1,69 @@
 import Base
 
-# Only pass fixed diagnostic strings here. User data is encoded by SQLite JSON.
-def fail(-A: Type, status: U32, code: String, message: String) -> IO(A):
-  IO.die(A, status, "{\"error\":{\"code\":\"" ++ code ++ "\",\"message\":\"" ++ message ++ "\"}}")
+type Problem is Data:
+  Diagnostic{status: U32, message: String}
+  Unhealthy{report: String}
 
-def require(ok: Bool, status: U32, code: String, message: String) -> IO(Unit):
+def TaskIO(-A: Type) -> Type:
+  IO(Result<&1, &1, Problem, A>)
+
+def TaskIO.pure(-A: Type, value: A) -> TaskIO(A):
+  IO.pure(Result<&1, &1, Problem, A>, Done{value})
+
+def TaskIO.next(-A: Type, -B: Type, f: A -> TaskIO(B), result: Result<&1, &1, Problem, A>) -> TaskIO(B):
+  match result:
+    case Fail{issue}:
+      IO.pure(Result<&1, &1, Problem, B>, Fail{issue})
+    case Done{x}:
+      f(x)
+
+def TaskIO.bind(-A: Type, -B: Type, m: TaskIO(A), f: A -> TaskIO(B)) -> TaskIO(B):
+  IO.bind(Result<&1, &1, Problem, A>, Result<&1, &1, Problem, B>, m, TaskIO.next(A, B, f))
+
+# Keep failures as values until the outermost command has cleaned up.
+def lift(-A: Type, action: IO(A)) -> TaskIO(A):
+  IO.bind(A, Result<&1, &1, Problem, A>, action, TaskIO.pure(A))
+
+def reject(-A: Type, issue: Problem) -> TaskIO(A):
+  IO.pure(Result<&1, &1, Problem, A>, Fail{issue})
+
+def abort(-A: Type, status: U32, message: String) -> TaskIO(A):
+  reject(A, Diagnostic{status, message})
+
+# Retain the first failure if cleanup itself also fails.
+def cleaned(-A: Type, original: Result<&1, &1, Problem, A>, cleanup: Result<&1, &1, Problem, Unit>) -> Result<&1, &1, Problem, A>:
+  match original cleanup:
+    case Fail{issue} _:
+      Fail{issue}
+    case Done{_} Fail{issue}:
+      Fail{issue}
+    case Done{x} Done{_}:
+      Done{x}
+
+def finally(-A: Type, action: TaskIO(A), cleanup: TaskIO(Unit)) -> TaskIO(A):
+  do IO<Result<&1, &1, Problem, A>>:
+    original : Result<&1, &1, Problem, A> <- action
+    outcome : Result<&1, &1, Problem, Unit> <- cleanup
+    return cleaned(A, original, outcome)
+
+# Only pass fixed diagnostic strings here. User data is encoded by SQLite JSON.
+def fail(-A: Type, status: U32, code: String, message: String) -> TaskIO(A):
+  abort(A, status, "{\"error\":{\"code\":\"" ++ code ++ "\",\"message\":\"" ++ message ++ "\"}}")
+
+def require(ok: Bool, status: U32, code: String, message: String) -> TaskIO(Unit):
   match ok:
     case True{}:
-      IO.pure(Unit, Unit{})
+      TaskIO.pure(Unit, Unit{})
     case False{}:
       fail(Unit, status, code, message)
 
-def usage(ok: Bool, message: String) -> IO(Unit):
+def usage(ok: Bool, message: String) -> TaskIO(Unit):
   require(ok, 2, "usage", message)
 
-def checked(-A: Type, r: Result<&1, &1, U32 & String, A>, message: String) -> IO(A):
+def checked(-A: Type, r: Result<&1, &1, U32 & String, A>, message: String) -> TaskIO(A):
   match r:
     case Done{value}:
-      IO.pure(A, value)
+      TaskIO.pure(A, value)
     case Fail{_}:
       fail(A, 1, "io_error", message)
 
@@ -31,15 +77,15 @@ def env_value(r: Result<&1, &1, U32 & String, String>) -> String:
     case Fail{_}:
       ""
 
-def env(name: String) -> IO(String):
-  do IO<String>:
-    r : Result<&1, &1, U32 & String, String> <- IO.get_env(name)
+def env(name: String) -> TaskIO(String):
+  do TaskIO<String>:
+    r : Result<&1, &1, U32 & String, String> <- lift(Result<&1, &1, U32 & String, String>, IO.get_env(name))
     return env_value(r)
 
-def number(n: Maybe<&2, Nat>) -> IO(Nat):
+def number(n: Maybe<&2, Nat>) -> TaskIO(Nat):
   match n:
     case Some{v}:
-      IO.pure(Nat, v)
+      TaskIO.pure(Nat, v)
     case None{}:
       fail(Nat, 1, "invalid_data", "Expected an integer in the pool database.")
 
@@ -56,6 +102,6 @@ def initial(s: String) -> Bool:
     case SCon{+c, _}:
       Char.is_alpha(c) || Char.is_digit(c)
 
-def name(+s: String) -> IO(Unit):
+def name(+s: String) -> TaskIO(Unit):
   usage(initial(s) && Bool.not(String.eq(s, "auto")) && Nat.is_le(String.length(s), 100n)
     && List.all(~&2, ~Char, ~(c => valid_char(c)), String.to_list(s)), "Invalid repository or checkout name.")

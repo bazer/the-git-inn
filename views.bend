@@ -8,21 +8,21 @@ import ./db.bend as D
 import ./leases.bend as L
 import ./common.bend as C
 
-def inspect(db: U32, name: String, +path: String, config: Remote.Config, accessible: Bool) -> IO(Sync.Snapshot):
+def inspect(db: U32, name: String, +path: String, config: Remote.Config, accessible: Bool) -> C.TaskIO(Sync.Snapshot):
   match accessible:
     case False{}:
-      IO.pure(Sync.Snapshot, Sync.unavailable("unavailable"))
+      C.TaskIO.pure(Sync.Snapshot, Sync.unavailable("unavailable"))
     case True{}:
-      do IO<Sync.Snapshot>:
+      do C.TaskIO<Sync.Snapshot>:
         +gate : U32 <- D.open(R.marker(path))
         id : String <- R.pool_id(db)
         +issue : String <- R.binding(gate, id, name)
         D.close(gate)
-        Bool.pick(IO(Sync.Snapshot), String.is_empty(issue), Sync.inspect(path, config), IO.pure(Sync.Snapshot, Sync.unavailable(issue)))
+        Bool.pick(C.TaskIO(Sync.Snapshot), String.is_empty(issue), Sync.inspect(path, config), C.TaskIO.pure(Sync.Snapshot, Sync.unavailable(issue)))
 
-def status_json(+db: U32, +name: String, show: Bool, threshold: Nat, config: Remote.Config, +s: Sync.Snapshot, files: String) -> IO(String):
+def status_json(+db: U32, +name: String, show: Bool, threshold: Nat, config: Remote.Config, +s: Sync.Snapshot, files: String) -> C.TaskIO(String):
   Sync.Snapshot{Git.Info{branch, _, head, base_head}, Remote.Tracking{_, upstream, tip, ahead, behind}} = s
-  do IO<String>:
+  do C.TaskIO<String>:
     problem : String = Sync.ready(s, config)
     D.exec(db, "BEGIN")
     now : Nat <- D.now(db)
@@ -40,43 +40,43 @@ def status_json(+db: U32, +name: String, show: Bool, threshold: Nat, config: Rem
     D.exec(db, "COMMIT")
     return json
 
-def changed_files(path: String, needed: Bool) -> IO(String):
+def changed_files(path: String, needed: Bool) -> C.TaskIO(String):
   match needed:
     case False{}:
-      IO.pure(String, "")
+      C.TaskIO.pure(String, "")
     case True{}:
-      do IO<String>:
+      do C.TaskIO<String>:
         r : Git.Output <- Git.git(path, ["-c", "core.quotePath=false", "status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none"])
         return Git.line(r)
 
-def status_row(+db: U32, checkout: R.Checkout, show: Bool, threshold: Nat, details: Bool) -> IO(String):
+def status_row(+db: U32, checkout: R.Checkout, show: Bool, threshold: Nat, details: Bool) -> C.TaskIO(String):
   R.Checkout{+name, +path, +config} = checkout
-  do IO<String>:
+  do C.TaskIO<String>:
     accessible : Bool <- R.accessible(path)
     +s : Sync.Snapshot <- inspect(db, name, path, config, accessible)
     files : String <- changed_files(path, details && String.eq(Sync.clean(s), "dirty_checkout"))
     status_json(db, name, show, threshold, config, s, files)
 
-def rows(xs: +List<String>, +db: U32, +show: Bool, +threshold: Nat, +details: Bool) -> IO(+List<String>):
+def rows(xs: +List<String>, +db: U32, +show: Bool, +threshold: Nat, +details: Bool) -> C.TaskIO(+List<String>):
   match xs:
     case Nil{}:
-      IO.pure(+List<String>, [])
+      C.TaskIO.pure(+List<String>, [])
     case Con{name, rest}:
-      do IO<+List<String>>:
+      do C.TaskIO<+List<String>>:
         checkout : R.Checkout <- R.checkout(db, name, "")
         row : String <- status_row(db, checkout, show, threshold, details)
         tail : +List<String> <- rows(rest, db, show, threshold, details)
         return row <> tail
 
-def status(+db: U32, repo: String, show: Bool, minutes: Nat, details: Bool) -> IO(String):
-  do IO<String>:
+def status(+db: U32, repo: String, show: Bool, minutes: Nat, details: Bool) -> C.TaskIO(String):
+  do C.TaskIO<String>:
     names : +List<String> <- R.candidates(db, repo, "")
     values : +List<String> <- rows(names, db, show, Nat.mul(minutes, 60000n), details)
     return "[" ++ String.join(values, ",") ++ "]"
 
 def history(+db: U32, +repo: String, checkout: String, owner: String, details: Bool,
-            beats: Bool, +limit: Nat, before: String) -> IO(String):
-  do IO<String>:
+            beats: Bool, +limit: Nat, before: String) -> C.TaskIO(String):
+  do C.TaskIO<String>:
     R.repo_exists(db, repo)
     D.scalar(db, "SELECT json_group_array(json_object('sequence',sequence,'at',strftime('%Y-%m-%dT%H:%M:%fZ',at/1000.0,'unixepoch'),"
       ++ "'event',kind,'repository',repository,'checkout',checkout,'reservation_id',reservation_id,'owner',owner,'task',task,'operation',operation,"
@@ -89,18 +89,15 @@ def history(+db: U32, +repo: String, checkout: String, owner: String, details: B
       [repo, checkout, owner, Bool.pick(String, details, "1", "0"), Bool.pick(String, beats, "1", "0"),
        Bool.pick(String, Nat.is_eq(limit, 0n), "-1", Nat.show(limit)), before])
 
-def diagnosis(report: String, healthy: Bool) -> IO(String):
+def diagnosis(report: String, healthy: Bool) -> C.TaskIO(String):
   match healthy:
     case True{}:
-      IO.pure(String, report)
+      C.TaskIO.pure(String, report)
     case False{}:
-      do IO<String>:
-        IO.print(report)
-        IO.exit(4)
-        return ""
+      C.reject(String, C.Unhealthy{report})
 
-def doctor(+db: U32) -> IO(String):
-  do IO<String>:
+def doctor(+db: U32) -> C.TaskIO(String):
+  do C.TaskIO<String>:
     state : String <- status(db, "", False{}, 60n, False{})
     +issues : String <- D.scalar(db, "SELECT json_group_array(issue) FROM ("
       ++ "SELECT 'sqlite_integrity' issue FROM pragma_integrity_check WHERE integrity_check<>'ok' "

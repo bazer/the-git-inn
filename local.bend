@@ -13,13 +13,13 @@ def result(r: Result<&1, &1, U32 & String, U32 & (String & String)>) -> Output:
     case Done{(code, (out, _))}:
       Output{U32.is_eq(code, 0), out}
 
-def process(program: String, args: List<String>, input: String, timeout: U32) -> IO(Output):
-  do IO<Output>:
+def process(program: String, args: List<String>, input: String, timeout: U32) -> C.TaskIO(Output):
+  do C.TaskIO<Output>:
     r : Result<&1, &1, U32 & String, U32 & (String & String)> <-
-      Process.run(program, args, input, 1048576, timeout)
+      C.lift(Result<&1, &1, U32 & String, U32 & (String & String)>, Process.run(program, args, input, 1048576, timeout))
     return result(r)
 
-def run(program: String, args: List<String>) -> IO(Output):
+def run(program: String, args: List<String>) -> C.TaskIO(Output):
   process(program, args, "", 15000)
 
 def ok(r: Output) -> Bool:
@@ -34,13 +34,13 @@ def line(r: Output) -> String:
   +s = text(r)
   String.take(s, Nat.sub(String.length(s), 1n))
 
-def test(flag: String, path: String) -> IO(Bool):
-  do IO<Bool>:
+def test(flag: String, path: String) -> C.TaskIO(Bool):
+  do C.TaskIO<Bool>:
     r : Output <- run("test", [flag, path])
     return ok(r)
 
-def canonical(path: String) -> IO(String):
-  do IO<String>:
+def canonical(path: String) -> C.TaskIO(String):
+  do C.TaskIO<String>:
     +r : Output <- run("realpath", ["-e", "--", path])
     C.usage(ok(r), "Path does not exist.")
     return line(r)
@@ -48,7 +48,7 @@ def canonical(path: String) -> IO(String):
 def basename(path: String) -> String:
   List.foldl(~&2, ~String, ~String, ~(a => b => b), String.split(path, '/'), "")
 
-def git_timeout(path: String, args: List<String>, timeout: U32) -> IO(Output):
+def git_timeout(path: String, args: List<String>, timeout: U32) -> C.TaskIO(Output):
   process("env", List.append(&1, String,
     ["-u", "GIT_DIR", "-u", "GIT_WORK_TREE", "-u", "GIT_COMMON_DIR", "-u", "GIT_INDEX_FILE",
      "-u", "GIT_PREFIX", "-u", "GIT_CONFIG_PARAMETERS", "-u", "GIT_CONFIG_COUNT",
@@ -56,17 +56,17 @@ def git_timeout(path: String, args: List<String>, timeout: U32) -> IO(Output):
      "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1",
      "GIT_NO_REPLACE_OBJECTS=1", "git", "-C", path], args), "", timeout)
 
-def git(path: String, args: List<String>) -> IO(Output):
+def git(path: String, args: List<String>) -> C.TaskIO(Output):
   git_timeout(path, args, 15000)
 
-def validate_branch(+base: String) -> IO(Unit):
-  do IO<Unit>:
+def validate_branch(+base: String) -> C.TaskIO(Unit):
+  do C.TaskIO<Unit>:
     r : Output <- run("git", ["check-ref-format", "refs/heads/" ++ base])
     C.usage(ok(r) && Bool.not(String.starts_with(base, "-") || C.contains(["HEAD", "@"], base)), "Invalid base branch.")
 
 # The independent clone must still be at the registered canonical path.
-def independent(+path: String) -> IO(Bool):
-  do IO<Bool>:
+def independent(+path: String) -> C.TaskIO(Bool):
+  do C.TaskIO<Bool>:
     +dir : String = path ++ "/.git"
     directory : Bool <- test("-d", dir)
     link : Bool <- test("-L", dir)
@@ -75,8 +75,8 @@ def independent(+path: String) -> IO(Bool):
     root : Output <- git(path, ["rev-parse", "--show-toplevel"])
     return directory && Bool.not(link || shared || other) && String.eq(line(root), path)
 
-def quiet(+path: String) -> IO(Bool):
-  do IO<Bool>:
+def quiet(+path: String) -> C.TaskIO(Bool):
+  do C.TaskIO<Bool>:
     +r : Output <- run("find", [path ++ "/.git", "-maxdepth", "1", "(",
       "-name", "MERGE_HEAD", "-o", "-name", "CHERRY_PICK_HEAD", "-o", "-name", "REVERT_HEAD",
       "-o", "-name", "BISECT_START", "-o", "-name", "rebase-merge", "-o", "-name", "rebase-apply",
@@ -105,8 +105,8 @@ def assess(idle: Bool, attached: Bool, commits: Bool, +status: Output) -> String
     case True{} True{} True{}:
       Bool.pick(String, ok(status), Bool.pick(String, String.is_empty(text(status)), "", "dirty_checkout"), "git_failed")
 
-def inspect(+path: String, base: String) -> IO(Info):
-  do IO<Info>:
+def inspect(+path: String, base: String) -> C.TaskIO(Info):
+  do C.TaskIO<Info>:
     idle : Bool <- quiet(path)
     ref : Output <- git(path, ["symbolic-ref", "--quiet", "HEAD"])
     +target : String = line(ref)
