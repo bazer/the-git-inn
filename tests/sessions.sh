@@ -106,3 +106,73 @@ expect_error 4 session_pending leave --session next
 [[ $(sql 'SELECT session FROM sessions') == next ]]
 mv c1/untracked saved
 echo 'PASS clean leave, retained work and lease, and late commands'
+
+git -C c1 config remote.origin.uploadpack false
+expect_error 4 release_blocked retry --session next
+private err
+[[ $(sql 'SELECT error FROM leases') == fetch_failed ]]
+git -C c1 config --unset remote.origin.uploadpack
+"$cli" retry --session next | jq -e '.status=="free"' >/dev/null
+git -C c1 config remote.origin.uploadpack false
+expect_error 4 claim_blocked book stopped --repo backend
+expect_error 3 no_session retry --session next
+expect_error 4 claim_blocked retry
+private err
+git -C c1 config --unset remote.origin.uploadpack
+"$cli" retry >recovered
+private recovered
+jq -e '.state=="claimed" and .task=="stopped"' recovered >/dev/null
+expect_error 3 nothing_pending retry
+"$cli" leave >/dev/null
+echo 'PASS failed and successful retry, late retry and idle claim'
+
+# Kill only the CLI. Its upload-pack and Git fetch must continue to exclude
+# other attempts, even though the SQLite checkout lock has been released.
+export BARRIER="$tmp" PATH="$tmp:$PATH"
+cat >paused-upload-pack <<'SH'
+#!/bin/sh
+touch "$BARRIER/ready"
+for i in $(seq 1 1200); do
+    if [ -e "$BARRIER/go" ]; then exec git-upload-pack "$@"; fi
+    sleep 0.05
+done
+exit 1
+SH
+chmod +x paused-upload-pack
+git -C c1 config remote.origin.uploadpack paused-upload-pack
+wait_ready() {
+    for i in {1..600}; do
+        if [[ -f ready ]]; then return; fi
+        sleep 0.05
+    done
+    fail "fetch never started"
+}
+interrupt() {
+    local pid id
+    rm -f ready go
+    "$cli" "$@" >pending 2>pending.err &
+    pid=$!
+    wait_ready
+    id=$(sql 'SELECT reservation_id FROM sessions')
+    expect_error 3 busy retry
+    kill -KILL "$pid"
+    wait "$pid" 2>/dev/null || [[ $? == 137 ]]
+    expect_error 3 busy retry
+    [[ $(sql 'SELECT reservation_id FROM leases') == "$id" ]]
+    touch go
+    flock -w 15 c1/.git/repo-pool-bend.db true
+    rm -f ready go
+    "$cli" retry >completed &
+    pid=$!
+    wait_ready
+    expect_error 3 busy retry
+    touch go
+    wait "$pid"
+    private completed
+}
+interrupt book crash --repo backend
+jq -e '.state=="claimed" and .task=="crash"' completed >/dev/null
+interrupt leave
+jq -e '.status=="free"' completed >/dev/null
+[[ $(sql 'SELECT count(*) FROM sessions') == 0 ]]
+echo 'PASS process death during both operations, orphan exclusion and competing retries'
