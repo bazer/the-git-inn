@@ -1,11 +1,11 @@
 import Base
-import ./domain/readiness.bend as G
-import ./domain/pool.bend as P
-import ./storage/registry.bend as R
-import ./storage/db.bend as D
-import ./storage/leases.bend as L
+import ../domain/readiness.bend as G
+import ../domain/pool.bend as P
+import ../storage/registry.bend as R
+import ../storage/db.bend as D
+import ../storage/leases.bend as L
 import ./common.bend as C
-import ./git/sync.bend as Sync
+import ../git/sync.bend as Sync
 
 type Job is Data:
   New{id: String, task: String}

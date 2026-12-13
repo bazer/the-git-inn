@@ -1,6 +1,6 @@
 import Base
 import ../domain/readiness.bend as G
-import ../common.bend as C
+import ../application/common.bend as C
 
 # Process.run passes literal argv entries. Git output and errors can contain
 # private paths and credentials, so failures only expose operation codes.

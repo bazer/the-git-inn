@@ -2,10 +2,10 @@ import Base
 import ./schema.bend as Schema
 import ../domain/readiness.bend as G
 import ./db.bend as D
-import ../common.bend as C
+import ../application/common.bend as C
 import ../git/local.bend as Git
 import ../git/remote.bend as Remote
-import ../zone.bend as Zone
+import ../terminal/zone.bend as Zone
 
 def install(+db: U32, +root: String, name: String, zone: String, v: String) -> C.TaskIO(Unit):
   match v:

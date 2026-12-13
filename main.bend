@@ -1,16 +1,16 @@
 import Base
-import ./args.bend as A
-import ./common.bend as C
+import ./cli/args.bend as A
+import ./application/common.bend as C
 import ./storage/db.bend as D
 import ./storage/registry.bend as R
-import ./discovery.bend as Discovery
-import ./service.bend as S
-import ./watch.bend as W
-import ./screen.bend as Screen
+import ./application/discovery.bend as Discovery
+import ./application/service.bend as S
+import ./terminal/watch.bend as W
+import ./terminal/screen.bend as Screen
 import 0xd916b8d7dbe2b6ec06b01bff3ac75f31/tty.bend as T
 import ./domain/pool.bend as P
-import ./legacy.bend as Legacy
-import ./views.bend as V
+import ./application/legacy.bend as Legacy
+import ./application/views.bend as V
 
 def help() -> String:
   "The Git Inn — A Bend & Breakfast for Git clones.\n\ngit inn [--pool PATH] COMMAND [--json]\n"

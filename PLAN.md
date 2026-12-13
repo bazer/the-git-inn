@@ -58,8 +58,8 @@ Keep fixes separate from directory moves. Introduce the small parts of
   without deleting the lock file or taking over another pool's binding.
 
 - [x] **A3. Make imported tokens usable.** Import an active lease whose
-  synthetic token starts with `--`. The [importer](legacy.bend) accepts it
-  but the [argument parser](args.bend) rejects it. Support
+  synthetic token starts with `--`. The [importer](application/legacy.bend) accepts it
+  but the [argument parser](cli/args.bend) rejects it. Support
   `--token=VALUE` alongside the existing syntax, splitting only at the first
   equals sign. Cover already imported leases as well as new imports.
   [tests/import.sh](tests/import.sh) should exercise heartbeat, release and
@@ -70,7 +70,7 @@ Keep fixes separate from directory moves. Introduce the small parts of
 
 - [x] **A4. Keep legacy event identifiers private.** Use synthetic history
   where an event ID contains its reservation token or equals a different
-  active token. [History output](views.bend) currently checks only exact
+  active token. [History output](application/views.bend) currently checks only exact
   equality with the same event's reservation ID. Give imported events a
   stable public identifier and retain the original in private metadata.
   Cover existing imports, repeated imports, JSON, tables and watch details.
@@ -78,7 +78,7 @@ Keep fixes separate from directory moves. Introduce the small parts of
   original ID and document the public output change.
 
 - [x] **A5. Restore the terminal on errors.** Trigger a database read
-  failure after [watch.bend](watch.bend) enters the alternate screen.
+  failure after [watch.bend](terminal/watch.bend) enters the alternate screen.
   The current error path can skip `leave()`. In
   [tests/watch.py](tests/watch.py), inject the failure independently of A2
   so the test stays meaningful after the marker fix. Check the original
@@ -88,7 +88,7 @@ Keep fixes separate from directory moves. Introduce the small parts of
 - [x] **A6. Render long details in both runtimes.** Create a claim with a
   24,000-character task and run `status --table --width 100 --details --color never`.
   The source runtime overflowed its stack while splitting the formatted
-  JSON in [screen.bend](screen.bend). Use bounded or tail-recursive text
+  JSON in [screen.bend](terminal/screen.bend). Use bounded or tail-recursive text
   processing and preserve newlines and control-character filtering.
   Extend [tests/views.sh](tests/views.sh) with long single-line and multiline
   inputs. Compare source and native output against the same saved lease and
@@ -97,11 +97,11 @@ Keep fixes separate from directory moves. Introduce the small parts of
 ## 6B — Make error handling predictable
 
 - [x] Introduce typed results for Git failures and checkout availability.
-  Start with [sync.bend](git/sync.bend) and [service.bend](service.bend).
+  Start with [sync.bend](git/sync.bend) and [service.bend](application/service.bend).
   Replace empty-string success values and repeated string comparisons with
   explicit cases. Preserve codes such as `dirty_checkout`, `remote_changed`
   and `base_ahead` when writing JSON and storing errors in SQLite.
-- [x] Move process termination out of [shared helpers](common.bend). Let the
+- [x] Move process termination out of [shared helpers](application/common.bend). Let the
   code that owns a transaction, lock or terminal restore it before returning
   an error. Let [main.bend](main.bend) choose the exit code and output stream.
 - [x] Test failures before and after the first commit and during cleanup.
@@ -120,7 +120,7 @@ Keep fixes separate from directory moves. Introduce the small parts of
   indexes, foreign keys, active leases and event ordering. Preserve the
   rollback of schema changes during `import --dry-run`.
 - [x] Share the decision to skip a candidate or stop searching between
-  [the model](domain/pool.bend) and [the CLI](service.bend). Today the CLI calls
+  [the model](domain/pool.bend) and [the CLI](application/service.bend). Today the CLI calls
   `P.auto` on one candidate at a time and separately decides when to continue.
   Keep the lock and state recheck for each candidate. Test that a failed
   fetch after a saved claim leaves every later candidate untouched.
@@ -175,7 +175,7 @@ the entry point. Use these directories as a guide when splitting modules.
 | `terminal/` | Tables, watch state, keyboard input and time zones |
 | `proofs/` and `tests/` | Laws, proofs, model scenarios and isolated process tests |
 
-- [ ] Update imports, documentation links and [Makefile](Makefile)
+- [x] Update imports, documentation links and [Makefile](Makefile)
   dependencies with each move. The current `*.bend` wildcard only tracks
   top-level files. Verify that editing a nested runtime module rebuilds the
   executable and that the installed CLI works outside the source directory.
@@ -190,8 +190,8 @@ the entry point. Use these directories as a guide when splitting modules.
 - [ ] Compare source and native Bend. Where the reference CLI is available,
   repeat equivalent operations on a separate pool. Use local remotes and
   the same initial commits. Keep correctness checks separate from timings.
-- [ ] Investigate [watch refreshes](watch.bend) first. They currently load
-  history as JSON and [decode it again](screen.bend) before selecting visible
+- [ ] Investigate [watch refreshes](terminal/watch.bend) first. They currently load
+  history as JSON and [decode it again](terminal/screen.bend) before selecting visible
   rows. Try paging by sequence, fetching new events incrementally and loading
   details on demand. Check query plans before adding indexes. Repeat the
   measurements and verify that selection, scroll position and open details

@@ -1,6 +1,6 @@
 import Base
 import ../domain/readiness.bend as G
-import ../common.bend as C
+import ../application/common.bend as C
 import ./local.bend as Git
 
 # An empty remote means a local-only repo. Never put a URL in this value.

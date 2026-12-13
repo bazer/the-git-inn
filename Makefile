@@ -31,7 +31,7 @@ demo:
 build: bin/git-inn
 
 RUNTIME_DIRS := application cli domain git storage terminal
-RUNTIME := $(wildcard *.bend $(addsuffix /*.bend,$(RUNTIME_DIRS)))
+RUNTIME := main.bend $(shell find $(RUNTIME_DIRS) -type f -name '*.bend')
 
 bin/git-inn: $(RUNTIME) Makefile
 	mkdir -p bin
@@ -51,13 +51,14 @@ integration-native: build
 	$(MAKE) integration-cli CLI=./bin/git-inn
 
 CLI ?= ./git-inn
-integration-cli:
-	bash tests/integration.sh "$(CLI)"
-	bash tests/sync.sh "$(CLI)"
-	bash tests/fetch.sh "$(CLI)"
-	bash tests/migrations.sh "$(CLI)"
-	bash tests/import.sh "$(CLI)"
-	bash tests/views.sh "$(CLI)"
-	bash tests/discovery.sh "$(CLI)"
-	bash tests/zones.sh "$(CLI)"
+SUITES := integration sync fetch migrations import views discovery zones watch
+CHECKS := $(addprefix check-,$(SUITES))
+.PHONY: $(CHECKS)
+
+integration-cli: $(CHECKS)
+
+check-watch:
 	python3 tests/watch.py "$(CLI)"
+
+$(filter-out check-watch,$(CHECKS)): check-%:
+	bash "tests/$*.sh" "$(CLI)"

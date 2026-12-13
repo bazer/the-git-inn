@@ -2,6 +2,8 @@
 set -euo pipefail
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
+make --no-print-directory -n -W domain/phase.bend build >"$tmp/rebuild"
+grep -q 'main.bend -o bin/git-inn' "$tmp/rebuild"
 make --no-print-directory install DESTDIR="$tmp/stage" PREFIX="/test path"
 executable="$tmp/stage/test path/bin/git-inn"
 cmp bin/git-inn "$executable"

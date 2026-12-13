@@ -1,7 +1,7 @@
 import Base
-import ./common.bend as C
-import ./storage/db.bend as D
-import ./git/local.bend as Git
+import ../application/common.bend as C
+import ../storage/db.bend as D
+import ../git/local.bend as Git
 import ./display.bend as F
 
 def valid(+c: Char) -> Bool:

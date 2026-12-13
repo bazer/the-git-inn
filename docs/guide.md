@@ -40,7 +40,7 @@ look for a manual page.
 
 ## Pool discovery
 
-[Discovery](../discovery.bend) checks these locations in order.
+[Discovery](../application/discovery.bend) checks these locations in order.
 
 1. `--pool PATH`, where the directory contains `.repo-pool-bend`.
 2. The directory named by `REPO_POOL`.
@@ -140,14 +140,14 @@ Unless you specify `--json`, setting `--width` (40–4096) or
 `NO_COLOR` and `TERM=dumb`. Details include the changed filenames for
 `dirty_checkout`. An asterisk next to the state indicates a stale heartbeat.
 
-Use `init --time-zone Europe/Madrid` to select a [time zone](../zone.bend).
+Use `init --time-zone Europe/Madrid` to select a [time zone](../terminal/zone.bend).
 UTC is the default for new and upgraded pools. Repeating `init` preserves
 the original settings and rejects conflicting values. At 100 columns or
 wider the table shows local times, applying the UTC offset at each event.
 The database, JSON and details retain UTC. Sequence numbers distinguish
 events during a repeated hour when daylight saving time ends.
 
-[Watch mode](../watch.bend) requires a terminal on both input and output.
+[Watch mode](../terminal/watch.bend) requires a terminal on both input and output.
 The refresh interval is in seconds and defaults to 3, with a minimum of 0.1.
 Status includes recent history when space permits. History follows incoming
 events until you move the selection. An open detail view keeps its snapshot
@@ -218,7 +218,7 @@ Normal status, heartbeat and history omit the token field. Review task and owner
 
 ## Importing legacy JSON
 
-The [importer](../legacy.bend) accepts version 1 of the Python Repo Pool
+The [importer](../application/legacy.bend) accepts version 1 of the Python Repo Pool
 tool's `repo-pool.json`. The .NET Repo Pool client has a separate database
 format and its own checkout markers. Never share clones between the clients.
 The Git Inn rejects an existing .NET ownership marker. The reverse check
@@ -274,7 +274,7 @@ lock. If registration stops after saving the binding, repeat the same
 `checkout add`. Use a local filesystem and independent clones. Linked
 worktrees, relocation and deregistration are unsupported.
 
-The [service](../service.bend) holds the checkout lock throughout an operation.
+The [service](../application/service.bend) holds the checkout lock throughout an operation.
 [Lease handling](../storage/leases.bend) reads the reservation again under a write lock
 and commits the change with its history event. A claim or release first saves
 an intermediate state. [Git operations](../git/local.bend) then run outside the

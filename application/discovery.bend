@@ -1,9 +1,9 @@
 import Base
-import ./storage/schema.bend as Schema
+import ../storage/schema.bend as Schema
 import ./common.bend as C
-import ./storage/db.bend as D
-import ./git/local.bend as Git
-import ./storage/registry.bend as R
+import ../storage/db.bend as D
+import ../git/local.bend as Git
+import ../storage/registry.bend as R
 
 # Walk the physical path. Test each directory once, including /.
 def nearest(parts: +List<String>, +path: String) -> C.TaskIO(String):

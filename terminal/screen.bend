@@ -1,8 +1,8 @@
 import Base
-import ./storage/db.bend as D
-import ./views.bend as V
+import ../storage/db.bend as D
+import ../application/views.bend as V
 import ./display.bend as F
-import ./common.bend as C
+import ../application/common.bend as C
 import ./zone.bend as Zone
 
 type Query is Data:

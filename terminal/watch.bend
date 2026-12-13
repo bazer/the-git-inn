@@ -1,10 +1,10 @@
 import Base
-import ./common.bend as C
+import ../application/common.bend as C
 import ./display.bend as F
 import ./screen.bend as S
-import ./git/local.bend as Git
-import ./storage/db.bend as D
-import ./storage/registry.bend as R
+import ../git/local.bend as Git
+import ../storage/db.bend as D
+import ../storage/registry.bend as R
 import ./zone.bend as Zone
 import 0xd916b8d7dbe2b6ec06b01bff3ac75f31/tty.bend as T
 import 0xbce7c21ab5e884235ced466c8e5fe242/process.bend as Proc

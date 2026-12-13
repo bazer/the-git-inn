@@ -1,12 +1,12 @@
 import Base
-import ./domain/projection.bend as View
-import ./domain/readiness.bend as G
-import ./domain/pool.bend as P
-import ./storage/registry.bend as R
-import ./git/local.bend as Git
-import ./git/sync.bend as Sync
-import ./storage/db.bend as D
-import ./storage/leases.bend as L
+import ../domain/projection.bend as View
+import ../domain/readiness.bend as G
+import ../domain/pool.bend as P
+import ../storage/registry.bend as R
+import ../git/local.bend as Git
+import ../git/sync.bend as Sync
+import ../storage/db.bend as D
+import ../storage/leases.bend as L
 import ./common.bend as C
 
 def inspect(path: String, config: G.Config, gate: R.Gate) -> C.TaskIO(G.Snapshot):

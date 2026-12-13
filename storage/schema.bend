@@ -1,5 +1,5 @@
 import Base
-import ../common.bend as C
+import ../application/common.bend as C
 import ./db.bend as D
 
 def create_v1(+db: U32) -> C.TaskIO(Unit):
