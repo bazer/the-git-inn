@@ -9,6 +9,6 @@ if [ -d "$project/.tools/clang/include" ]; then
     export LIBRARY_PATH="$project/.tools/clang/lib64${LIBRARY_PATH:+:$LIBRARY_PATH}"
 fi
 if [ -x "$project/.tools/bin/bend" ]; then
-    exec "$project/.tools/bin/bend" "$project/main.bend" -- "$@"
+    exec "$project/.tools/bin/bend" "$project/src/main.bend" -- "$@"
 fi
-exec bend "$project/main.bend" -- "$@"
+exec bend "$project/src/main.bend" -- "$@"

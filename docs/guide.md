@@ -23,7 +23,7 @@ Run the following commands from the repository root.
 
 | Command | Purpose |
 |---|---|
-| `./git-inn --help` | Run [main.bend](../main.bend) from source in the caller's working directory. |
+| `./git-inn --help` | Run [main.bend](../src/main.bend) from source in the caller's working directory. |
 | `make build` | Compile the standalone executable at `bin/git-inn`. |
 | `make install` | Build and install it at `~/.local/bin/git-inn`. |
 | `make install PREFIX="$HOME/tools"` | Install under a different prefix. Use `DESTDIR` for staged packaging. |
@@ -40,7 +40,7 @@ look for a manual page.
 
 ## Pool discovery
 
-[Discovery](../application/discovery.bend) checks these locations in order.
+[Discovery](../src/application/discovery.bend) checks these locations in order.
 
 1. `--pool PATH`, where the directory contains `.repo-pool-bend`.
 2. The directory named by `REPO_POOL`.
@@ -92,7 +92,7 @@ block a release.
 ## Fast-forward synchronization
 
 The first clone determines the repository's fetch remote.
-[Remote identification](../git/remote.bend) asks Git for the effective fetch URL
+[Remote identification](../src/git/remote.bend) asks Git for the effective fetch URL
 and stores a SHA-256 hash. It removes user information before the hostname
 in URLs containing `://`. The path, query and fragment remain part of the
 identity. SSH and HTTPS addresses are distinct. A changed remote produces
@@ -112,7 +112,7 @@ rebinding or transfer of leases.
    tracking reference. Incorrect tracking produces `upstream_invalid`. Local
    base commits missing from the last fetched upstream produce `base_ahead`.
    Both prevent a new reservation.
-2. After recording the intermediate state, [sync](../git/sync.bend) fetches only
+2. After recording the intermediate state, [sync](../src/git/sync.bend) fetches only
    the base branch with an explicit refspec and a 120-second timeout. A
    release also checks the clone before switching branches.
 3. After the fetch, the client repeats the checks. Git may only fast-forward
@@ -140,18 +140,18 @@ Unless you specify `--json`, setting `--width` (40–4096) or
 `NO_COLOR` and `TERM=dumb`. Details include the changed filenames for
 `dirty_checkout`. An asterisk next to the state indicates a stale heartbeat.
 
-Use `init --time-zone Europe/Madrid` to select a [time zone](../terminal/zone.bend).
+Use `init --time-zone Europe/Madrid` to select a [time zone](../src/terminal/zone.bend).
 UTC is the default for new and upgraded pools. Repeating `init` preserves
 the original settings and rejects conflicting values. At 100 columns or
 wider the table shows local times, applying the UTC offset at each event.
 The database, JSON and details retain UTC. Sequence numbers distinguish
 events during a repeated hour when daylight saving time ends.
 
-[Watch mode](../terminal/watch.bend) requires a terminal on both input and output.
+[Watch mode](../src/terminal/watch.bend) requires a terminal on both input and output.
 The refresh interval is in seconds and defaults to 3, with a minimum of 0.1.
 Status includes recent history when space permits. History follows incoming
 events until you move the selection. An open detail view keeps its snapshot
-and scroll position while new data arrives. The [history reader](../terminal/history.bend)
+and scroll position while new data arrives. The [history reader](../src/terminal/history.bend)
 keeps a page of recent events and fetches new sequence numbers on refresh.
 When browsing, it reads a page on each side of the selection. Enter retrieves
 the selected event's public details. Home and End reach the first and last
@@ -222,7 +222,7 @@ Normal status, heartbeat and history omit the token field. Review task and owner
 
 ## Importing legacy JSON
 
-The [importer](../application/legacy.bend) accepts version 1 of the Python Repo Pool
+The [importer](../src/application/legacy.bend) accepts version 1 of the Python Repo Pool
 tool's `repo-pool.json`. The .NET Repo Pool client has a separate database
 format and its own checkout markers. Never share clones between the clients.
 The Git Inn rejects an existing .NET ownership marker. The reverse check
@@ -265,9 +265,9 @@ these clones from then on.
 
 ## Storage and concurrency
 
-The [registry](../storage/registry.bend) stores configuration, reservations and events
+The [registry](../src/storage/registry.bend) stores configuration, reservations and events
 in `.repo-pool-bend/pool.db` using SQLite WAL and schema version 4. Opening a
-version 1, 2 or 3 database, even for `status`, runs the [schema upgrades](../storage/schema.bend)
+version 1, 2 or 3 database, even for `status`, runs the [schema upgrades](../src/storage/schema.bend)
 in a transaction. An import commits its schema upgrade together with the
 imported data. A preview or rejected import leaves the old schema intact.
 Existing repositories retain sync settings, active reservations and history.
@@ -283,10 +283,10 @@ before retrying. Leave the marker in place so the lock remains effective.
 Use a local filesystem and independent clones. Linked
 worktrees, relocation and deregistration are unsupported.
 
-The [service](../application/service.bend) holds the checkout lock throughout an operation.
-[Lease handling](../storage/leases.bend) reads the reservation again under a write lock
+The [service](../src/application/service.bend) holds the checkout lock throughout an operation.
+[Lease handling](../src/storage/leases.bend) reads the reservation again under a write lock
 and commits the change with its history event. A claim or release first saves
-an intermediate state. [Git operations](../git/local.bend) then run outside the
+an intermediate state. [Git operations](../src/git/local.bend) then run outside the
 pool write transaction so other clones can make progress. A second transaction
 completes or blocks the operation. Git and SQLite cannot roll back together,
 so a successful branch switch can leave a `releasing` state after a crash.
@@ -306,7 +306,7 @@ make integration-native
 ```
 
 - `make test` checks the [proofs](../proofs/PROOF.bend) with Bend and runs nine
-  [scenario groups](../tests/tests.bend) against the [model](../domain/pool.bend).
+  [scenario groups](../tests/tests.bend) against the [model](../src/domain/pool.bend).
   It also checks [error handling during cleanup](../tests/cleanup.bend).
 - `make verify` also checks the proofs with the BendTT kernel. Use
   `.tools/bin/bendtt` or set `BENDTT`. Bend can build the kernel with Lean 4.34.0.
@@ -350,6 +350,6 @@ a blocked claim to a blocked release in a temporary copy and requires the
 kernel check to fail at `phase_roundtrip`.
 
 SQLite, locks, the operating system and Git are outside the proofs.
-`bend main.bend --check-only` reports `SOME PROOFS FAIL` because the SQLite
+`bend src/main.bend --check-only` reports `SOME PROOFS FAIL` because the SQLite
 binding calls external code. Use `make verify` for the model and the integration
 suites for runtime behavior.

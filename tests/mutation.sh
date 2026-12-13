@@ -2,8 +2,10 @@
 set -euo pipefail
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-cp -r domain proofs "$tmp/"
-sed -i '/case P.Blocked{P.Claim{}}:/,+1s/"claim"/"release"/' "$tmp/domain/phase.bend"
+mkdir "$tmp/src"
+cp -r src/domain "$tmp/src/"
+cp -r proofs "$tmp/"
+sed -i '/case P.Blocked{P.Claim{}}:/,+1s/"claim"/"release"/' "$tmp/src/domain/phase.bend"
 if "$1" "$tmp/proofs/PROOF.bend" --verdict >"$tmp/result" 2>&1; then
     echo 'The wrong phase encoding passed verification' >&2
     exit 1

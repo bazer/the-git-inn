@@ -30,12 +30,11 @@ demo:
 
 build: bin/git-inn
 
-RUNTIME_DIRS := application cli domain git storage terminal
-RUNTIME := main.bend $(shell find $(RUNTIME_DIRS) -type f -name '*.bend')
+RUNTIME := $(shell find src -type f -name '*.bend')
 
 bin/git-inn: $(RUNTIME) Makefile
 	mkdir -p bin
-	PATH="$(CURDIR)/.tools/bin:$$PATH" $(BEND) main.bend -o $@
+	PATH="$(CURDIR)/.tools/bin:$$PATH" $(BEND) src/main.bend -o $@
 
 install: build
 	install -Dm755 bin/git-inn "$(DESTDIR)$(PREFIX)/bin/git-inn"
