@@ -16,13 +16,14 @@ import ./application/legacy.bend as Legacy
 import ./application/rooms.bend as Rooms
 import ./application/expand.bend as Expand
 import ./application/views.bend as V
+import ./application/sandbox.bend as Sandbox
 
 def help() -> String:
   "The Git Inn — A Bend & Breakfast for Git clones.\n\ngit inn [--pool PATH] COMMAND [--json]\n"
   ++ "  init [--name NAME] [--time-zone IANA_ID]\n"
   ++ "  setup SOURCE --rooms N [--repo NAME] [--base-branch main] [--remote origin] [--sync on-claim|both|none]\n"
   ++ "  expand --rooms N [--repo NAME] [--source SOURCE] [--table|--json]\n"
-  ++ "  doctor\n"
+  ++ "  doctor [--sandbox [--session NAME] [--probe-remote]]\n"
   ++ "  instructions [--repo REPO]\n"
   ++ "  import FILE --root DIR --repo REPO (--dry-run | --legacy-stopped)\n"
   ++ "  repo add REPO [--base-branch main] [--remote origin] [--sync both|on-claim|none|ff-only] | repo list\n"
@@ -147,10 +148,6 @@ def command(db: U32, +a: A.Args, words: +List<String>) -> C.TaskIO(String):
         A.only(a, ["--repo"])
         C.usage(Bool.not(A.has(a, "--json")), "Instructions are Markdown. Omit --json.")
         Instructions.run(db, A.get(a, "--repo"))
-    case "doctor" <> Nil{}:
-      do C.TaskIO<String>:
-        A.only(a, [])
-        V.doctor(db)
     case "repo" <> "add" <> name <> Nil{}:
       do C.TaskIO<String>:
         A.only(a, ["--base-branch", "--remote", "--sync"])
@@ -213,6 +210,18 @@ def command(db: U32, +a: A.Args, words: +List<String>) -> C.TaskIO(String):
     case _:
       C.fail(String, 2, "usage", "Unknown command or invalid arguments. Run git inn -h for help.")
 
+def doctor(+a: A.Args, path: String, sandbox: Bool) -> C.TaskIO(String):
+  match sandbox:
+    case True{}:
+      do C.TaskIO<String>:
+        A.only(a, ["--sandbox", "--session", "--probe-remote"])
+        Sandbox.run(path, A.get(a, "--session"), A.has(a, "--probe-remote"), A.has(a, "--json"))
+    case False{}:
+      do C.TaskIO<String>:
+        A.only(a, [])
+        +db : U32 <- Discovery.open(path, False{})
+        C.finally(String, V.doctor(db), D.close(db))
+
 def dispatch(+a: A.Args, path: String, words: +List<String>, show_help: Bool, version: Bool) -> C.TaskIO(String):
   match words show_help version:
     case _ True{} _:
@@ -227,9 +236,11 @@ def dispatch(+a: A.Args, path: String, words: +List<String>, show_help: Bool, ve
       do C.TaskIO<String>:
         A.only(a, ["--name", "--time-zone"])
         R.init(C.nonempty(path, "."), A.get(a, "--name"), A.get(a, "--time-zone"))
+    case "doctor" <> Nil{} _ _:
+      doctor(a, path, A.has(a, "--sandbox"))
     case "import" <> file <> Nil{} _ _:
       do C.TaskIO<String>:
-        +db : U32 <- Discovery.locate(path)
+        +db : U32 <- Discovery.locate(path, R.open)
         C.finally(String, Legacy.run(db, a, file), D.close(db))
     case "import" <> _ _ _:
       C.fail(String, 2, "usage", "Expected one import file.")

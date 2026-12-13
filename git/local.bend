@@ -49,16 +49,19 @@ def canonical(path: String) -> C.TaskIO(String):
 def basename(path: String) -> String:
   List.foldl(~&2, ~String, ~String, ~(a => b => b), String.split(path, '/'), "")
 
-def git_args(path: String, args: List<String>) -> List<String>:
+def git_args(path: String, args: List<String>, extra: List<String>) -> List<String>:
   List.append(&1, String,
     ["-u", "GIT_DIR", "-u", "GIT_WORK_TREE", "-u", "GIT_COMMON_DIR", "-u", "GIT_INDEX_FILE",
      "-u", "GIT_PREFIX", "-u", "GIT_CONFIG_PARAMETERS", "-u", "GIT_CONFIG_COUNT",
      "-u", "GIT_OBJECT_DIRECTORY", "-u", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "-u", "GIT_NAMESPACE",
      "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1",
-     "GIT_NO_REPLACE_OBJECTS=1", "git", "-C", path], args)
+     "GIT_NO_REPLACE_OBJECTS=1"], List.append(&1, String, extra, "git" <> "-C" <> path <> args))
+
+def git_env(path: String, args: List<String>, extra: List<String>, timeout: U32) -> C.TaskIO(Output):
+  process("env", git_args(path, args, extra), "", timeout)
 
 def git_timeout(path: String, args: List<String>, timeout: U32) -> C.TaskIO(Output):
-  process("env", git_args(path, args), "", timeout)
+  git_env(path, args, [], timeout)
 
 def git(path: String, args: List<String>) -> C.TaskIO(Output):
   git_timeout(path, args, 15000)
@@ -67,7 +70,7 @@ def git(path: String, args: List<String>) -> C.TaskIO(Output):
 # Linux flock in the Git process itself until that mutation has stopped.
 def mutate(+path: String, args: List<String>, timeout: U32) -> C.TaskIO(Output):
   process("flock", List.append(&1, String, ["-n", "-F", path ++ "/.git/repo-pool-bend.db", "env"],
-    git_args(path, args)), "", timeout)
+    git_args(path, args, [])), "", timeout)
 
 def validate_branch(+base: String) -> C.TaskIO(Unit):
   do C.TaskIO<Unit>:

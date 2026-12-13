@@ -19,12 +19,12 @@ def nearest(parts: +List<String>, +path: String) -> C.TaskIO(String):
 
 # The checkout marker is a hint. Before any migration or operation require
 # the pool to confirm its identity and the exact registered name and path.
-def verify(path: String, fields: List<String>) -> C.TaskIO(U32):
+def verify(path: String, fields: List<String>, open_pool: String -> C.TaskIO(U32)) -> C.TaskIO(U32):
   match fields:
     case +root <> id <> name <> Nil{}:
       do C.TaskIO<U32>:
         C.require(String.starts_with(root, "/"), 2, "binding_invalid", "Invalid pool root in checkout marker.")
-        +db : U32 <- R.open(root)
+        +db : U32 <- open_pool(root)
         C.on_error(U32, (do C.TaskIO<U32>:
           match_found : String <- D.scalar(db, "SELECT 'yes' FROM settings s,checkouts c "
             ++ "WHERE s.root=? AND s.id=? AND c.name=? AND c.path=?", [root, id, name, path])
@@ -34,7 +34,7 @@ def verify(path: String, fields: List<String>) -> C.TaskIO(U32):
     case _:
       C.fail(U32, 2, "binding_invalid", "Incomplete checkout marker.")
 
-def from_checkout() -> C.TaskIO(U32):
+def from_checkout(open_pool: String -> C.TaskIO(U32)) -> C.TaskIO(U32):
   do C.TaskIO<U32>:
     repo : Git.Output <- Git.git(".", ["rev-parse", "--show-toplevel"])
     +path : String = Git.line(repo)
@@ -51,21 +51,28 @@ def from_checkout() -> C.TaskIO(U32):
       result : List<String> <- D.row(gate, "SELECT root,pool_id,checkout FROM location JOIN binding USING(singleton) WHERE singleton=1", [], 3n)
       return result
     ), D.close(gate))
-    verify(path, fields)
+    verify(path, fields, open_pool)
 
-def locate(path: String) -> C.TaskIO(U32):
+def select(root: String, open_pool: String -> C.TaskIO(U32)) -> C.TaskIO(U32):
+  match root:
+    case "":
+      from_checkout(open_pool)
+    case path:
+      open_pool(path)
+
+def locate(path: String, open_pool: String -> C.TaskIO(U32)) -> C.TaskIO(U32):
   match path:
     case "":
       do C.TaskIO<U32>:
         +cwd : String <- Git.canonical(".")
         +root : String <- nearest(List.reverse(&2, String, String.split(cwd, '/')), cwd)
-        Bool.pick(C.TaskIO(U32), String.is_empty(root), from_checkout(), R.open(root))
+        select(root, open_pool)
     case configured:
-      R.open(configured)
+      open_pool(configured)
 
 def open(path: String, preview: Bool) -> C.TaskIO(U32):
   do C.TaskIO<U32>:
-    +db : U32 <- locate(path)
+    +db : U32 <- locate(path, R.open)
     C.on_error(U32, (do C.TaskIO<U32>:
       upgrading : Bool <- Schema.stage(db)
       Bool.pick(C.TaskIO(Unit), upgrading && Bool.not(preview), D.exec(db, "COMMIT"), C.TaskIO.pure(Unit, Unit{}))

@@ -178,6 +178,41 @@ or registration failures. The default JSON report lists the resulting total,
 added paths, unavailable rooms and health issues. Use `--table` for text.
 Health issues return exit code 4 and leave successful additions in place.
 
+## Checking sandbox access
+
+Run the installed executable in the same environment as the planned operation.
+Use `--session NAME` to override `CODEX_THREAD_ID`. Owner settings do not
+supply a session identity.
+
+```sh
+git-inn doctor --sandbox
+git-inn --pool "/path to/pool" doctor --sandbox --session example --json
+git-inn doctor --sandbox --probe-remote
+```
+
+The default check stays local. It checks pool discovery, Git execution,
+session identity, SQLite writer access and each registered clone's marker
+and local Git access. SQLite needs write access to the database, marker
+and their containing directories. Each writer probe rolls back immediately.
+Diagnosis never upgrades the schema, books a room, fetches or updates refs.
+It does not test a branch switch or guarantee that a later write will succeed.
+
+Only `--probe-remote` runs `git ls-remote`. Each eligible clone needs a
+matching marker, a working local Git checkout and the registered fetch
+identity. The probe checks the base branch with a five-second timeout per
+clone. It disables credential helpers and prompts and uses SSH batch mode
+with strict host key checking. Check network permissions, host keys and
+noninteractive credentials if it fails. Local-only repositories skip this
+step. As with synchronization, use trusted clones and Git configuration.
+
+Text is the default. With `--json`, stdout contains `healthy` and a `checks`
+array. Each entry has `capability`, `checkout` (empty for general checks),
+`status` and `remedy`. A status of `denied` means an access check failed.
+A missing, busy or otherwise unusable resource is `unavailable`. Either
+sets `healthy=false` and exits with code 4. A skipped probe is `untested`,
+including when no rooms are registered. Successful probes report `ok`.
+The report omits paths, session values, URLs and raw Git diagnostics.
+
 ## Choosing a checkout
 
 - `git inn repo add backend` defaults to `--base-branch main`,
