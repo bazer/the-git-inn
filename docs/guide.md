@@ -307,7 +307,8 @@ make integration-native
 
 - `make test` checks the [proofs](../proofs/PROOF.bend) with Bend and runs nine
   [scenario groups](../tests/tests.bend) against the [model](../domain/pool.bend).
-  It also checks [error handling during cleanup](../tests/cleanup.bend).
+  It also runs the [session scenarios](../tests/session.bend) and checks
+  [error handling during cleanup](../tests/cleanup.bend).
 - `make verify` also checks the proofs with the BendTT kernel. Use
   `.tools/bin/bendtt` or set `BENDTT`. Bend can build the kernel with Lean 4.34.0.
 - `make demo` [simulates](../tests/example.bend) a failed fetch and recovery in
@@ -353,3 +354,42 @@ SQLite, locks, the operating system and Git are outside the proofs.
 `bend main.bend --check-only` reports `SOME PROOFS FAIL` because the SQLite
 binding calls external code. Use `make verify` for the model and the integration
 suites for runtime behavior.
+
+### Stage 7 session model
+
+The [session decisions](../domain/session.bend) are pure inputs to the planned
+commands. Use the canonical pool root and stable session name as one key.
+Resolve the name from `--session` first, then `CODEX_THREAD_ID`. Reject missing
+or blank identities. Resolve the repository separately so changing it cannot
+open a second slot for the same key.
+
+1. Call `book(key, saved, repo, task)` before candidate selection and recheck
+   under the write lock. Pass `None` only for confirmed absence. An unreadable
+   record is an error. Only `Search` allows a fresh claim. Commit the binding,
+   pending lease and event together. A verified, claimed room with the same
+   task and repository yields `Reuse`. Conflicts, stale records and interrupted
+   operations keep the original binding.
+2. Build each `Snapshot` from the saved private binding and the independently
+   read repository, checkout and lease. Under the checkout lock, verify the
+   original binding still occupies the slot. Call `plan(key, snapshot, command)`
+   before changing the lease. A claimed room permits a heartbeat or the start
+   of a return. Only retry can restart a pending or blocked operation, using
+   the recorded direction after the previous process has stopped.
+3. At completion, read the pending state again and check `verified` against
+   the original binding. Reject any change of key, repository, checkout,
+   reservation ID, owner or credential. Call `after(key, snapshot, op, result)`
+   on that pre-completion snapshot. Delete the matching binding only for
+   `None`, in the transaction that commits the successful release and event.
+   `Some` means leave the binding untouched. Never log the snapshot.
+
+The [session proofs](../proofs/SESSION_PROOF.bend) rule out another search
+with any saved snapshot, prove reuse for identical verified claims, deny
+foreign sessions and characterize binding retention for every completion.
+`make mutation` also changes a temporary copy to discard a binding on failure
+and requires BendTT to reject it at `binding_lifetime`.
+
+These laws assume a unique slot per key, accurate snapshots and atomic
+commits. Command integration tests must independently exercise simultaneous
+bookings, delayed retries after rebooking, process death on both sides of
+each commit, rollback and lost responses. The model cannot establish those
+properties of the running system.
