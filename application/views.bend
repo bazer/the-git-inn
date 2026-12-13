@@ -73,6 +73,21 @@ def status(+db: U32, repo: String, show: Bool, minutes: Nat, details: Bool) -> C
     values : +List<String> <- rows(names, db, show, Nat.mul(minutes, 60000n), details)
     return "[" ++ String.join(values, ",") ++ "]"
 
+# Read all leases in one SQLite snapshot. An unreserved room has not passed
+# any of the Git, marker or filesystem checks required to call it free.
+def fast_status(+db: U32, +repo: String, minutes: Nat) -> C.TaskIO(String):
+  do C.TaskIO<String>:
+    R.repo_exists(db, repo)
+    now : Nat <- D.now(db)
+    D.scalar(db, "SELECT json_group_array(json_object("
+      ++ "'checkout',c.name,'repository',c.repository,'path',c.path,"
+      ++ "'status',coalesce(l.state,'unreserved'),"
+      ++ "'lease',json(CASE WHEN l.checkout IS NOT NULL THEN " ++ L.object_sql(False{}) ++ " END),"
+      ++ "'git',json_object('readiness','unchecked'),"
+      ++ "'stale',json(CASE WHEN ?2-l.updated_at>CAST(?3 AS INTEGER) THEN 'true' ELSE 'false' END)"
+      ++ ") ORDER BY c.name) FROM checkouts c LEFT JOIN leases l ON l.checkout=c.name "
+      ++ "WHERE ?1='' OR c.repository=?1", [repo, Nat.show(now), Nat.show(Nat.mul(minutes, 60000n))])
+
 # JSON and interactive details share a single allowlist of public fields.
 def event_json() -> String:
   "json_object('sequence',sequence,'at',strftime('%Y-%m-%dT%H:%M:%fZ',at/1000.0,'unixepoch'),"

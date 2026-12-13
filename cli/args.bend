@@ -53,7 +53,7 @@ def words(args: Args) -> +List<String>:
 
 def flag(s: String) -> Bool:
   C.contains(["--json", "--show-tokens", "--help", "-h", "--version", "--details", "--include-heartbeats",
-              "--watch", "--table", "--dry-run", "--legacy-stopped"], s)
+              "--watch", "--table", "--fast", "--dry-run", "--legacy-stopped"], s)
 
 def takes_value(s: String) -> Bool:
   C.contains(["--pool", "--name", "--base-branch", "--remote", "--sync", "--repo", "--owner", "--task",

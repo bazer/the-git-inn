@@ -23,7 +23,7 @@ def newest(rows: +List<F.Row>) -> String:
 # Live history is append-only. A redraw reads rows newer than the cached
 # head. Resizing or changing the filter invalidates the cache.
 def latest(db: U32, query: S.Query, details: Bool, +count: Nat, +cache: +List<F.Row>) -> C.TaskIO(+List<F.Row>):
-  S.Query{_, repo, checkout, owner, beats, +limit, before, _} = query
+  S.Query{_, repo, checkout, owner, beats, +limit, before, _, _} = query
   do C.TaskIO<+List<F.Row>>:
     +size : Nat = Bool.pick(Nat, Nat.is_eq(limit, 0n), count, Nat.min(count, limit))
     args : List<String> = V.arguments(repo, checkout, owner, details, beats, size, before)
@@ -46,7 +46,7 @@ def window(+limited: Bool, last: Bool) -> String:
   base ++ tail ++ " ORDER BY sequence DESC"
 
 def around(db: U32, query: S.Query, details: Bool, count: Nat, +anchor: String) -> C.TaskIO(+List<F.Row>):
-  S.Query{_, repo, checkout, owner, beats, +limit, before, _} = query
+  S.Query{_, repo, checkout, owner, beats, +limit, before, _, _} = query
   args = V.arguments(repo, checkout, owner, details, beats, limit, before)
   sql = window(Nat.is_gt(limit, 0n), String.eq(anchor, "end"))
   S.query_rows(db, sql, List.append(&1, String, args, [anchor, Nat.show(Nat.add(count, 1n))]))
