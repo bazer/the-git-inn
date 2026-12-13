@@ -53,11 +53,11 @@ def words(args: Args) -> +List<String>:
 
 def flag(s: String) -> Bool:
   C.contains(["--json", "--show-tokens", "--help", "-h", "--version", "--details", "--include-heartbeats",
-              "--watch", "--table", "--dry-run", "--legacy-stopped"], s)
+              "--sandbox", "--probe-remote", "--watch", "--table", "--dry-run", "--legacy-stopped"], s)
 
 def takes_value(s: String) -> Bool:
   C.contains(["--pool", "--name", "--base-branch", "--remote", "--sync", "--repo", "--owner", "--task",
-              "--prefer", "--token", "--action", "--limit", "--stale-minutes", "--before",
+              "--session", "--prefer", "--token", "--action", "--limit", "--stale-minutes", "--before",
               "--root", "--interval", "--width", "--color", "--time-zone"], s)
 
 # SQLite sequences extend beyond Bend's Nat range. Keep the cursor decimal

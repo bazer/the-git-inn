@@ -43,6 +43,9 @@ for v in 1 2 3; do
              ALTER TABLE events DROP COLUMN head;'
     fi
     snapshot >old
+    "$cli" doctor --sandbox --json | jq -e '.healthy and any(.checks[]; .capability=="marker_write" and .status=="ok")' >/dev/null
+    [[ $(sql "PRAGMA user_version") == "$v" ]]
+    snapshot | cmp old -
     "$cli" import input.json --repo empty --root empty --dry-run >/dev/null
     [[ $(sql 'PRAGMA user_version') == "$v" ]]
     snapshot | cmp old -
