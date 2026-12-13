@@ -1,209 +1,227 @@
-# The Git Inn — Stage 6 plan
+# The Git Inn — Stage 7 plan
 
-**13 December 2026** · [Implementation, verification and benchmarks](docs/stage-6.md)
+An agent should be able to book a room, resume work in a fresh shell and
+return the room with three commands. The target is a seven-line project
+guide with no caller-managed token, JSON parsing, temporary file or script.
 
-This checklist records the original reproduction steps and acceptance
-criteria. Descriptions of failures refer to the 0.5.0 baseline at
-`68cd6c7`, before the Stage 6 changes. Its 21 core laws, nine scenario groups,
-35 native integration checks and the optional .NET comparison all passed
-despite the six failures.
+**Proposed interface.** These examples describe Stage 7. The
+[current guide](docs/guide.md) covers the released commands.
 
-## What to preserve
+```sh
+git inn book "Implement history pagination"
+git inn resume
+git inn leave
+```
 
-- Keep application logic in Bend. The original Repo Pool CLI
-  remains optional for comparisons. Building and running the client must
-  remain independent of .NET and DataLinq.
-- Keep each checkout locked across its Git operation. Keep network calls
-  outside pool write transactions. Commit each lease change and its history
-  event together.
-- A stale heartbeat never grants ownership. A failed sync retains the lease.
-  Once a claim has been saved, `claim auto` must stop searching.
-- Use temporary pools, independent clones, local remotes and synthetic
-  credentials for every test. Give each implementation its own clones.
+A successful booking prints the checkout and its absolute path. Work in
+that directory on a task branch. `resume` verifies ownership, records a
+heartbeat and reports the path, branch and state. After saving the work,
+`leave` returns the room. If synchronization fails, keep the reservation,
+resolve the cause, confirm that the previous operation has stopped and run
+`git inn retry`.
 
-## 6A — Fix the six reproduced failures
+## Parallel work
 
-Add a failing test before each fix. Each case below describes how to
-reproduce the failure on the baseline and what the test should assert.
-Keep fixes separate from directory moves. Introduce the small parts of
-6B needed for cleanup as the failures are addressed.
+Each row is a separately reviewable change. **Needs** lists work required
+for final integration. Design and fixture work can start earlier. Merge
+7A early to avoid repeated path changes. Start the session model and
+storage together, and agree on the binding and transition rules before
+connecting the commands. Coordinate schema upgrades between 7B.1 and 7D.
 
-### High priority
+| Issue | Work item | Priority | Needs |
+| --- | --- | --- | --- |
+| [#2](https://github.com/bazer/the-git-inn/issues/2) | 7A — Move the Bend application into `src/` | High | Ready to start |
+| [#3](https://github.com/bazer/the-git-inn/issues/3) | 7B.1 — Persist private session bindings across independent processes | Very high | Ready to start |
+| [#4](https://github.com/bazer/the-git-inn/issues/4) | 7B.2 — Book one room per session with an idempotent `book` command | Very high | [#3](https://github.com/bazer/the-git-inn/issues/3) |
+| [#5](https://github.com/bazer/the-git-inn/issues/5) | 7B.3 — Resume the current room and refresh its heartbeat | Very high | [#3](https://github.com/bazer/the-git-inn/issues/3) |
+| [#6](https://github.com/bazer/the-git-inn/issues/6) | 7B.4 — Return the current room with `leave` | Very high | [#3](https://github.com/bazer/the-git-inn/issues/3) |
+| [#7](https://github.com/bazer/the-git-inn/issues/7) | 7B.5 — Retry the recorded operation for an interrupted session | Very high | [#3](https://github.com/bazer/the-git-inn/issues/3) |
+| [#8](https://github.com/bazer/the-git-inn/issues/8) | 7B.6 — Prove session idempotence, recovery and ownership in BendTT | Very high | Ready to start |
+| [#9](https://github.com/bazer/the-git-inn/issues/9) | 7C.1 — Verify the complete booking workflow in a restricted sandbox | Very high | [#4](https://github.com/bazer/the-git-inn/issues/4), [#5](https://github.com/bazer/the-git-inn/issues/5), [#6](https://github.com/bazer/the-git-inn/issues/6), [#7](https://github.com/bazer/the-git-inn/issues/7) |
+| [#10](https://github.com/bazer/the-git-inn/issues/10) | 7C.2 — Diagnose sandbox access with `doctor --sandbox` | Very high | Ready to start |
+| [#11](https://github.com/bazer/the-git-inn/issues/11) | 7D — Support `both`, `on-claim` and `none` synchronization policies | High | Ready to start |
+| [#12](https://github.com/bazer/the-git-inn/issues/12) | 7E.1 — Create a pool and independent clones with `setup` | High | [#11](https://github.com/bazer/the-git-inn/issues/11) |
+| [#13](https://github.com/bazer/the-git-inn/issues/13) | 7E.2 — Generate concise project instructions with `git inn instructions` | High | [#4](https://github.com/bazer/the-git-inn/issues/4), [#5](https://github.com/bazer/the-git-inn/issues/5), [#6](https://github.com/bazer/the-git-inn/issues/6), [#7](https://github.com/bazer/the-git-inn/issues/7) |
+| [#14](https://github.com/bazer/the-git-inn/issues/14) | 7F — Explain blocked operations and give a safe next command | High | Ready to start |
+| [#15](https://github.com/bazer/the-git-inn/issues/15) | 7G.1 — Report the release, commit, schema and Bend versions | High | Ready to start |
+| [#16](https://github.com/bazer/the-git-inn/issues/16) | 7G.2 — Run the model, proofs and integration suites on GitHub Actions | High | Ready to start |
+| [#17](https://github.com/bazer/the-git-inn/issues/17) | 7G.3 — Publish verified Linux binaries through GitHub Releases | High | [#15](https://github.com/bazer/the-git-inn/issues/15), [#16](https://github.com/bazer/the-git-inn/issues/16) |
+| [#18](https://github.com/bazer/the-git-inn/issues/18) | 7H.1 — Add a lightweight SQLite-only `status --fast` view | Medium | Ready to start |
+| [#19](https://github.com/bazer/the-git-inn/issues/19) | 7H.2 — Expose the active checkout to integrations with `room --json` | Medium | [#3](https://github.com/bazer/the-git-inn/issues/3) |
 
-- [x] **A1. Distinguish local remotes that contain a colon.** Create two
-  unrelated bare repositories in different directories. Give each a sibling
-  clone whose remote is `../remote:main.git`. Both registrations originally
-  succeeded under one logical repository. In [remote.bend](git/remote.bend),
-  distinguish local paths, URI addresses and SCP-style addresses before
-  hashing. Resolve local paths from each clone. In [tests/sync.sh](tests/sync.sh),
-  require `remote_mismatch` on the second registration and verify that two
-  paths to the same repository still work. For existing ambiguous hashes,
-  report the mismatch and document recovery before changing any binding.
+## 7A — Source layout
 
-- [x] **A2. Contain an incomplete checkout marker.** Import history for a
-  missing checkout, recreate it and run `checkout add` with the wrong name.
-  [Registration](storage/registry.bend) can leave an empty marker database. Reading
-  its missing `binding` table then aborts the entire command. Distinguish
-  missing, incomplete, busy and conflicting markers. In
-  [tests/discovery.sh](tests/discovery.sh), require `status` to show the
-  affected checkout as unavailable, `doctor` to identify it with exit code 4
-  and `claim auto` to select a healthy sibling. Retry the correct registration
-  without deleting the lock file or taking over another pool's binding.
+Move the application into `src/` in a behavior-preserving PR.
 
-- [x] **A3. Make imported tokens usable.** Import an active lease whose
-  synthetic token starts with `--`. The [importer](application/legacy.bend) accepts it
-  but the [argument parser](cli/args.bend) rejects it. Support
-  `--token=VALUE` alongside the existing syntax, splitting only at the first
-  equals sign. Cover already imported leases as well as new imports.
-  [tests/import.sh](tests/import.sh) should exercise heartbeat, release and
-  recovery with the original token. Any unsupported value must fail the
-  preview and the actual import before persistent changes.
+```text
+src/
+  main.bend
+  application/
+  cli/
+  domain/
+  git/
+  storage/
+  terminal/
+proofs/
+tests/
+docs/
+```
 
-### Medium priority
+Keep the launcher and Makefile at the root. Update imports, documentation,
+mutation fixtures, build dependencies and installation tests. Verify that
+touching a nested runtime file triggers a rebuild and that the source
+launcher and installed CLI still work outside the project directory.
 
-- [x] **A4. Keep legacy event identifiers private.** Use synthetic history
-  where an event ID contains its reservation token or equals a different
-  active token. [History output](application/views.bend) originally checked only exact
-  equality with the same event's reservation ID. Give imported events a
-  stable public identifier and retain the original in private metadata.
-  Cover existing imports, repeated imports, JSON, tables and watch details.
-  Update the [import test](tests/import.sh) that originally expected the
-  original ID and document the public output change.
+## 7B — Sessions and reservations
 
-- [x] **A5. Restore the terminal on errors.** Trigger a database read
-  failure after [watch.bend](terminal/watch.bend) enters the alternate screen.
-  The original error path could skip `leave()`. In
-  [tests/watch.py](tests/watch.py), inject the failure independently of A2
-  so the test stays meaningful after the marker fix. Check the original
-  error code, terminal input flags, cursor visibility, line wrapping and
-  return to the original screen. Retain the tests for `q`, Ctrl+C and SIGTERM.
+- Discover the pool and repository when unambiguous. Keep explicit
+  selection for multiple repositories and conflicting environments.
+  Use a stable session identity such as `CODEX_THREAD_ID` and provide an
+  explicit alternative for clients without it.
+- Store the binding privately under the pool data directory. Validate the
+  pool, session, repository, checkout, reservation ID, owner and token.
+  A session name alone cannot authorize release. Keep credentials out of
+  the new commands' arguments, results, errors and logs.
+- Bind a session to at most one active booking in a pool. Repeating
+  `book` for the same task must return the same room even after a lost
+  response. A different task or repository must leave the booking intact
+  and explain the conflict. Concurrent calls must not reserve two rooms.
+- `resume` refreshes an existing claim. `leave` clears the binding only
+  after a successful return. `retry` infers the saved claim or release
+  operation and targets that same reservation. A blocked or interrupted
+  operation remains recoverable. A delayed command must never affect a
+  room that has since been assigned to a different session.
+- Keep `claim`, `heartbeat`, `release` and `recover` available for scripts.
+  Preserve their JSON responses and exit codes.
 
-- [x] **A6. Render long details in both runtimes.** Create a claim with a
-  24,000-character task and run `status --table --width 100 --details --color never`.
-  The source runtime overflowed its stack while splitting the formatted
-  JSON in [screen.bend](terminal/screen.bend). Use bounded or tail-recursive text
-  processing and preserve newlines and control-character filtering.
-  Extend [tests/views.sh](tests/views.sh) with long single-line and multiline
-  inputs. Compare source and native output against the same saved lease and
-  verify the last part of the task is present.
+Extend the pure Bend model and BendTT proofs to cover repeat booking,
+preservation of a saved reservation across interruption and rejection of
+cross-session releases. Verify actual process death, locking, concurrent
+requests and database commits separately in integration tests.
 
-## 6B — Make error handling predictable
+## 7C — Sandbox support
 
-- [x] Introduce typed results for Git failures and checkout availability.
-  Start with [sync.bend](git/sync.bend) and [service.bend](application/service.bend).
-  Replace empty-string success values and repeated string comparisons with
-  explicit cases. Preserve codes such as `dirty_checkout`, `remote_changed`
-  and `base_ahead` when writing JSON and storing errors in SQLite.
-- [x] Move process termination out of [shared helpers](application/common.bend). Let the
-  code that owns a transaction, lock or terminal restore it before returning
-  an error. Let [main.bend](main.bend) choose the exit code and output stream.
-- [x] Test failures before and after the first commit and during cleanup.
-  Verify that a subsequent process can acquire the lock, a saved reservation
-  remains recoverable and the original diagnostic survives cleanup.
+Support direct invocations of the installed binary with a stable command
+prefix. Each line must work as a separate process with the same session
+identity, including when the path contains spaces.
 
-## 6C — Separate persistence from decisions
+```sh
+git-inn book "Implement history pagination"
+git-inn status
+git-inn resume
+git-inn leave
+```
 
-- [x] Extract the mapping between a reservation phase and the `state` and
-  `operation` columns from [leases.bend](storage/leases.bend). Use the same functions
-  in the production reader, writer and proofs. Keep the mapping independent
-  of the SQLite binding so BendTT can check it.
-- [x] Separate schema creation and numbered upgrades from
-  [registry.bend](storage/registry.bend). Compare fresh databases with databases
-  upgraded from versions 1, 2 and 3 to version 4. Check columns, defaults, constraints,
-  indexes, foreign keys, active leases and event ordering. Preserve the
-  rollback of schema changes during `import --dry-run`.
-- [x] Share the decision to skip a candidate or stop searching between
-  [the model](domain/pool.bend) and [the CLI](application/service.bend). The original CLI called
-  `P.auto` on one candidate at a time and separately decided when to continue.
-  Keep the lock and state recheck for each candidate. Test that a failed
-  fetch after a saved claim leaves every later candidate untouched.
+A blocked operation uses `git-inn retry`. The caller should need no shell
+wrapper, command substitution, `jq`, token export or interactive prompt.
+Keep the executable focused on room operations. Do not expose a general
+command runner.
 
-## 6D — Extend the verified rules
+Document the filesystem, Git and network permissions required by each
+operation. Allowing an executable does not grant those resources.
+`git inn doctor --sandbox` should report discovery, database and marker
+access, session identity, Git availability and local Git operations.
+Distinguish a denied capability from an untested one. Require explicit
+opt-in for a bounded remote probe. Diagnosis must preserve refs, schema
+and reservations.
 
-The review verified the six laws below with BendTT in an isolated copy.
-All 35 native integration checks passed there. Deliberately encoding a
-blocked claim as a blocked release broke `phase_roundtrip` while the original
-proofs still passed. This is the first proof to add after extracting the
-phase mapping.
+## 7D — Synchronization
 
-| Proposed law | Property |
-|---|---|
-| `phase_roundtrip` | Encoding and decoding any of the five phases returns that phase. |
-| `free_rejects_actions` | An action requiring a lease cannot create one on a free checkout. |
-| `invalid_lease_rejected` | A free checkout rejects an invalid lease with `InvalidLease` regardless of readiness. |
-| `wrong_completion_rejected` | A pending claim cannot accept a release result, or vice versa. |
-| `blocked_needs_retry` | A blocked operation rejects completion until explicitly retried. |
-| `duplicate_completion_rejected` | A claimed checkout rejects additional completion events. |
+| Policy | On claim | On release |
+| --- | --- | --- |
+| `both` | Fetch and fast-forward | Fetch and fast-forward |
+| `on-claim` | Fetch and fast-forward | Local checks and return to base |
+| `none` | Local checks | Local checks and return to base |
 
-- [x] Include all six in `make test` and `make verify` for a total of 27 main
-  laws. Repeat the deliberate encoding error in a disposable copy and confirm
-  the new proof fails.
-- [x] Next, prove that accepted decisions select the correct event, rejected
-  decisions emit none, and the shared selection rule stops after a saved
-  claim. Extend [the Git proofs](proofs/SYNC_PROOF.bend) to cover the wrong branch
-  and agreement between HEAD, the base branch and the expected upstream tip.
-  Keep transaction atomicity and real Git behavior under integration tests.
-- [x] Explore separate Bend types for public and private lease data. Prove
-  that the default status and history projections omit the token field.
-  Keep A4 as an output test because a legacy ID can contain the same text.
+Recommend `on-claim` for new agent pools. Preserve the behavior of existing
+`ff-only` and `none` configurations, including active reservations and
+recovery. An offline return under `on-claim` must protect local work. The
+next claim must synchronize before declaring the room ready. No policy
+may silently weaken its checks when the network is unavailable.
 
-Two proposals need design decisions first. To reject a late result from an
-earlier attempt of the **same** operation, the model needs an attempt identity
-distinct from the reservation ID. To guarantee monotonic heartbeat timestamps,
-define how the client handles a clock that moves backwards. Record the chosen
-semantics and migration impact before changing either rule.
+## 7E — Setup and agent instructions
 
-## 6E — Organize modules by responsibility
+```sh
+git inn setup https://github.com/bazer/the-git-inn.git --rooms 3
+git inn instructions
+```
 
-Move files in small commits after the behavior changes. Keep `main.bend` as
-the entry point. Use these directories as a guide when splitting modules.
+Create a pool, clone independent rooms, register them and check their
+health. Report the resulting paths and settings. A retry after partial
+setup must preserve existing files, branches, reservations and bindings.
 
-| Directory | Responsibility |
-|---|---|
-| `domain/` | Reservation transitions, selection and pure Git readiness rules |
-| `application/` | Claim and release workflows, registration, discovery and import |
-| `storage/` | SQLite access, schema, migrations, lease encoding and history |
-| `git/` | Git processes, remote identity, fetch, switch and fast-forward |
-| `cli/` | Argument parsing, command dispatch, JSON and exit codes |
-| `terminal/` | Tables, watch state, keyboard input and time zones |
-| `proofs/` and `tests/` | Laws, proofs, model scenarios and isolated process tests |
+Print concise, project-specific English Markdown to stdout. Cover booking,
+the returned path, heartbeat, task branches, return, recovery and respect
+for other sessions. Update [the example](AGENTS.example.md), the quick
+start and the guide. Never overwrite local instructions automatically.
 
-- [x] Update imports, documentation links and [Makefile](Makefile)
-  dependencies with each move. The original `*.bend` wildcard only tracked
-  top-level files. Verify that editing a nested runtime module rebuilds the
-  executable and that the installed CLI works outside the source directory.
+## 7F — Recovery messages
 
-## 6F — Measure before optimizing
+Identify the checkout, the cause, whether the reservation remains active
+and the next safe action. For a blocked release, show relevant changed
+files and explain how to save work before retrying. Distinguish an operation
+that is still running from one ready to retry. Preserve diagnostic codes,
+output streams and exit statuses. Sanitize terminal text and keep raw Git
+diagnostics and credentials private.
 
-- [x] Capture a baseline for `status`, filtered `history`, `history --watch`
-  and a claim/release cycle. Use 10, 50 and 100 independent clones. Include
-  an empty history and a history with 16,400 synthetic events. Record versions,
-  fixture sizes, run count, median latency, peak memory and subprocess count.
-  Measure startup separately from watch refreshes.
-- [x] Compare source and native Bend. Where the reference CLI is available,
-  repeat equivalent operations on a separate pool. Use local remotes and
-  the same initial commits. Keep correctness checks separate from timings.
-- [x] Investigate [watch refreshes](terminal/watch.bend) first. The original views loaded
-  history as JSON and [decode it again](terminal/screen.bend) before selecting visible
-  rows. Try paging by sequence, fetching new events incrementally and loading
-  details on demand. Check query plans before adding indexes. Repeat the
-  measurements and verify that selection, scroll position and open details
-  remain stable while another process writes events.
+## 7G — Builds and releases
+
+1. Report release version, build commit, supported schema and Bend version.
+   Keep a stable short version for scripts. Installed binaries must report
+   their build identity even when run inside a different repository.
+2. Run model tests, BendTT verification, mutation checks, compilation, both
+   integration suites and staged installation on Linux in GitHub Actions
+   for pull requests and updates to `main`. Keep the .NET reference optional.
+3. Produce verified Linux binaries, checksums and installation instructions
+   for GitHub Releases. Match the tag to the build. Test the packaged
+   executable outside the source tree. Separate publication from PR checks
+   and require a deliberate release action.
+
+## 7H — Status and integrations
+
+The [Stage 6 measurements](docs/stage-6.md#measurements) recorded 2,105
+child processes for full status with 100 clones. Add `git inn status --fast`
+to read reservations from SQLite without inspecting each clone. Mark Git
+readiness as unchecked. Retain the full checks for booking and diagnosis.
+Measure latency, peak memory and subprocesses on 10, 50 and 100 clones.
+
+Expose the current session's checkout to tools that open a pool directory
+containing multiple repositories. A proposed `git inn room --json` response
+looks like this.
+
+```json
+{
+  "checkout": "repo-0",
+  "path": "/work/the-git-inn/repo-0",
+  "repository": "bazer/the-git-inn",
+  "branch": "stage-7",
+  "base": "main",
+  "state": "claimed"
+}
+```
+
+Define the fallback for local repositories and the result when no unique
+binding exists. This lookup must be read-only and omit private credentials.
+Consumers such as T3 can use the path to select a repository. Changes to
+those consumers are outside this plan.
 
 ## Completion checks
 
-Run from the project directory on Linux.
+- Keep application logic in Bend and the model independent of Git and SQLite.
+  Preserve checkout locks across Git operations, keep network calls outside
+  pool write transactions and commit lease changes with their history events.
+  A stale heartbeat never transfers ownership.
+- For each item, add regression coverage, review the change, fix findings
+  and repeat the relevant checks. Use disposable pools, separate clones,
+  local test remotes and synthetic credentials.
+- Run `make test verify demo mutation`, `make integration-native` and
+  `make integration`. Retain the 27 core laws and the Stage 6 regression
+  cases. Check schema upgrades and failed import rollback with active leases.
+- Trial the installed binary in a restricted environment with two sessions,
+  separate shells, a lost response, an offline return and a blocked retry.
+  Verify that both work branches survive and that the seven-line guide
+  suffices. Record the tested commit, permissions, results and remaining limits.
 
-```sh
-make test verify demo mutation
-make integration
-make integration-native
-```
+## Previous work
 
-Run [the optional comparison](docs/guide.md#development-and-testing) when
-the reference CLI is available. Record the tested commit, commands, results,
-remaining risks and benchmark data.
-The first trial can proceed when all six regression cases pass in both
-runtimes, the 27 main laws verify, upgrades preserve active reservations
-and the existing concurrency and recovery tests still pass. Use a disposable
-pool for that trial and keep any migration of a working pool a separate decision.
+[Stage 6 checklist](docs/stage-6-plan.md) · [Verification and benchmarks](docs/stage-6.md)
