@@ -122,7 +122,8 @@ process can block recovery after the CLI dies.
 git inn --pool "/work/agent pool" setup https://github.com/bazer/the-git-inn.git --rooms 3
 cd "/work/agent pool"
 git inn doctor
-git inn claim auto --task "Review a change"
+git inn instructions
+git inn book "Review a change"
 ```
 
 Choose the destination with `--pool` or `REPO_POOL`. Otherwise setup creates
@@ -138,7 +139,7 @@ query or fragment. Use a Git credential helper or SSH agent. Choose a total
 of 1 to 1000 rooms. Each room has an independent object store, working tree
 and marker. Setup verifies the branch and tracking configuration, registers
 each successful clone and reports canonical paths and health as JSON.
-Use the normal claim, heartbeat and release workflow after setup.
+Use `book`, `resume` and `leave` with a stable session identity after setup.
 
 ### Recover an interrupted setup or expansion
 

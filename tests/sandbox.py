@@ -42,12 +42,8 @@ def trial(root):
     git(root, "init", "-q", "-b", "main", "seed")
     git(root / "seed", "commit", "-q", "--allow-empty", "-m", "Initial")
     git(root, "clone", "-q", "--bare", "seed", remote)
-    setup("init", "--name", "Sandbox")
-    setup("repo", "add", "demo", "--sync", "on-claim")
+    setup("--pool", pool, "setup", remote, "--repo", "demo", "--rooms", "1")
     rooms = [pool / "repo-0", pool / "repo-1"]
-    for room in rooms:
-        git(root, "clone", "-q", "--no-local", remote, room)
-        setup("checkout", "add", "demo", room)
 
     def reservations():
         with sqlite3.connect(database.as_uri() + "?mode=ro", uri=True) as db:
@@ -86,10 +82,16 @@ def trial(root):
         return run.stdout
 
     a, b = rooms
+    assert b"database_write ok" in invoke("alpha", "doctor", "--sandbox")
+    instructions = invoke("alpha", "instructions")
+    assert len(instructions.splitlines()) == 7 and bytes(pool) in instructions
+    assert b"alpha" not in instructions
     invoke("alpha", "book", "First task")  # Lose the first response.
     saved = reservations()
     assert len(saved) == 1 and saved[0][:2] == (a.name, "claimed")
     assert bytes(a) in invoke("alpha", "book", "First task")
+    assert reservations() == saved
+    assert bytes(b) in invoke("alpha", "expand", "--rooms", "2")
     assert reservations() == saved
     assert bytes(b) in invoke("beta", "book", "Second task")
     assert bytes(a) in invoke("alpha", "resume", cwd=a)

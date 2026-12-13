@@ -52,7 +52,8 @@ bare remote is mounted read-only when online and omitted when offline.
 The harness checks the result from outside the sandbox. It never gives
 the CLI a caller-managed token or a file containing a previous response.
 
-The trial exercises both entry points, two sessions, a lost booking
+The trial exercises both entry points, pool setup, sandbox diagnosis,
+the seven-line guide, expansion during an active booking, two sessions, a lost booking
 response, a dirty return and recovery, offline returns, and a blocked
 claim with a failed retry followed by recovery. It verifies both topic
 commits and the final pool health. This is a Linux namespace test against

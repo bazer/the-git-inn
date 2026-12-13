@@ -168,7 +168,7 @@ def report(+db: U32, +repo: String, added: String) -> C.TaskIO(String):
       ++ "'sync_mode',sync_mode,'remote',remote,'total',json_array_length(?1),'added',json(?2),"
       ++ "'paths',json((SELECT json_group_array(value->>'path') FROM json_each(?1))),"
       ++ "'unavailable',json((SELECT json_group_array(value->>'checkout') FROM json_each(?1) WHERE value->>'status'='unavailable' OR value->>'note' IN ('unavailable','binding_incomplete','binding_changed','busy'))),"
-      ++ "'healthy',json(?3),'issues',json(?4),'next',CASE WHEN ?3='true' THEN 'Claim a room with git inn claim auto --repo '||r.name||' --task TASK' "
+      ++ "'healthy',json(?3),'issues',json(?4),'next',CASE WHEN ?3='true' THEN 'Book a room with git inn book TASK --repo '||r.name "
       ++ "ELSE 'Inspect git inn status --details and resolve the reported issues.' END) "
       ++ "FROM repositories r,settings s WHERE r.name=?5", [state, added, Bool.pick(String, ok, "true", "false"), issues, repo])
     V.diagnosis(result, ok)
