@@ -1,4 +1,6 @@
 import Base
+import ./cli/build.bend as Build
+import ./storage/schema.bend as Schema
 import ./cli/args.bend as A
 import ./application/common.bend as C
 import ./application/recovery.bend as Recovery
@@ -21,6 +23,7 @@ import ./application/sandbox.bend as Sandbox
 
 def help() -> String:
   "The Git Inn — A Bend & Breakfast for Git clones.\n\ngit inn [--pool PATH] COMMAND [--json]\n"
+  ++ "  --version [--details]\n"
   ++ "  init [--name NAME] [--time-zone IANA_ID]\n"
   ++ "  setup SOURCE --rooms N [--repo NAME] [--base-branch main] [--remote origin] [--sync on-claim|both|none]\n"
   ++ "  expand --rooms N [--repo NAME] [--source SOURCE] [--table|--json]\n"
@@ -224,12 +227,21 @@ def doctor(+a: A.Args, path: String, sandbox: Bool) -> C.TaskIO(String):
         +db : U32 <- Discovery.open(path, False{})
         C.finally(String, V.doctor(db), D.close(db))
 
+def version_text(identity: String, details: Bool, lines: +List<String>) -> String:
+  match details lines:
+    case False{} short <> _:
+      short
+    case _ _:
+      identity ++ "\nschema " ++ Schema.latest()
+
 def dispatch(+a: A.Args, path: String, words: +List<String>, show_help: Bool, version: Bool) -> C.TaskIO(String):
   match words show_help version:
     case _ True{} _:
       C.TaskIO.pure(String, help())
     case _ False{} True{}:
-      C.TaskIO.pure(String, "git-inn 0.5.0")
+      do C.TaskIO<String>:
+        +identity : String <- Build.identity()
+        return version_text(identity, A.has(a, "--details"), String.split(identity, '\n'))
     case Nil{} _ _:
       C.TaskIO.pure(String, help())
     case "setup" <> url <> Nil{} _ _:

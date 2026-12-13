@@ -2,6 +2,9 @@ import Base
 import ../application/common.bend as C
 import ./db.bend as D
 
+def latest() -> String:
+  "5"
+
 def create_v1(+db: U32) -> C.TaskIO(Unit):
   do C.TaskIO<Unit>:
     D.exec(db, "CREATE TABLE settings(singleton INTEGER PRIMARY KEY CHECK(singleton=1), id TEXT UNIQUE NOT NULL, root TEXT NOT NULL, name TEXT NOT NULL)")
@@ -24,7 +27,7 @@ def from_v4(+db: U32) -> C.TaskIO(Unit):
     D.exec(db, "ALTER TABLE repositories ADD COLUMN sync_mode TEXT NOT NULL DEFAULT 'none' CHECK(sync_mode IN ('none','ff-only','both','on-claim'))")
     D.exec(db, "UPDATE repositories SET sync_mode=previous_mode")
     D.exec(db, "ALTER TABLE repositories DROP COLUMN previous_mode")
-    D.exec(db, "PRAGMA user_version=5")
+    D.exec(db, "PRAGMA user_version=" ++ latest())
 
 def from_v3(+db: U32) -> C.TaskIO(Unit):
   do C.TaskIO<Unit>:

@@ -38,6 +38,21 @@ Add the installation directory to `PATH` to use `git inn`. Run `git inn -h` or
 `git-inn --help` for built-in help. Git handles `git inn --help` itself and may
 look for a manual page.
 
+## Identify a build
+
+`git inn --version` prints one line, `git-inn X.Y.Z`, using [VERSION](../VERSION).
+Run `git inn --version --details` to see the full commit, Bend compiler
+version and latest supported database schema. Compare the release number
+with the tag without its leading `v` and the commit with
+`git rev-parse 'vX.Y.Z^{commit}'` in a clone with the release tag.
+
+The launcher reads HEAD from its own checkout. Native builds embed that
+identity at compile time. The commit identifies the base revision, including
+when there are uncommitted changes. A source archive or build without
+readable Git metadata reports `commit unknown`. Running the binary in
+another repository never changes it. Use `make check-version` in a Git
+checkout to exercise both forms, including a copy without Git metadata.
+
 ## Pool discovery
 
 [Discovery](../application/discovery.bend) checks these locations in order.
@@ -660,3 +675,30 @@ bookings, late retries, process death during Git and lost responses.
 The [integrity tests](../tests/session-integrity.sh) check stale bindings,
 a failed final event and a deferred constraint failure at commit. The model
 cannot establish these properties of the running system.
+
+### Reproduce Linux CI
+
+[Linux checks](../.github/workflows/ci.yml) runs three independent jobs on
+Ubuntu 24.04 x86-64 for pull requests into `main` and pushes to `main`.
+All jobs have read-only repository access. Use a fresh clone with no
+`.tools` directory and the packages listed in the [Linux setup
+action](../.github/actions/linux/action.yml). Then run the failing job's
+command from the root after setup.
+
+```sh
+bash scripts/ci-tools.sh .tools proofs
+export PATH="$PWD/.tools/bin:$PATH"
+export BEND_LIBSQLITE="$PWD/.tools/libsqlite3.so.0"
+make test verify demo mutation
+make build check-version integration-native check-package
+make integration
+```
+
+The [setup script](../scripts/ci-tools.sh) verifies SHA-256 digests for
+Bend 2.0.41, SQLite 3.50.4 and Lean 4.34.0. It builds the SQLite CLI and
+shared library together, checks JSON support and compiles the BendTT
+source shipped with Bend. Omit `proofs` to skip Lean for either integration
+job. Initial setup and Bend's first package downloads need network access.
+Fixtures use local remotes and disposable pools. To check failure propagation,
+run `make test verify demo mutation BEND=false` and expect a nonzero exit
+at the first proof. Each job runs Make directly and propagates its exit code.

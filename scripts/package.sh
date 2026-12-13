@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Package the tested binary. Publication belongs only to the release workflow.
+set -euo pipefail
+version=$(cat VERSION)
+tag=${1:?expected a release tag}
+revision=${2:?expected a commit}
+compiler=$("$3" version)
+sqlite=$(command -v sqlite3)
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $tag == "v$version" ]] ||
+    { echo "Tag $tag does not match VERSION ($version)" >&2; exit 1; }
+[[ $(uname -sm) == 'Linux x86_64' && $revision == "$(git rev-parse HEAD)" ]] ||
+    { echo 'Expected Linux x86-64 at the selected commit' >&2; exit 1; }
+
+asset="git-inn-$tag-linux-x86_64"
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+out="$PWD/bin/$tag"
+install -Dm755 bin/git-inn "$tmp/dist/$asset"
+(
+    cd "$tmp/dist"
+    sha256sum "$asset" >SHA256SUMS
+    sha256sum --check SHA256SUMS
+    install -Dm755 "$asset" "$tmp/prefix/bin/git-inn"
+    cd "$tmp"
+    unset REPO_POOL
+    export PATH="$tmp/prefix/bin:/usr/bin:/bin"
+    [[ $(command -v git-inn) == "$tmp/prefix/bin/git-inn" ]]
+    [[ $(git inn --version) == "git-inn $version" ]]
+    git inn init --name packaged >/dev/null
+    git inn doctor --json | jq -e '.healthy' >/dev/null
+    git inn status --json | jq -e '. == []' >/dev/null
+    schema=$("$sqlite" "$tmp/.repo-pool-bend/pool.db" 'PRAGMA user_version')
+    expected="git-inn $version
+commit $revision
+$compiler
+schema $schema"
+    git inn --version --details | tee dist/identity.txt
+    [[ $(cat dist/identity.txt) == "$expected" ]] ||
+        { echo 'Packaged build identity mismatch' >&2; exit 1; }
+)
+mkdir -p "$out"
+cp "$tmp/dist/$asset" "$tmp/dist/SHA256SUMS" "$out/"
+echo "Verified $out/$asset"
