@@ -88,13 +88,31 @@ and marker. Setup verifies the branch and tracking configuration, registers
 each successful clone and reports canonical paths and health as JSON.
 Use the normal claim, heartbeat and release workflow after setup.
 
-Repeat the same command after a failure. Existing registrations count
-toward the target. Setup never adopts an unregistered directory. If a
-process stopped after publishing a clone but before registering it, confirm
-all Git processes stopped, verify the path and source, then complete
-`checkout add REPO PATH` before retrying. Failed staging directories under
-`.repo-pool-bend/clone.*` are left for inspection. Keep any work you find.
-A second setup may report `busy` while the first is running.
+### Recover an interrupted setup or expansion
+
+After confirming the previous process and its Git commands have stopped,
+repeat the same command. Existing registrations count toward the target.
+If no registered clone is available to identify the source, supply the
+original address with `expand --source ADDRESS`.
+
+Before moving a verified clone into place, the client binds its marker
+and records the intended repository, room, commit, file identities and a
+random identifier in the private pool database. If registration fails
+after the move, `error.details.path` identifies the preserved directory.
+Retrying registers that same clone only after checking the directory,
+Git directory, marker, pool binding, remote, base commit, upstream and
+clean working tree. Registration removes the pending record in the same
+transaction. No fetch or branch switch is needed for this recovery.
+
+A replacement directory, copied marker or mismatched binding blocks
+recovery. For `path_conflict` or `publication_changed`, inspect the path
+and preserve any work before retrying. Do not copy markers, reset files
+or register a directory based on its name. For a clone published by an
+older client without a pending record, independently verify its origin,
+base, clean state and pool ownership before explicitly running
+`git inn --pool POOL checkout add REPO PATH`. If ownership is uncertain,
+leave the directory untouched. Failed staging directories under
+`.repo-pool-bend/clone.*` are left for inspection.
 
 ## Expand a pool
 
@@ -105,9 +123,11 @@ git inn --pool "/work/agent pool" expand --repo backend --rooms 6 --json
 
 Choose the repository with `--repo` in a multi-repository pool. The target
 counts every registered room for that repository, including occupied and
-unavailable rooms. Equal or smaller targets leave all rooms in place.
-Growth uses the first unused names starting at `repo-0` under the pool
-root and preserves the repository's base, remote name and sync policy.
+unavailable rooms. A missing occupied room appears in `unavailable` and
+keeps its reservation. Equal or smaller targets leave all rooms in place.
+Growth skips every registered name and path across the pool, including
+aliases. It starts at `repo-0` under the pool root and preserves the
+repository's base, remote name and sync policy.
 For example, growing from three to six adds `repo-3` through `repo-5`.
 
 The client checks the effective fetch URL of a bound clone against the

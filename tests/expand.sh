@@ -98,3 +98,62 @@ rc=0
 [[ $rc == 4 && ! -e $REPO_POOL/repo-2 && -d $REPO_POOL/repo-3 ]]
 jq -e '.total==4 and .unavailable==["alias"]' result >/dev/null
 echo 'PASS missing registered checkout retains its reserved path'
+
+# Three registrations can reserve six distinct indexes across repositories.
+export REPO_POOL="$tmp/aliases"
+db="$REPO_POOL/.repo-pool-bend/pool.db"
+"$cli" init >/dev/null
+"$cli" repo add other --sync none >/dev/null
+for i in 0 1 2; do
+    path="$REPO_POOL/repo-$((i+3))"
+    git clone -q server.git "$path"
+    "$cli" checkout add other "$path" --name "repo-$i" >/dev/null
+done
+"$cli" setup server.git --rooms 1 | jq -e '.total==1 and (.added[0]|endswith("/repo-6"))' >/dev/null
+echo 'PASS aliases reserve distinct name and path indexes'
+
+token=$("$cli" claim repo-6 --task occupied | jq -er .token)
+id=$(sql "SELECT reservation_id FROM leases WHERE checkout='repo-6'")
+mv "$REPO_POOL/repo-6" occupied
+rc=0
+"$cli" expand --repo server --rooms 2 --source server.git --json >result || rc=$?
+[[ $rc == 4 ]]
+jq -e '.total==2 and .unavailable==["repo-6"] and (.healthy|not)' result >/dev/null
+[[ $(sql "SELECT reservation_id FROM leases WHERE checkout='repo-6' AND state='claimed'") == "$id" ]]
+mv occupied "$REPO_POOL/repo-6"
+"$cli" release repo-6 --token "$token" >/dev/null
+echo 'PASS missing occupied checkout remains reserved and counts as unavailable'
+
+# Fail after mv, then reject a replacement clone, a copied marker and local work.
+sql "CREATE TRIGGER stop_registration BEFORE INSERT ON checkouts BEGIN SELECT RAISE(ABORT,'stop'); END"
+expect_error 1 sqlite_error expand --repo server --rooms 3
+path="$REPO_POOL/repo-8"
+jq -e --arg path "$path" '.error.details.path==$path and .error.details.total==2' err >/dev/null
+[[ -d $path/.git && $(sql 'SELECT count(*) FROM pending_rooms') == 1 ]]
+sql 'DROP TRIGGER stop_registration'
+mv "$path" original
+git clone -q server.git "$path"
+expect_error 4 path_conflict expand --repo server --rooms 3
+[[ ! -e $path/.git/repo-pool-bend.db ]]
+cp original/.git/repo-pool-bend.db "$path/.git/"
+expect_error 4 path_conflict expand --repo server --rooms 3
+mv "$path" replacement
+mv original "$path"
+marker="$path/.git/repo-pool-bend.db"
+sqlite3 "$marker" "UPDATE binding SET checkout='different'"
+expect_error 4 path_conflict expand --repo server --rooms 3
+[[ $(sqlite3 "$marker" 'SELECT checkout FROM binding') == different ]]
+sqlite3 "$marker" "UPDATE binding SET checkout='repo-8'"
+echo preserve >"$path/work"
+expect_error 4 publication_changed expand --repo server --rooms 3
+[[ $(cat "$path/work") == preserve ]]
+rm "$path/work"
+git -C "$path" remote set-url origin "$tmp/seed"
+expect_error 4 publication_changed expand --repo server --rooms 3
+git -C "$path" remote set-url origin "$tmp/server.git"
+inode=$(stat -c %i "$path/.git/repo-pool-bend.db")
+"$cli" expand --repo server --rooms 3 | jq -e '.healthy and .total==3 and (.added|length)==1' >/dev/null
+[[ $(stat -c %i "$path/.git/repo-pool-bend.db") == "$inode" && $(sql 'SELECT count(*) FROM pending_rooms') == 0 ]]
+token=$("$cli" claim repo-8 --task recovered | jq -er .token)
+"$cli" release repo-8 --token "$token" >/dev/null
+echo 'PASS publication recovery verifies original clone, binding, remote and work'
