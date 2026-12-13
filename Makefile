@@ -13,13 +13,17 @@ REFERENCE_CLI ?=
 test:
 	$(BEND) proofs/PROOF.bend
 	$(BEND) proofs/SYNC_PROOF.bend
+	$(BEND) proofs/SESSION_PROOF.bend
 	$(BEND) tests/tests.bend
+	$(BEND) tests/session.bend
 	$(BEND) tests/cleanup.bend
 
 verify:
 	$(BEND) proofs/PROOF.bend --verdict
 	$(BEND) proofs/SYNC_PROOF.bend --verdict
+	$(BEND) proofs/SESSION_PROOF.bend --verdict
 	$(BEND) tests/tests.bend
+	$(BEND) tests/session.bend
 	$(BEND) tests/cleanup.bend
 
 mutation:

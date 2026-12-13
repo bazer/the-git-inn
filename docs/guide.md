@@ -111,7 +111,8 @@ Inspect status privately and use explicit recovery if necessary.
 
 The first booking creates a private `sessions` table in the pool database
 without changing the schema version. Its row commits with the lease and
-cascades away on successful release. Per-session SQLite lock files under
+is deleted in the successful return transaction. A foreign key also handles
+release by older clients. Per-session SQLite lock files under
 `.repo-pool-bend` stay in place to serialize concurrent bookings. Git
 mutations also hold a Linux file lock on the marker so an orphaned Git
 process can block recovery after the CLI dies.
@@ -568,7 +569,8 @@ make integration-native
 
 - `make test` checks the [proofs](../proofs/PROOF.bend) with Bend and runs nine
   [scenario groups](../tests/tests.bend) against the [model](../domain/pool.bend).
-  It also checks [error handling during cleanup](../tests/cleanup.bend).
+  It also runs the [session scenarios](../tests/session.bend) and checks
+  [error handling during cleanup](../tests/cleanup.bend).
 - `make verify` also checks the proofs with the BendTT kernel. Use
   `.tools/bin/bendtt` or set `BENDTT`. Bend can build the kernel with Lean 4.34.0.
 - `make demo` [simulates](../tests/example.bend) a failed fetch and recovery in
@@ -614,3 +616,39 @@ SQLite, locks, the operating system and Git are outside the proofs.
 `bend main.bend --check-only` reports `SOME PROOFS FAIL` because the SQLite
 binding calls external code. Use `make verify` for the model and the integration
 suites for runtime behavior.
+
+### Stage 7 session model
+
+The [session commands](../application/sessions.bend) use the same
+[decisions](../domain/session.bend) as the proofs. The key combines the
+canonical pool root and stable session name. Repository and task are
+separate inputs so changing either cannot open another slot.
+
+1. Only `book` returning `Search` allows candidate selection. The
+   [service](../application/service.bend) checks again in the initial lease
+   transaction. A missing binding with an existing lease for that owner
+   stops the search. For a saved binding, `Reuse` returns the claimed room.
+   Conflicts, mismatches and interrupted operations retain the binding.
+2. Under the checkout lock, [session storage](../storage/sessions.bend)
+   checks the original reservation ID, owner and credential. It builds a
+   snapshot from the private binding, registry and live lease. The commands
+   use `plan` to decide whether to refresh, return, recover or refuse. The
+   service repeats that decision in the write transaction and checks that
+   the requested operation still agrees with it.
+3. Before recording the final event, the service reloads the pending state.
+   Storage checks `verified` and uses `after`, which calls `commit_binding`
+   for a verified lease, to decide whether to retain or delete the binding.
+   A failed event write or commit rolls back the lease and binding together.
+
+The [session proofs](../proofs/SESSION_PROOF.bend) rule out another search
+with any saved snapshot, prove reuse for identical verified claims, deny
+foreign sessions and characterize binding retention for every completion.
+`make mutation` also changes a temporary copy to discard a binding on failure
+and requires BendTT to reject it at `binding_lifetime`.
+
+These laws assume a unique slot per key, accurate snapshots and atomic
+commits. The [command tests](../tests/sessions.sh) exercise simultaneous
+bookings, late retries, process death during Git and lost responses.
+The [integrity tests](../tests/session-integrity.sh) check stale bindings,
+a failed final event and a deferred constraint failure at commit. The model
+cannot establish these properties of the running system.

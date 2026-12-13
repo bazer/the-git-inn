@@ -48,3 +48,32 @@ mv local/notes preserved
 "$cli" retry | jq -e '.status=="free"' >/dev/null
 [[ $(cat local/notes) == tracked ]]
 echo 'PASS tracked edits and ignored collisions block session return'
+
+# Fail after Git, first while recording the final event, then at COMMIT.
+# Keep a private SQL snapshot so the entire binding (including its secret)
+# can be compared without printing it or passing it on the command line.
+sql "CREATE TRIGGER stop_claim BEFORE INSERT ON events WHEN NEW.kind='claimed'
+     BEGIN SELECT RAISE(ABORT,'stop claim'); END"
+expect_error 1 sqlite_error book rollback
+[[ $(sql 'SELECT state FROM leases') == claiming ]]
+sql 'DROP TRIGGER stop_claim; CREATE TABLE original AS SELECT * FROM sessions'
+[[ $(sql 'SELECT count(*) FROM original') == 1 ]]
+"$cli" retry | jq -e '.state=="claimed" and .task=="rollback" and (has("token")|not)' >/dev/null
+[[ $(sql 'SELECT count(*) FROM (SELECT * FROM original INTERSECT SELECT * FROM sessions)') == 1 ]]
+sql "CREATE TABLE deferred_failure(id TEXT REFERENCES leases(reservation_id) DEFERRABLE INITIALLY DEFERRED);
+     CREATE TRIGGER stop_release AFTER INSERT ON events WHEN NEW.kind='released'
+     BEGIN INSERT INTO deferred_failure VALUES(NEW.reservation_id); END"
+expect_error 1 sqlite_error leave
+[[ $(sql 'SELECT state FROM leases') == releasing ]]
+[[ $(sql 'SELECT count(*) FROM (SELECT * FROM original INTERSECT SELECT * FROM sessions)') == 1 ]]
+[[ $(sql "SELECT count(*) FROM events JOIN original USING(reservation_id) WHERE kind='released'") == 0 ]]
+# Session completion must explicitly apply the model's removal before the
+# lease is deleted. The foreign key cascade is only a legacy fallback.
+sql "DROP TRIGGER stop_release;
+     CREATE TRIGGER check_removal BEFORE DELETE ON leases
+     WHEN EXISTS(SELECT 1 FROM sessions WHERE reservation_id=OLD.reservation_id)
+     BEGIN SELECT RAISE(ABORT,'binding still present'); END"
+"$cli" retry | jq -e '.status=="free"' >/dev/null
+[[ $(sql 'SELECT count(*) FROM sessions') == 0 ]]
+[[ $(sql "SELECT count(*) FROM events JOIN original USING(reservation_id) WHERE kind='released'") == 1 ]]
+echo 'PASS failed final event and failed release commit preserve the binding for retry'

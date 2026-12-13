@@ -19,6 +19,7 @@ private() {
     jq -e 'all(.. | objects; has("token") | not)' "$@" >/dev/null
 }
 
+schema=$(sql "PRAGMA user_version")
 CODEX_THREAD_ID= expect_error 2 usage book demo
 expect_error 2 usage book demo --session a --session b
 expect_error 2 usage book demo --token unused
@@ -31,7 +32,7 @@ private first second
 jq -e --arg dir "$tmp/c1" '.checkout=="c1" and .path==$dir and .state=="claimed"' first >/dev/null
 [[ $(sql 'SELECT group_concat(kind) FROM events') == claim_started,claimed ]]
 [[ $(sql 'SELECT count(*) FROM sessions') == 1 ]]
-[[ $(sql 'PRAGMA user_version') == 4 ]]
+[[ $(sql 'PRAGMA user_version') == "$schema" ]]
 expect_error 3 session_conflict book other
 expect_error 3 session_conflict book 'one task' --repo another
 "$cli" repo add another >/dev/null

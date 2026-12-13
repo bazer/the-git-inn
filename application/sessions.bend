@@ -6,7 +6,7 @@ import ../storage/db.bend as D
 import ../storage/registry.bend as R
 import ../storage/leases.bend as L
 import ../storage/sessions.bend as B
-import ../domain/phase.bend as Phase
+import ../domain/session.bend as M
 import ../domain/readiness.bend as G
 import ../domain/pool.bend as P
 import ../git/local.bend as Git
@@ -27,69 +27,69 @@ def apply(+db: U32, +name: String, +path: String, config: G.Config, id: String, 
     result : S.Attempt <- S.start(db, name, path, config, key, job, id, False{}, initial)
     S.resolve(result, _ => S.exhausted())
 
-def active(+db: U32, name: String, +path: String, config: G.Config, id: String, key: P.Credentials,
-           before: P.State, action: Action) -> C.TaskIO(String):
-  match action:
-    case Repeat{_}:
+def pending(+db: U32, name: String) -> C.TaskIO(String):
+  do C.TaskIO<String>:
+    json : String <- L.output(db, name, False{})
+    C.abort(String, 4, "{\"error\":{\"code\":\"session_pending\",\"message\":\"Reservation retained. Inspect status and "
+      ++ "run git inn retry once the previous operation has stopped.\",\"details\":{\"reservation\":" ++ json ++ "}}}")
+
+def repeat_booking(db: U32, name: String, decision: M.Booking) -> C.TaskIO(String):
+  match decision:
+    case M.Reuse{}:
       L.output(db, name, False{})
-    case RetrySaved{op}:
+    case M.Conflict{}:
+      C.fail(String, 3, "session_conflict", "This session already has another task or repository. Resume it or choose another --session.")
+    case M.Interrupted{_}:
+      pending(db, name)
+    case _:
+      B.stale(String)
+
+def execute(+db: U32, name: String, +path: String, config: G.Config, id: String, key: P.Credentials,
+            before: P.State, expected: String, plan: M.Plan) -> C.TaskIO(String):
+  match plan:
+    case M.Denied{}:
+      B.stale(String)
+    case M.NeedsRetry{_}:
+      pending(db, name)
+    case M.NothingPending{}:
+      C.fail(String, 3, "nothing_pending", "No operation to retry. Run git inn resume.")
+    case M.Recover{op}:
       do C.TaskIO<String>:
+        +release : Bool = S.is_release(op)
+        direction : String = Bool.pick(String, release, "release", "claim")
+        C.require(String.eq(direction, expected), 3, "operation_changed", "Pending operation changed. Inspect status.")
         idle : Git.Output <- Git.run("flock", ["-n", R.marker(path), "true"])
         C.require(Git.ok(idle), 3, "busy", "Cannot confirm Git has stopped. Inspect the previous operation before retrying.")
-        job : S.Job = Bool.pick(S.Job, String.eq(op, "claim"), S.Resume{""}, S.Release{})
+        job : S.Job = Bool.pick(S.Job, release, S.RetryRelease{}, S.Resume{""})
         apply(db, name, path, config, id, key, job, before)
-    case ReturnRoom{}:
+    case M.Return{}:
       apply(db, name, path, config, id, key, S.Release{}, before)
-    case Resume{}:
+    case M.Refresh{}:
       do C.TaskIO<String>:
         ref : Git.Output <- Git.git(path, ["symbolic-ref", "--quiet", "HEAD"])
         branch : String = String.drop(Git.line(ref), 11n)
         json : String <- apply(db, name, path, config, id, key, S.Heartbeat{}, before)
         D.scalar(db, "SELECT json_set(?, '$.branch', nullif(?,''))", [json, branch])
 
-def check_task(action: Action, lease: P.Lease) -> C.TaskIO(Unit):
+def proceed(db: U32, name: String, path: String, config: G.Config, id: String, key: P.Credentials,
+            before: P.State, caller: M.SessionKey, s: M.Snapshot, repo: String, action: Action) -> C.TaskIO(String):
   match action:
     case Repeat{task}:
-      conflict(String.eq(P.task_of(lease), task))
-    case _:
-      C.TaskIO.pure(Unit, Unit{})
+      repeat_booking(db, name, M.book(caller, Some{s}, repo, task))
+    case Resume{}:
+      execute(db, name, path, config, id, key, before, "", M.plan(caller, s, M.Resume{}))
+    case ReturnRoom{}:
+      execute(db, name, path, config, id, key, before, "", M.plan(caller, s, M.LeaveRoom{}))
+    case RetrySaved{op}:
+      execute(db, name, path, config, id, key, before, op, M.plan(caller, s, M.Retry{}))
 
-def require_claimed(db: U32, name: String, phase: P.Phase) -> C.TaskIO(Unit):
-  match phase:
-    case P.Claimed{}:
-      C.TaskIO.pure(Unit, Unit{})
-    case _:
-      do C.TaskIO<Unit>:
-        json : String <- L.output(db, name, False{})
-        C.abort(Unit, 4, "{\"error\":{\"code\":\"session_pending\",\"message\":\"Reservation retained. Inspect status and "
-          ++ "run git inn retry once the previous operation has stopped.\",\"details\":{\"reservation\":" ++ json ++ "}}}")
-
-def allowed(db: U32, name: String, action: Action, phase: P.Phase) -> C.TaskIO(Unit):
-  match action:
-    case RetrySaved{+op}:
-      do C.TaskIO<Unit>:
-        C.require(C.contains(["claim", "release"], op), 3, "nothing_pending", "No operation to retry. Run git inn resume.")
-        C.require(String.eq(Phase.operation(phase), op), 3, "operation_changed", "Pending operation changed. Inspect status.")
-    case _:
-      require_claimed(db, name, phase)
-
-def proceed(+db: U32, +name: String, path: String, config: G.Config, id: String, key: P.Credentials,
-            +before: P.State, +action: Action) -> C.TaskIO(String):
-  match before:
-    case P.Free{}:
-      B.stale(String)
-    case P.Held{lease, phase, _}:
-      do C.TaskIO<String>:
-        check_task(action, lease)
-        allowed(db, name, action, phase)
-        active(db, name, path, config, id, key, before, action)
-
-def locked(+db: U32, checkout: R.Checkout, +id: String, +key: P.Credentials, action: Action) -> C.TaskIO(String):
+def locked(+db: U32, checkout: R.Checkout, +id: String, +key: P.Credentials, repo: String, action: Action) -> C.TaskIO(String):
   R.Checkout{+name, path, config} = checkout
   do C.TaskIO<String>:
-    B.verify(db, name, id, key)
-    before : P.State <- L.read(db, name)
-    proceed(db, name, path, config, id, key, before, action)
+    +before : P.State <- L.read(db, name)
+    caller : M.SessionKey <- B.caller(db, P.owner(key))
+    s : M.Snapshot <- B.snapshot(db, name, id, key, before)
+    proceed(db, name, path, config, id, key, before, caller, s, repo, action)
 
 def gated(db: U32, name: String, path: String, gate: R.Gate, action: C.TaskIO(String)) -> C.TaskIO(String):
   match gate:
@@ -105,17 +105,25 @@ def location(checkout: R.Checkout) -> String:
   R.Checkout{_, path, _} = checkout
   path
 
-def existing(+db: U32, +repo: String, action: Action, binding: B.Binding) -> C.TaskIO(String):
+def filter_repo(action: Action, repo: String, saved: String) -> C.TaskIO(Unit):
+  match action:
+    case Repeat{_}:
+      C.TaskIO.pure(Unit, Unit{})
+    case _:
+      conflict(String.eq(repo, saved))
+
+def existing(+db: U32, repo: String, +action: Action, binding: B.Binding) -> C.TaskIO(String):
   match binding:
     case B.Missing{}:
       C.fail(String, 3, "no_session", "No booking for this session. Check the pool and --session or run git inn book.")
     case B.Bound{+name, +saved, id, key, _}:
       do C.TaskIO<String>:
-        conflict(String.is_empty(repo) || String.eq(repo, saved))
+        +selected : String = C.nonempty(repo, saved)
+        filter_repo(action, selected, saved)
         +checkout : R.Checkout <- R.checkout(db, name, saved)
         pool : String <- R.pool_id(db)
         gate : R.Gate <- R.gate(location(checkout), pool, name, True{})
-        gated(db, name, location(checkout), gate, locked(db, checkout, id, key, action))
+        gated(db, name, location(checkout), gate, locked(db, checkout, id, key, selected, action))
 
 def run(+db: U32, session: String, repo: String, action: Action) -> C.TaskIO(String):
   do C.TaskIO<String>:
@@ -134,13 +142,12 @@ def retry(+db: U32, session: String, repo: String) -> C.TaskIO(String):
     +binding : B.Binding <- B.lookup(db, session)
     existing(db, repo, RetrySaved{operation(binding)}, binding)
 
-def book_or_repeat(+db: U32, +session: String, +repo: String, task: String, binding: B.Binding) -> C.TaskIO(String):
+def book_or_repeat(+db: U32, +session: String, repo: String, +task: String, binding: B.Binding) -> C.TaskIO(String):
   match binding:
     case B.Missing{}:
       do C.TaskIO<String>:
-        held : String <- D.scalar(db, "SELECT checkout FROM leases WHERE owner=? LIMIT 1", [session])
-        C.require(String.is_empty(held), 3, "session_changed", "Existing reservation without a binding. Inspect status.")
         +selected : String <- R.auto_repo(db, repo)
+        B.require_search(db, session, selected, task)
         +id : String <- D.random_id()
         token : String <- D.random_id()
         S.request(db, "auto", selected, "", P.Credentials{session, token}, S.Book{id, task, selected})

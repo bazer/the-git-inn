@@ -1,5 +1,6 @@
 import Base
 import ../domain/readiness.bend as G
+import ../domain/session.bend as M
 import ../domain/pool.bend as P
 import ../storage/registry.bend as R
 import ../storage/db.bend as D
@@ -15,6 +16,7 @@ type Job is Data:
   Resume{task: String}
   Heartbeat{}
   Release{}
+  RetryRelease{}
 
 def saved_task(s: P.State) -> String:
   match s:
@@ -37,10 +39,14 @@ def decide(job: Job, +before: P.State, key: P.Credentials, +now: Nat, ready: Boo
       P.act(before, key, P.Heartbeat{}, now)
     case Release{}:
       P.act(before, key, P.BeginRelease{}, now)
+    case RetryRelease{}:
+      P.act(before, key, P.BeginRelease{}, now)
 
 def preflight(job: Job, path: String, +config: G.Config) -> C.TaskIO(G.Check):
   match job:
     case Release{}:
+      C.TaskIO.pure(G.Check, G.Eligible{})
+    case RetryRelease{}:
       C.TaskIO.pure(G.Check, G.Eligible{})
     case Heartbeat{}:
       C.TaskIO.pure(G.Check, G.Eligible{})
@@ -79,22 +85,15 @@ def report(op: P.Operation, reason: G.Check, json: String) -> C.TaskIO(String):
 
 # The checkout gate remains locked, but the pool writer lock is free while
 # Git runs. Reload the persisted lease before applying the internal result.
-def verify(db: U32, name: String, id: String, key: P.Credentials) -> C.TaskIO(Unit):
-  match id:
-    case "":
-      C.TaskIO.pure(Unit, Unit{})
-    case saved:
-      B.verify(db, name, saved, key)
-
 def finish(+db: U32, +name: String, +id: String, +key: P.Credentials, +op: P.Operation, result: G.Outcome) -> C.TaskIO(String):
   G.Outcome{+reason, +head} = result
   do C.TaskIO<String>:
     +success : Bool = G.ok(reason)
     D.exec(db, "BEGIN IMMEDIATE")
-    verify(db, name, id, key)
-    before : P.State <- L.read(db, name)
+    +before : P.State <- L.read(db, name)
     +at : Nat <- D.now(db)
-    outcome : P.ResultOfSync = Bool.pick(P.ResultOfSync, success, P.Success{}, P.Failure{})
+    +outcome : P.ResultOfSync = Bool.pick(P.ResultOfSync, success, P.Success{}, P.Failure{})
+    B.complete(db, name, id, key, before, op, outcome)
     L.apply(db, name, at, P.act(before, key, P.Finish{op, outcome}, at), G.code(reason), head)
     out : String <- result_json(db, name, op, success, head, String.is_empty(id))
     D.exec(db, "COMMIT")
@@ -111,6 +110,8 @@ def committed(db: U32, name: String, id: String, path: String, config: G.Config,
     case Heartbeat{}:
       L.output(db, name, False{})
     case Release{}:
+      complete(db, name, id, path, config, key, P.Release{})
+    case RetryRelease{}:
       complete(db, name, id, path, config, key, P.Release{})
     case _:
       complete(db, name, id, path, config, key, P.Claim{})
@@ -146,6 +147,42 @@ def persist(+db: U32, +name: String, path: String, config: G.Config, +key: P.Cre
         json : String <- committed(db, name, bound, path, config, key, job)
         return Completed{json}
 
+# Re-plan against the row in the write transaction. A delayed request
+# cannot change direction or turn an ordinary return into recovery.
+def command(job: Job) -> M.Command:
+  match job:
+    case Heartbeat{}:
+      M.Resume{}
+    case Release{}:
+      M.LeaveRoom{}
+    case _:
+      M.Retry{}
+
+def agrees(job: Job, plan: M.Plan) -> Bool:
+  match job plan:
+    case Heartbeat{} M.Refresh{}:
+      True{}
+    case Release{} M.Return{}:
+      True{}
+    case Resume{_} M.Recover{P.Claim{}}:
+      True{}
+    case RetryRelease{} M.Recover{P.Release{}}:
+      True{}
+    case _ _:
+      False{}
+
+def authorize(+db: U32, name: String, id: String, +key: P.Credentials, +job: Job, before: P.State) -> C.TaskIO(Unit):
+  match id job:
+    case "" Book{_, task, repo}:
+      B.require_search(db, P.owner(key), repo, task)
+    case "" _:
+      C.TaskIO.pure(Unit, Unit{})
+    case saved _:
+      do C.TaskIO<Unit>:
+        caller : M.SessionKey <- B.caller(db, P.owner(key))
+        s : M.Snapshot <- B.snapshot(db, name, saved, key, before)
+        C.require(agrees(job, M.plan(caller, s, command(job))), 3, "operation_changed", "Session operation changed. Inspect status.")
+
 def start(+db: U32, +name: String, +path: String, +config: G.Config, +key: P.Credentials,
           +job: Job, +id: String, +auto: Bool, initial: P.Decision) -> C.TaskIO(Attempt):
   match initial:
@@ -156,8 +193,8 @@ def start(+db: U32, +name: String, +path: String, +config: G.Config, +key: P.Cre
         +problem : G.Check <- preflight(job, path, config)
         ready : Bool = G.ok(problem)
         D.exec(db, "BEGIN IMMEDIATE")
-        verify(db, name, id, key)
-        before : P.State <- L.read(db, name)
+        +before : P.State <- L.read(db, name)
+        authorize(db, name, id, key, job, before)
         +at : Nat <- D.now(db)
         +decision : P.Decision = decide(job, before, key, at, ready)
         persist(db, name, path, config, key, job, id, at, auto && P.skip(decision), decision, problem)
