@@ -5,6 +5,7 @@ import ../storage/registry.bend as R
 import ../storage/db.bend as D
 import ../storage/leases.bend as L
 import ./common.bend as C
+import ./recovery.bend as Recovery
 import ../git/sync.bend as Sync
 
 type Job is Data:
@@ -152,13 +153,13 @@ def unavailable(auto: Bool, reason: G.Reason) -> C.TaskIO(Attempt):
     case False{} _:
       C.fail(Attempt, 4, "unavailable", "Checkout or pool binding is missing or changed.")
 
-def with_gate(db: U32, name: String, path: String, config: G.Config,
+def with_gate(+db: U32, +name: String, +path: String, config: G.Config,
               key: P.Credentials, job: Job, auto: Bool, gate: R.Gate) -> C.TaskIO(Attempt):
   match gate:
     case R.Refused{reason}:
-      unavailable(auto, reason)
+      Recovery.guard(Attempt, db, name, path, unavailable(auto, reason))
     case R.Opened{+handle}:
-      C.finally(Attempt, locked(db, name, path, config, key, job, auto),
+      C.finally(Attempt, Recovery.guard(Attempt, db, name, path, locked(db, name, path, config, key, job, auto)),
         C.finally(Unit, D.exec(handle, "ROLLBACK"), D.close(handle)))
 
 def candidate(+db: U32, checkout: R.Checkout, key: P.Credentials, job: Job, auto: Bool) -> C.TaskIO(Attempt):
@@ -176,7 +177,7 @@ def resolve(attempt: Attempt, next: Unit -> C.TaskIO(String)) -> C.TaskIO(String
       C.TaskIO.pure(String, json)
 
 def exhausted() -> C.TaskIO(String):
-  C.fail(String, 3, "no_checkout", "No prepared checkout is available.")
+  C.fail(String, 3, "no_checkout", "No new reservation was made. Inspect git inn status --details and wait for a ready checkout.")
 
 def search(xs: +List<String>, +db: U32, +key: P.Credentials, +job: Job) -> C.TaskIO(String):
   match xs:

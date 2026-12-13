@@ -197,6 +197,17 @@ and `error.message` on standard error.
 
 ## Recovery
 
+For an explicit checkout, a blocked claim or release reports the checkout,
+the reason, whether a lease was active at the check and the next step.
+Look for `error.details.checkout`, `reason`, `reservation_active` and `next`
+on standard error. A busy checkout can change while you wait. Check status
+again before acting. A lease belongs to its original owner even when stale.
+
+On a dirty return, `changes` may include a short, sanitized list from
+`git status`. Inspect the full list locally and save your work on a task
+branch. A failed check can leave the list empty. Never remove a lock, move
+another session's branch or discard files to clear a reservation.
+
 `doctor` checks SQLite integrity, foreign keys, unavailable clones, interrupted
 operations and stale heartbeats. If it finds a problem, it returns JSON on
 standard output with `healthy=false`, a list of issues and exit code 4.
