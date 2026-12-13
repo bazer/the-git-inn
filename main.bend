@@ -2,6 +2,7 @@ import Base
 import ./cli/args.bend as A
 import ./application/common.bend as C
 import ./application/recovery.bend as Recovery
+import ./application/instructions.bend as Instructions
 import ./storage/db.bend as D
 import ./storage/registry.bend as R
 import ./application/discovery.bend as Discovery
@@ -22,6 +23,7 @@ def help() -> String:
   ++ "  setup SOURCE --rooms N [--repo NAME] [--base-branch main] [--remote origin] [--sync on-claim|both|none]\n"
   ++ "  expand --rooms N [--repo NAME] [--source SOURCE] [--table|--json]\n"
   ++ "  doctor\n"
+  ++ "  instructions [--repo REPO]\n"
   ++ "  import FILE --root DIR --repo REPO (--dry-run | --legacy-stopped)\n"
   ++ "  repo add REPO [--base-branch main] [--remote origin] [--sync both|on-claim|none|ff-only] | repo list\n"
   ++ "  checkout add REPO PATH [--name NAME] | checkout list\n"
@@ -138,6 +140,11 @@ def command(db: U32, +a: A.Args, words: +List<String>) -> C.TaskIO(String):
   match words:
     case "expand" <> Nil{}:
       Expand.expand(db, a)
+    case "instructions" <> Nil{}:
+      do C.TaskIO<String>:
+        A.only(a, ["--repo"])
+        C.usage(Bool.not(A.has(a, "--json")), "Instructions are Markdown. Omit --json.")
+        Instructions.run(db, A.get(a, "--repo"))
     case "doctor" <> Nil{}:
       do C.TaskIO<String>:
         A.only(a, [])
