@@ -5,7 +5,7 @@ separate clones, committed on different branches and returned their clones
 after the remote advanced. Both local main branches reached the new tip,
 both topic commits survived and `doctor` reported a healthy pool.
 
-The [checklist](../PLAN.md) describes the original failures. The baseline
+The [checklist](stage-6-plan.md) describes the original failures. The baseline
 was `68cd6c7`. The tested runtime is `d726969`, the benchmark driver is
 `72be0a5` and the final proof additions are in `6fefc18`. The binary built
 from a clean archive of the baseline matched the original byte for byte.

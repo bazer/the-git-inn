@@ -106,7 +106,7 @@ claims, crashes and the terminal.
   reservation throughout a session.
 - [Development and testing](docs/guide.md#development-and-testing) explains
   how to run the proofs and integration suites.
-- [Stage 6 plan](PLAN.md) tracks the fixes, proofs and measurements.
+- [Stage 7 plan](PLAN.md) tracks the proposed agent workflow and parallel work.
 - [Verification and benchmarks](docs/stage-6.md) cover the trial and its limits.
 
 ## License
