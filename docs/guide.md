@@ -38,6 +38,21 @@ Add the installation directory to `PATH` to use `git inn`. Run `git inn -h` or
 `git-inn --help` for built-in help. Git handles `git inn --help` itself and may
 look for a manual page.
 
+## Identify a build
+
+`git inn --version` prints one line, `git-inn X.Y.Z`, using [VERSION](../VERSION).
+Run `git inn --version --details` to see the full commit, Bend compiler
+version and latest supported database schema. Compare the release number
+with the tag without its leading `v` and the commit with
+`git rev-parse 'vX.Y.Z^{commit}'` in a clone with the release tag.
+
+The launcher reads HEAD from its own checkout. Native builds embed that
+identity at compile time. The commit identifies the base revision, including
+when there are uncommitted changes. A source archive or build without
+readable Git metadata reports `commit unknown`. Running the binary in
+another repository never changes it. Use `make check-version` in a Git
+checkout to exercise both forms, including a copy without Git metadata.
+
 ## Pool discovery
 
 [Discovery](../application/discovery.bend) checks these locations in order.

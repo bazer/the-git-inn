@@ -33,9 +33,15 @@ build: bin/git-inn
 RUNTIME_DIRS := application cli domain git storage terminal
 RUNTIME := main.bend $(shell find $(RUNTIME_DIRS) -type f -name '*.bend')
 
-bin/git-inn: $(RUNTIME) Makefile
+.PHONY: FORCE
+bin/identity: FORCE
 	mkdir -p bin
-	PATH="$(CURDIR)/.tools/bin:$$PATH" $(BEND) main.bend -o $@
+	sh scripts/identity.sh "$(BEND)" >$@.tmp
+	cmp -s $@.tmp $@ || mv $@.tmp $@
+	rm -f $@.tmp
+
+bin/git-inn: $(RUNTIME) Makefile scripts/native.sh bin/identity
+	PATH="$(CURDIR)/.tools/bin:$$PATH" bash scripts/native.sh "$(BEND)" $(RUNTIME)
 
 install: build
 	install -Dm755 bin/git-inn "$(DESTDIR)$(PREFIX)/bin/git-inn"
@@ -62,3 +68,7 @@ check-watch:
 
 $(filter-out check-watch,$(CHECKS)): check-%:
 	bash "tests/$*.sh" "$(CLI)"
+
+.PHONY: check-version
+check-version: build
+	bash tests/version.sh "$(BEND)"

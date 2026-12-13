@@ -16,7 +16,7 @@ The client runs on Linux. It uses [Bend](https://github.com/bendlang/bend)
 for the CLI, Git operations and reservation rules, with SQLite for local
 storage. It runs without a server or a background process.
 
-**Experimental · 0.5.0** — Try it with disposable, independent clones on a
+**Experimental** — Try it with disposable, independent clones on a
 local filesystem. Read the [Stage 6 results](docs/stage-6.md) before using
 it on a working project. Never register the same clone with two pool managers.
 

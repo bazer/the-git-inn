@@ -1,4 +1,6 @@
 import Base
+import ./cli/build.bend as Build
+import ./storage/schema.bend as Schema
 import ./cli/args.bend as A
 import ./application/common.bend as C
 import ./storage/db.bend as D
@@ -14,6 +16,7 @@ import ./application/views.bend as V
 
 def help() -> String:
   "The Git Inn — A Bend & Breakfast for Git clones.\n\ngit inn [--pool PATH] COMMAND [--json]\n"
+  ++ "  --version [--details]\n"
   ++ "  init [--name NAME] [--time-zone IANA_ID]\n"
   ++ "  doctor\n"
   ++ "  import FILE --root DIR --repo REPO (--dry-run | --legacy-stopped)\n"
@@ -174,12 +177,21 @@ def command(db: U32, +a: A.Args, words: +List<String>) -> C.TaskIO(String):
     case _:
       C.fail(String, 2, "usage", "Unknown command or invalid arguments. Run git inn -h for help.")
 
+def version_text(identity: String, details: Bool, lines: +List<String>) -> String:
+  match details lines:
+    case False{} short <> _:
+      short
+    case _ _:
+      identity ++ "\nschema " ++ Schema.latest()
+
 def dispatch(+a: A.Args, path: String, words: +List<String>, show_help: Bool, version: Bool) -> C.TaskIO(String):
   match words show_help version:
     case _ True{} _:
       C.TaskIO.pure(String, help())
     case _ False{} True{}:
-      C.TaskIO.pure(String, "git-inn 0.5.0")
+      do C.TaskIO<String>:
+        +identity : String <- Build.identity()
+        return version_text(identity, A.has(a, "--details"), String.split(identity, '\n'))
     case Nil{} _ _:
       C.TaskIO.pure(String, help())
     case "init" <> Nil{} _ _:

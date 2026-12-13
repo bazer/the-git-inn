@@ -2,6 +2,9 @@ import Base
 import ../application/common.bend as C
 import ./db.bend as D
 
+def latest() -> String:
+  "4"
+
 def create_v1(+db: U32) -> C.TaskIO(Unit):
   do C.TaskIO<Unit>:
     D.exec(db, "CREATE TABLE settings(singleton INTEGER PRIMARY KEY CHECK(singleton=1), id TEXT UNIQUE NOT NULL, root TEXT NOT NULL, name TEXT NOT NULL)")
@@ -20,7 +23,7 @@ def create_v1(+db: U32) -> C.TaskIO(Unit):
 def from_v3(+db: U32) -> C.TaskIO(Unit):
   do C.TaskIO<Unit>:
     D.exec(db, "ALTER TABLE settings ADD COLUMN time_zone TEXT NOT NULL DEFAULT 'UTC'")
-    D.exec(db, "PRAGMA user_version=4")
+    D.exec(db, "PRAGMA user_version=" ++ latest())
 
 def from_v2(+db: U32) -> C.TaskIO(Unit):
   do C.TaskIO<Unit>:
