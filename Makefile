@@ -8,7 +8,7 @@ PREFIX ?= $(HOME)/.local
 DESTDIR ?=
 REFERENCE_CLI ?=
 
-.PHONY: test verify demo build install integration integration-native integration-cli compare
+.PHONY: mutation test verify demo build install integration integration-native integration-cli compare
 
 test:
 	$(BEND) PROOF.bend
@@ -21,6 +21,9 @@ verify:
 	$(BEND) SYNC_PROOF.bend --verdict
 	$(BEND) tests.bend
 	$(BEND) tests/cleanup.bend
+
+mutation:
+	bash tests/mutation.sh "$(BEND)"
 
 demo:
 	$(BEND) example.bend

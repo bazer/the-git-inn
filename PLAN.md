@@ -142,15 +142,15 @@ phase mapping.
 | `blocked_needs_retry` | A blocked operation rejects completion until explicitly retried. |
 | `duplicate_completion_rejected` | A claimed checkout rejects additional completion events. |
 
-- [ ] Include all six in `make test` and `make verify` for a total of 27 main
+- [x] Include all six in `make test` and `make verify` for a total of 27 main
   laws. Repeat the deliberate encoding error in a disposable copy and confirm
   the new proof fails.
-- [ ] Next, prove that accepted decisions select the correct event, rejected
+- [x] Next, prove that accepted decisions select the correct event, rejected
   decisions emit none, and the shared selection rule stops after a saved
   claim. Extend [the Git proofs](SYNC_PROOF.bend) to cover the wrong branch
   and agreement between HEAD, the base branch and the expected upstream tip.
   Keep transaction atomicity and real Git behavior under integration tests.
-- [ ] Explore separate Bend types for public and private lease data. Prove
+- [x] Explore separate Bend types for public and private lease data. Prove
   that the default status and history projections omit the token field.
   Keep A4 as an output test because a legacy ID can contain the same text.
 

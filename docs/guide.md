@@ -322,12 +322,21 @@ cover [import](../tests/import.sh), [tables](../tests/views.sh),
 [discovery](../tests/discovery.sh), [time zones and pagination](../tests/zones.sh)
 and [terminal interaction](../tests/watch.py).
 
-The [18 reservation laws](../LAWS.bend) describe pure functions. For example,
+The [24 reservation laws](../LAWS.bend) describe pure functions. For example,
 `lease_lifetime` says the ID, owner, token, task and start time survive until
-the matching owner and token complete the release. Three additional
+the matching owner and token complete the release. Three core
 [proofs](../SYNC_PROOF.bend) cover decisions based on a Git snapshot.
 Local and tracking problems prevent a claim. A mismatched HEAD fails the
-final check.
+final check. The kernel also verifies the wrong-branch, base and upstream
+cases, event selection, automatic search termination and the omission of the
+optional token column from public lease and history projections. These
+properties concern the model and query builders. Integration tests check
+the actual JSON, including imported identifiers and arbitrary task text.
+
+The phase round-trip proof uses the same encoder and decoder as storage.
+Run `make mutation` to check that it detects a regression. The test changes
+a blocked claim to a blocked release in a temporary copy and requires the
+kernel check to fail at `phase_roundtrip`.
 
 SQLite, locks, the operating system and Git are outside the proofs.
 `bend main.bend --check-only` reports `SOME PROOFS FAIL` because the SQLite

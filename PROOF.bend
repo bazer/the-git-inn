@@ -1,4 +1,5 @@
 import Base
+import ./projection.bend as View
 import ./pool.bend as P
 import ./equality.bend as Eq
 import ./LAWS.bend as Laws
@@ -212,4 +213,78 @@ def Laws.auto_stops_at_first_ready(name, rest, lease, valid):
     {P.select(name, P.start(lease, True{}, _), u => P.auto(rest, lease))
       == P.Selected{name, P.Held{lease, P.Pending{P.Claim{}}, P.started_at(lease)},
                     P.ClaimStarted{}} : P.Selection}
+  {==}
+
+def Laws.phase_roundtrip(phase):
+  match phase:
+    case P.Pending{P.Claim{}}:
+      {==}
+    case P.Pending{P.Release{}}:
+      {==}
+    case P.Claimed{}:
+      {==}
+    case P.Blocked{P.Claim{}}:
+      {==}
+    case P.Blocked{P.Release{}}:
+      {==}
+
+def Laws.free_rejects_actions(key, action, now):
+  {==}
+
+def Laws.invalid_lease_rejected(lease, ready, invalid):
+  match ready:
+    case True{}:
+      Equal.cong(Bool, P.Decision, b => P.start(lease, True{}, b),
+        P.valid(lease), False{}, invalid)
+    case False{}:
+      Equal.cong(Bool, P.Decision, b => P.start(lease, False{}, b),
+        P.valid(lease), False{}, invalid)
+
+def Laws.wrong_completion_rejected(lease, now, pending, result):
+  match pending:
+    case P.Claim{}:
+      {==}
+    case P.Release{}:
+      {==}
+
+def Laws.blocked_needs_retry(lease, now, blocked, op, result):
+  {==}
+
+def Laws.duplicate_completion_rejected(lease, now, op, result):
+  {==}
+
+# Additional checks on decisions and output projections.
+law accepted_event:
+  for state: P.State
+  for +entry: P.LeaseEvent
+  {P.event(P.Applied{state, entry}) == Some{entry} : Maybe<P.LeaseEvent>}
+
+def accepted_event(state, entry):
+  {==}
+
+law no_rejected_event:
+  for reason: P.Reason
+  {P.event(P.Rejected{reason}) == None{} : Maybe<P.LeaseEvent>}
+
+def no_rejected_event(reason):
+  {==}
+
+law saved_stops_search:
+  for state: P.State
+  for entry: P.LeaseEvent
+  {P.skip(P.Applied{state, entry}) == False{} : Bool}
+
+def saved_stops_search(state, entry):
+  {==}
+
+law public_status:
+  {View.token_column(View.status(False{})) == "" : String}
+
+def public_status():
+  {==}
+
+law public_history:
+  {View.token_column(View.history()) == "" : String}
+
+def public_history():
   {==}

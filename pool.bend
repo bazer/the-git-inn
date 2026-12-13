@@ -42,6 +42,13 @@ type Decision is Data:
   Applied{state: State, event: LeaseEvent}
   Rejected{reason: Reason}
 
+def event(decision: Decision) -> Maybe<LeaseEvent>:
+  match decision:
+    case Applied{_, entry}:
+      Some{entry}
+    case Rejected{_}:
+      None{}
+
 def next(before: State, decision: Decision) -> State:
   match decision:
     case Applied{state, _}:

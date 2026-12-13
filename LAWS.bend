@@ -1,4 +1,5 @@
 import Base
+import ./phase.bend as Phase
 import ./pool.bend as P
 
 # A competing claim cannot replace any reservation, however old its heartbeat.
@@ -188,3 +189,51 @@ law auto_stops_at_first_ready:
   {P.auto(P.Candidate{name, P.Free{}, True{}} <> rest, lease)
     == P.Selected{name, P.Held{lease, P.Pending{P.Claim{}}, P.started_at(lease)},
                   P.ClaimStarted{}} : P.Selection}
+
+law phase_roundtrip:
+  for +phase: P.Phase
+  {Phase.decode(Phase.state_name(phase), Phase.operation(phase)) == Some{phase} : Maybe<P.Phase>}
+
+law free_rejects_actions:
+  for key: P.Credentials
+  for action: P.Action
+  for now: Nat
+  {P.act(P.Free{}, key, action, now) == P.Rejected{P.NotOwner{}} : P.Decision}
+
+law invalid_lease_rejected:
+  for +lease: P.Lease
+  for ready: Bool
+  for invalid: {P.valid(lease) == False{} : Bool}
+  {P.claim(P.Free{}, lease, ready) == P.Rejected{P.InvalidLease{}} : P.Decision}
+
+def opposite(op: P.Operation) -> P.Operation:
+  match op:
+    case P.Claim{}:
+      P.Release{}
+    case P.Release{}:
+      P.Claim{}
+
+law wrong_completion_rejected:
+  for lease: P.Lease
+  for now: Nat
+  for +pending: P.Operation
+  for result: P.ResultOfSync
+  {P.finish(lease, now, P.Pending{pending}, opposite(pending), result)
+    == P.Rejected{P.UnexpectedResult{}} : P.Decision}
+
+law blocked_needs_retry:
+  for lease: P.Lease
+  for now: Nat
+  for blocked: P.Operation
+  for op: P.Operation
+  for result: P.ResultOfSync
+  {P.finish(lease, now, P.Blocked{blocked}, op, result)
+    == P.Rejected{P.UnexpectedResult{}} : P.Decision}
+
+law duplicate_completion_rejected:
+  for lease: P.Lease
+  for now: Nat
+  for op: P.Operation
+  for result: P.ResultOfSync
+  {P.finish(lease, now, P.Claimed{}, op, result)
+    == P.Rejected{P.UnexpectedResult{}} : P.Decision}

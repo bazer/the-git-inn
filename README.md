@@ -95,8 +95,8 @@ changes and can switch back to the base branch. Your work branches and
 commits stay in the clone. If a Git operation fails, the reservation remains
 with its owner until they [recover it](docs/guide.md#recovery).
 
-The project includes [18 reservation laws](LAWS.bend) and
-[three Git decision proofs](SYNC_PROOF.bend). BendTT checks the model.
+The project includes [24 reservation laws](LAWS.bend) and
+[Git decision proofs](SYNC_PROOF.bend). BendTT checks the model.
 Integration tests exercise real Git processes, SQLite transactions, competing
 claims, crashes and the terminal.
 

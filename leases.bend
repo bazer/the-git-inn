@@ -1,4 +1,5 @@
 import Base
+import ./projection.bend as View
 import ./phase.bend as Phase
 import ./pool.bend as P
 import ./common.bend as C
@@ -114,7 +115,7 @@ def object_sql(show: Bool) -> String:
   ++ "'pulled_at',strftime('%Y-%m-%dT%H:%M:%fZ',l.pulled_at/1000.0,'unixepoch'),"
   ++ "'claimed_at',strftime('%Y-%m-%dT%H:%M:%fZ',l.claimed_at/1000.0,'unixepoch'),"
   ++ "'updated_at',strftime('%Y-%m-%dT%H:%M:%fZ',l.updated_at/1000.0,'unixepoch')"
-  ++ Bool.pick(String, show, ",'token',l.token)", ")")
+  ++ View.token_column(View.status(show)) ++ ")"
 
 def output(db: U32, name: String, show: Bool) -> C.TaskIO(String):
   D.scalar(db, "SELECT " ++ object_sql(show) ++ " FROM leases l JOIN checkouts c ON c.name=l.checkout WHERE l.checkout=?", [name])

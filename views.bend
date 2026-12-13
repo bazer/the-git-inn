@@ -1,4 +1,5 @@
 import Base
+import ./projection.bend as View
 import ./readiness.bend as G
 import ./pool.bend as P
 import ./registry.bend as R
@@ -79,7 +80,7 @@ def history(+db: U32, +repo: String, checkout: String, owner: String, details: B
     D.scalar(db, "SELECT json_group_array(json_object('sequence',sequence,'at',strftime('%Y-%m-%dT%H:%M:%fZ',at/1000.0,'unixepoch'),"
       ++ "'event',kind,'repository',repository,'checkout',checkout,'reservation_id',reservation_id,'owner',owner,'task',task,'operation',operation,"
       ++ "'id',CASE WHEN source_id IS NOT NULL THEN 'legacy-'||sequence END,"
-      ++ "'error',nullif(error,''),'head',nullif(head,''))) "
+      ++ "'error',nullif(error,''),'head',nullif(head,'')" ++ View.token_column(View.history()) ++ ")) "
       ++ "FROM (SELECT e.*,c.repository FROM events e JOIN checkouts c ON c.name=e.checkout "
       ++ "WHERE (?1='' OR c.repository=?1) AND (?2='' OR checkout=?2) AND (?3='' OR e.owner=?3) "
       ++ "AND (?4='1' OR kind NOT IN ('claim_started','claim_resumed','release_started')) "
