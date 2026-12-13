@@ -312,6 +312,23 @@ and `error.message` on standard error.
 
 ## Recovery
 
+With an interactive terminal, session commands explain the failure on
+standard error. Pass `--json` to keep structured diagnostics. Redirected
+output and the low-level commands retain JSON. Wait for a busy checkout
+to become idle. Use `git inn retry` only for your own pending operation,
+after resolving the cause and confirming the previous process has stopped.
+
+For an explicit checkout, a blocked claim or release reports the checkout,
+the reason, whether a lease was active at the check and the next step.
+Look for `error.details.checkout`, `reason`, `reservation_active` and `next`
+on standard error. A busy checkout can change while you wait. Check status
+again before acting. A lease belongs to its original owner even when stale.
+
+On a dirty return, `changes` may include a short, sanitized list from
+`git status`. Inspect the full list locally and save your work on a task
+branch. A failed check can leave the list empty. Never remove a lock, move
+another session's branch or discard files to clear a reservation.
+
 `doctor` checks SQLite integrity, foreign keys, unavailable clones, interrupted
 operations and stale heartbeats. If it finds a problem, it returns JSON on
 standard output with `healthy=false`, a list of issues and exit code 4.

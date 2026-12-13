@@ -1,6 +1,7 @@
 import Base
 import ./cli/args.bend as A
 import ./application/common.bend as C
+import ./application/recovery.bend as Recovery
 import ./storage/db.bend as D
 import ./storage/registry.bend as R
 import ./application/discovery.bend as Discovery
@@ -223,10 +224,10 @@ def dispatch(+a: A.Args, path: String, words: +List<String>, show_help: Bool, ve
         C.finally(String, Legacy.run(db, a, file), D.close(db))
     case "import" <> _ _ _:
       C.fail(String, 2, "usage", "Expected one import file.")
-    case args _ _:
+    case +args _ _:
       do C.TaskIO<String>:
         +db : U32 <- Discovery.open(path, A.has(a, "--dry-run"))
-        C.finally(String, command(db, a, args), D.close(db))
+        C.finally(String, Recovery.display(db, args, A.has(a, "--json"), command(db, a, args)), D.close(db))
 
 def execute() -> C.TaskIO(String):
   do C.TaskIO<String>:

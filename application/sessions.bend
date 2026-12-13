@@ -1,5 +1,6 @@
 import Base
 import ./common.bend as C
+import ./recovery.bend as Recovery
 import ./service.bend as S
 import ../storage/db.bend as D
 import ../storage/registry.bend as R
@@ -90,14 +91,15 @@ def locked(+db: U32, checkout: R.Checkout, +id: String, +key: P.Credentials, act
     before : P.State <- L.read(db, name)
     proceed(db, name, path, config, id, key, before, action)
 
-def gated(gate: R.Gate, action: C.TaskIO(String)) -> C.TaskIO(String):
+def gated(db: U32, name: String, path: String, gate: R.Gate, action: C.TaskIO(String)) -> C.TaskIO(String):
   match gate:
     case R.Refused{reason}:
-      do C.TaskIO<String>:
+      Recovery.guard(String, db, name, path, True{}, (do C.TaskIO<String>:
         ignored : S.Attempt <- S.unavailable(False{}, reason)
         S.exhausted()
+      ))
     case R.Opened{+handle}:
-      C.finally(String, action, C.finally(Unit, D.exec(handle, "ROLLBACK"), D.close(handle)))
+      C.finally(String, Recovery.guard(String, db, name, path, True{}, action), C.finally(Unit, D.exec(handle, "ROLLBACK"), D.close(handle)))
 
 def location(checkout: R.Checkout) -> String:
   R.Checkout{_, path, _} = checkout
@@ -113,7 +115,7 @@ def existing(+db: U32, +repo: String, action: Action, binding: B.Binding) -> C.T
         +checkout : R.Checkout <- R.checkout(db, name, saved)
         pool : String <- R.pool_id(db)
         gate : R.Gate <- R.gate(location(checkout), pool, name, True{})
-        gated(gate, locked(db, checkout, id, key, action))
+        gated(db, name, location(checkout), gate, locked(db, checkout, id, key, action))
 
 def run(+db: U32, session: String, repo: String, action: Action) -> C.TaskIO(String):
   do C.TaskIO<String>:

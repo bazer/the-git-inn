@@ -6,6 +6,7 @@ import ../storage/db.bend as D
 import ../storage/leases.bend as L
 import ../storage/sessions.bend as B
 import ./common.bend as C
+import ./recovery.bend as Recovery
 import ../git/sync.bend as Sync
 
 type Job is Data:
@@ -70,10 +71,10 @@ def report(op: P.Operation, reason: G.Check, json: String) -> C.TaskIO(String):
     case _ G.Eligible{}:
       C.TaskIO.pure(String, json)
     case P.Claim{} error:
-      C.abort(String, 4, "{\"error\":{\"code\":\"claim_blocked\",\"message\":\"Reservation retained. Recover the claim.\","
+      C.abort(String, 4, "{\"error\":{\"code\":\"claim_blocked\",\"message\":\"Claim blocked. Reservation retained.\","
         ++ "\"details\":{\"reason\":\"" ++ G.code(error) ++ "\",\"reservation\":" ++ json ++ "}}}")
     case P.Release{} error:
-      C.abort(String, 4, "{\"error\":{\"code\":\"release_blocked\",\"message\":\"Reservation retained. Inspect status and retry release.\","
+      C.abort(String, 4, "{\"error\":{\"code\":\"release_blocked\",\"message\":\"Return blocked. Reservation retained.\","
         ++ "\"details\":{\"reason\":\"" ++ G.code(error) ++ "\"}}}")
 
 # The checkout gate remains locked, but the pool writer lock is free while
@@ -176,13 +177,20 @@ def unavailable(auto: Bool, reason: G.Reason) -> C.TaskIO(Attempt):
     case False{} _:
       C.fail(Attempt, 4, "unavailable", "Checkout or pool binding is missing or changed.")
 
-def with_gate(db: U32, name: String, path: String, config: G.Config,
-              key: P.Credentials, job: Job, auto: Bool, gate: R.Gate) -> C.TaskIO(Attempt):
+def booking(job: Job) -> Bool:
+  match job:
+    case Book{_, _, _}:
+      True{}
+    case _:
+      False{}
+
+def with_gate(+db: U32, +name: String, +path: String, config: G.Config,
+              key: P.Credentials, +job: Job, auto: Bool, gate: R.Gate) -> C.TaskIO(Attempt):
   match gate:
     case R.Refused{reason}:
-      unavailable(auto, reason)
+      Recovery.guard(Attempt, db, name, path, booking(job), unavailable(auto, reason))
     case R.Opened{+handle}:
-      C.finally(Attempt, locked(db, name, path, config, key, job, auto),
+      C.finally(Attempt, Recovery.guard(Attempt, db, name, path, booking(job), locked(db, name, path, config, key, job, auto)),
         C.finally(Unit, D.exec(handle, "ROLLBACK"), D.close(handle)))
 
 def candidate(+db: U32, checkout: R.Checkout, key: P.Credentials, job: Job, auto: Bool) -> C.TaskIO(Attempt):
@@ -200,7 +208,7 @@ def resolve(attempt: Attempt, next: Unit -> C.TaskIO(String)) -> C.TaskIO(String
       C.TaskIO.pure(String, json)
 
 def exhausted() -> C.TaskIO(String):
-  C.fail(String, 3, "no_checkout", "No prepared checkout is available.")
+  C.fail(String, 3, "no_checkout", "No new reservation was made. Inspect git inn status --details and wait for a ready checkout.")
 
 def search(xs: +List<String>, +db: U32, +key: P.Credentials, +job: Job) -> C.TaskIO(String):
   match xs:
