@@ -22,6 +22,9 @@ it on a working project. Never register the same clone with two pool managers.
 
 ## Install
 
+See [Linux binaries](docs/releases.md) to verify and install a release without
+a local compiler. To build from source, follow the steps below.
+
 Start with [Bend 2.0.41](https://github.com/bendlang/bend/releases/tag/v2.0.41),
 Git, GNU Make, Clang 14 or newer, C development files and SQLite 3.46 or newer
 with JSON support. The [setup guide](docs/guide.md#requirements) covers the

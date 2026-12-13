@@ -383,7 +383,7 @@ bash scripts/ci-tools.sh .tools proofs
 export PATH="$PWD/.tools/bin:$PATH"
 export BEND_LIBSQLITE="$PWD/.tools/libsqlite3.so.0"
 make test verify demo mutation
-make build check-version integration-native
+make build check-version integration-native check-package
 make integration
 ```
 

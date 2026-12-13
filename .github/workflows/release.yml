@@ -1,0 +1,50 @@
+name: Publish Linux release
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require a version tag
+        run: |
+          [[ $GITHUB_REF_TYPE == tag && $GITHUB_REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/linux
+        with:
+          kernel: proofs
+      - run: make test verify demo mutation
+      - run: make build check-version integration-native
+      - run: make integration
+      - name: Check release identity and test the package
+        run: make package TAG="$GITHUB_REF_NAME" REVISION="$GITHUB_SHA"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: linux-x86_64
+          path: bin/${{ github.ref_name }}/
+          if-no-files-found: error
+
+  publish:
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: linux-x86_64
+      - name: Verify the tag still points to this build and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --check SHA256SUMS
+          tag=$GITHUB_REF_NAME
+          [[ $(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha) == "$GITHUB_SHA" ]]
+          gh release create "$tag" "git-inn-$tag-linux-x86_64" SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "The Git Inn $tag" \
+            --generate-notes --notes "Linux x86-64 build from $GITHUB_SHA. See [installation and verification]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$tag/docs/releases.md)."

@@ -26,6 +26,6 @@ jobs:
       - if: matrix.suite == 'proofs'
         run: make test verify demo mutation
       - if: matrix.suite == 'native'
-        run: make build check-version integration-native
+        run: make build check-version integration-native check-package
       - if: matrix.suite == 'source'
         run: make integration

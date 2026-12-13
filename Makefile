@@ -72,3 +72,12 @@ $(filter-out check-watch,$(CHECKS)): check-%:
 .PHONY: check-version
 check-version: build
 	bash tests/version.sh "$(BEND)"
+
+.PHONY: package check-package
+TAG ?= v$(shell cat VERSION)
+REVISION ?= $(shell git rev-parse HEAD)
+package: build
+	bash scripts/package.sh "$(TAG)" "$(REVISION)" "$(BEND)"
+
+check-package: build
+	bash tests/package.sh "$(BEND)"
