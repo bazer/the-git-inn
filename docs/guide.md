@@ -64,6 +64,21 @@ the correct pool and checkout name. The existing lock file and lease survive.
 git inn --pool /path/to/pool checkout add backend /path/to/clone --name c1
 ```
 
+## Agent instructions
+
+Run `git inn --pool '/work/team pool' instructions --repo backend` to print
+a short English guide. Review it before copying it into your project.
+The command writes only to stdout and leaves existing files alone.
+[The example](../AGENTS.example.md) uses placeholders for the pool and
+repository. Generated commands quote the canonical pool path for a POSIX
+shell and select the repository explicitly. This keeps them usable from
+fresh shells even if `REPO_POOL` points elsewhere.
+
+If you omit `--repo`, the pool must have exactly one repository. A stable
+session identity is required when you use the printed booking commands.
+The guide contains neither your session identity nor any credentials.
+Use the low-level commands below for scripts that manage their own leases.
+
 ## Choosing a checkout
 
 - `git inn repo add backend` defaults to `--base-branch main`,

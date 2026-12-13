@@ -1,6 +1,7 @@
 import Base
 import ./cli/args.bend as A
 import ./application/common.bend as C
+import ./application/instructions.bend as Instructions
 import ./storage/db.bend as D
 import ./storage/registry.bend as R
 import ./application/discovery.bend as Discovery
@@ -16,6 +17,7 @@ def help() -> String:
   "The Git Inn — A Bend & Breakfast for Git clones.\n\ngit inn [--pool PATH] COMMAND [--json]\n"
   ++ "  init [--name NAME] [--time-zone IANA_ID]\n"
   ++ "  doctor\n"
+  ++ "  instructions [--repo REPO]\n"
   ++ "  import FILE --root DIR --repo REPO (--dry-run | --legacy-stopped)\n"
   ++ "  repo add REPO [--base-branch main] [--remote origin] [--sync ff-only|none] | repo list\n"
   ++ "  checkout add REPO PATH [--name NAME] | checkout list\n"
@@ -128,6 +130,11 @@ def view(db: U32, +a: A.Args, +history: Bool, name: String) -> C.TaskIO(String):
 
 def command(db: U32, +a: A.Args, words: +List<String>) -> C.TaskIO(String):
   match words:
+    case "instructions" <> Nil{}:
+      do C.TaskIO<String>:
+        A.only(a, ["--repo"])
+        C.usage(Bool.not(A.has(a, "--json")), "Instructions are Markdown. Omit --json.")
+        Instructions.run(db, A.get(a, "--repo"))
     case "doctor" <> Nil{}:
       do C.TaskIO<String>:
         A.only(a, [])

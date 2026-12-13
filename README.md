@@ -9,7 +9,7 @@ time, only one gets the reservation.
 
 ```sh
 git inn status
-git inn claim auto --task "Fix the checkout flow"
+git inn book "Fix the checkout flow"
 ```
 
 The client runs on Linux. It uses [Bend](https://github.com/bendlang/bend)
@@ -40,6 +40,27 @@ Git finds the installed `git-inn` executable on your `PATH`. You can also run
 `git-inn --help` directly. The compiled executable runs without Bend.
 
 ## Book a room
+
+For an existing pool with one repository, run these commands from its root.
+Use the same `CODEX_THREAD_ID` in each shell. Other clients can add
+`--session NAME` to each command with a stable, unique name.
+
+```sh
+git inn book "Fix the checkout flow"
+git inn resume
+git inn leave
+```
+
+Work on a task branch in the path returned by `book`. Use `resume` in a new
+shell or to refresh the heartbeat. Save your changes before `leave`. If an
+operation is blocked or interrupted, confirm the previous process and its
+Git commands have stopped, resolve the cause and run `git inn retry`.
+
+Run `git inn instructions` to print seven lines for your project. Supply
+`--repo NAME` in a pool with multiple repositories. The
+[user guide](docs/guide.md#agent-instructions) covers explicit pool selection.
+
+### Low-level example for scripts
 
 This example uses a temporary pool and a local remote. It needs `jq` to read
 the reservation. Run the blocks in the same shell.
