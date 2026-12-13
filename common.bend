@@ -46,6 +46,19 @@ def finally(-A: Type, action: TaskIO(A), cleanup: TaskIO(Unit)) -> TaskIO(A):
     outcome : Result<&1, &1, Problem, Unit> <- cleanup
     return cleaned(A, original, outcome)
 
+# Transfer ownership to the caller only after setup has succeeded.
+def transfer(-A: Type, original: Result<&1, &1, Problem, A>, cleanup: TaskIO(Unit)) -> TaskIO(A):
+  match original:
+    case Done{value}:
+      TaskIO.pure(A, value)
+    case Fail{issue}:
+      finally(A, reject(A, issue), cleanup)
+
+def on_error(-A: Type, action: TaskIO(A), cleanup: TaskIO(Unit)) -> TaskIO(A):
+  do IO<Result<&1, &1, Problem, A>>:
+    original : Result<&1, &1, Problem, A> <- action
+    transfer(A, original, cleanup)
+
 # Only pass fixed diagnostic strings here. User data is encoded by SQLite JSON.
 def fail(-A: Type, status: U32, code: String, message: String) -> TaskIO(A):
   abort(A, status, "{\"error\":{\"code\":\"" ++ code ++ "\",\"message\":\"" ++ message ++ "\"}}")

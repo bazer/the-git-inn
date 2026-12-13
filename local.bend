@@ -1,4 +1,5 @@
 import Base
+import ./readiness.bend as G
 import ./common.bend as C
 
 # Process.run passes literal argv entries. Git output and errors can contain
@@ -83,35 +84,24 @@ def quiet(+path: String) -> C.TaskIO(Bool):
       "-o", "-name", "sequencer", "-o", "-name", "*.lock", ")", "-print", "-quit"])
     return ok(r) && String.is_empty(text(r))
 
-type Info is Data:
-  Info{branch: String, issue: String, head: String, base_head: String}
-
-def issue(info: Info) -> String:
-  Info{_, reason, _, _} = info
-  reason
-
-def branch(info: Info) -> String:
-  Info{name, _, _, _} = info
-  name
-
-def assess(idle: Bool, attached: Bool, commits: Bool, +status: Output) -> String:
+def assess(idle: Bool, attached: Bool, commits: Bool, +status: Output) -> G.Check:
   match idle attached commits:
     case False{} _ _:
-      "git_in_progress"
+      G.Ineligible{G.GitInProgress{}}
     case True{} False{} _:
-      "detached_head"
+      G.Ineligible{G.DetachedHead{}}
     case True{} True{} False{}:
-      "missing_commit"
+      G.Ineligible{G.MissingCommit{}}
     case True{} True{} True{}:
-      Bool.pick(String, ok(status), Bool.pick(String, String.is_empty(text(status)), "", "dirty_checkout"), "git_failed")
+      Bool.pick(G.Check, ok(status), Bool.pick(G.Check, String.is_empty(text(status)), G.Eligible{}, G.Ineligible{G.DirtyCheckout{}}), G.Ineligible{G.GitFailed{}})
 
-def inspect(+path: String, base: String) -> C.TaskIO(Info):
-  do C.TaskIO<Info>:
+def inspect(+path: String, base: String) -> C.TaskIO(G.Info):
+  do C.TaskIO<G.Info>:
     idle : Bool <- quiet(path)
     ref : Output <- git(path, ["symbolic-ref", "--quiet", "HEAD"])
     +target : String = line(ref)
     +head : Output <- git(path, ["rev-parse", "--verify", "HEAD^{commit}"])
     +first : Output <- git(path, ["rev-parse", "--verify", "refs/heads/" ++ base ++ "^{commit}"])
     files : Output <- git(path, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none"])
-    return Info{String.drop(target, 11n), assess(idle, String.starts_with(target, "refs/heads/"),
+    return G.Info{String.drop(target, 11n), assess(idle, String.starts_with(target, "refs/heads/"),
       ok(head) && ok(first), files), line(head), line(first)}

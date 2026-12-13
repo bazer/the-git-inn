@@ -14,11 +14,13 @@ test:
 	$(BEND) PROOF.bend
 	$(BEND) SYNC_PROOF.bend
 	$(BEND) tests.bend
+	$(BEND) tests/cleanup.bend
 
 verify:
 	$(BEND) PROOF.bend --verdict
 	$(BEND) SYNC_PROOF.bend --verdict
 	$(BEND) tests.bend
+	$(BEND) tests/cleanup.bend
 
 demo:
 	$(BEND) example.bend

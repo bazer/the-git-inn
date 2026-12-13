@@ -1,29 +1,26 @@
 import Base
+import ./readiness.bend as G
 import ./pool.bend as P
 import ./registry.bend as R
 import ./local.bend as Git
-import ./remote.bend as Remote
 import ./sync.bend as Sync
 import ./db.bend as D
 import ./leases.bend as L
 import ./common.bend as C
 
-def inspect(db: U32, name: String, +path: String, config: Remote.Config, accessible: Bool) -> C.TaskIO(Sync.Snapshot):
-  match accessible:
-    case False{}:
-      C.TaskIO.pure(Sync.Snapshot, Sync.unavailable("unavailable"))
-    case True{}:
-      do C.TaskIO<Sync.Snapshot>:
-        +gate : U32 <- D.open(R.marker(path))
-        id : String <- R.pool_id(db)
-        +issue : String <- R.binding(gate, id, name)
-        D.close(gate)
-        Bool.pick(C.TaskIO(Sync.Snapshot), String.is_empty(issue), Sync.inspect(path, config), C.TaskIO.pure(Sync.Snapshot, Sync.unavailable(issue)))
+def inspect(path: String, config: G.Config, gate: R.Gate) -> C.TaskIO(G.Snapshot):
+  match gate:
+    case R.Refused{reason}:
+      C.TaskIO.pure(G.Snapshot, Sync.unavailable(G.Ineligible{reason}))
+    case R.Opened{handle}:
+      do C.TaskIO<G.Snapshot>:
+        D.close(handle)
+        Sync.inspect(path, config)
 
-def status_json(+db: U32, +name: String, show: Bool, threshold: Nat, config: Remote.Config, +s: Sync.Snapshot, files: String) -> C.TaskIO(String):
-  Sync.Snapshot{Git.Info{branch, _, head, base_head}, Remote.Tracking{_, upstream, tip, ahead, behind}} = s
+def status_json(+db: U32, +name: String, show: Bool, threshold: Nat, config: G.Config, +s: G.Snapshot, files: String) -> C.TaskIO(String):
+  G.Snapshot{G.Info{branch, _, head, base_head}, G.Tracking{_, upstream, tip, ahead, behind}} = s
   do C.TaskIO<String>:
-    problem : String = Sync.ready(s, config)
+    problem : String = G.code(G.ready(s, config))
     D.exec(db, "BEGIN")
     now : Nat <- D.now(db)
     state : P.State <- L.read(db, name)
@@ -52,9 +49,10 @@ def changed_files(path: String, needed: Bool) -> C.TaskIO(String):
 def status_row(+db: U32, checkout: R.Checkout, show: Bool, threshold: Nat, details: Bool) -> C.TaskIO(String):
   R.Checkout{+name, +path, +config} = checkout
   do C.TaskIO<String>:
-    accessible : Bool <- R.accessible(path)
-    +s : Sync.Snapshot <- inspect(db, name, path, config, accessible)
-    files : String <- changed_files(path, details && String.eq(Sync.clean(s), "dirty_checkout"))
+    id : String <- R.pool_id(db)
+    gate : R.Gate <- R.gate(path, id, name, False{})
+    +s : G.Snapshot <- inspect(path, config, gate)
+    files : String <- changed_files(path, details && G.dirty(G.clean(s)))
     status_json(db, name, show, threshold, config, s, files)
 
 def rows(xs: +List<String>, +db: U32, +show: Bool, +threshold: Nat, +details: Bool) -> C.TaskIO(+List<String>):
@@ -104,7 +102,7 @@ def doctor(+db: U32) -> C.TaskIO(String):
       ++ "UNION ALL SELECT 'foreign_key' FROM pragma_foreign_key_check "
       ++ "UNION ALL SELECT (value->>'checkout')||' '||(value->>'status')||' '||coalesce(value->>'$.lease.error',value->>'note','') "
       ++ "FROM json_each(?1) WHERE value->>'status' IN ('blocked','claiming','releasing','unavailable') "
-      ++ "OR value->>'note' IN ('unavailable','binding_incomplete','binding_changed','remote_changed','upstream_invalid','base_ahead','git_failed') "
+      ++ "OR value->>'note' IN ('unavailable','busy','binding_incomplete','binding_changed','remote_changed','upstream_invalid','base_ahead','git_failed') "
       ++ "UNION ALL SELECT (value->>'checkout')||' stale' FROM json_each(?1) WHERE value->>'stale')", [state])
     +ok : Bool = String.eq(issues, "[]")
     report : String <- D.scalar(db, "SELECT json_object('healthy',json(?),'issues',json(?),'name',name,'root',root,"

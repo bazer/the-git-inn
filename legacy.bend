@@ -77,9 +77,11 @@ def check_marker(path: String, pool: String, name: String, exists: Bool) -> C.Ta
     case True{}:
       do C.TaskIO<Unit>:
         +gate : U32 <- R.connect(R.marker(path))
-        tables : String <- D.scalar(gate, "SELECT name FROM sqlite_master WHERE name='binding'", [])
-        ours : Bool <- Bool.pick(C.TaskIO(Bool), String.is_empty(tables), C.TaskIO.pure(Bool, True{}), R.belongs(gate, pool, name))
-        D.close(gate)
+        ours : Bool <- C.finally(Bool, (do C.TaskIO<Bool>:
+          tables : String <- D.scalar(gate, "SELECT name FROM sqlite_master WHERE name='binding'", [])
+          ours : Bool <- Bool.pick(C.TaskIO(Bool), String.is_empty(tables), C.TaskIO.pure(Bool, True{}), R.belongs(gate, pool, name))
+          return ours
+        ), D.close(gate))
         C.require(ours, 3, "checkout_registered", "Checkout belongs to another pool.")
 
 def inspect(+db: U32, +path: String, +name: String, +remote: String, present: Bool) -> C.TaskIO(Unit):
@@ -121,11 +123,13 @@ def bind_all(+db: U32, names: +List<String>) -> C.TaskIO(Unit):
         usable : Bool <- Git.independent(path)
         C.usage(usable, "Checkout changed during import.")
         +gate : U32 <- R.connect(R.marker(path))
-        locked : Bool <- D.try_lock(gate)
-        C.require(locked, 3, "busy", "Checkout is in use.")
-        R.bind_checkout(db, gate, name)
-        D.exec(gate, "COMMIT")
-        D.close(gate)
+        C.finally(Unit, (do C.TaskIO<Unit>:
+          locked : Bool <- D.try_lock(gate)
+          C.require(locked, 3, "busy", "Checkout is in use.")
+          R.bind_checkout(db, gate, name)
+          D.exec(gate, "COMMIT")
+          return Unit{}
+        ), D.close(gate))
         bind_all(db, rest)
 
 def validate(+db: U32, +repo: String) -> C.TaskIO(Unit):
@@ -211,10 +215,15 @@ def content(pair: File & Result<&1, &1, U32 & String, String>) -> C.TaskIO(Strin
 
 def read_sized(pair: File & Result<&1, &1, U32 & String, U32>) -> C.TaskIO(String):
   (file, result) = pair
-  do C.TaskIO<String>:
-    size : U32 <- C.checked(U32, result, "Cannot determine legacy file size.")
-    data : File & Result<&1, &1, U32 & String, String> <- C.lift(File & Result<&1, &1, U32 & String, String>, File.read(file, size))
-    content(data)
+  match result:
+    case Fail{_}:
+      do C.TaskIO<String>:
+        C.lift(Unit, File.close(file))
+        C.fail(String, 1, "io_error", "Cannot determine legacy file size.")
+    case Done{size}:
+      do C.TaskIO<String>:
+        data : File & Result<&1, &1, U32 & String, String> <- C.lift(File & Result<&1, &1, U32 & String, String>, File.read(file, size))
+        content(data)
 
 def read(path: String) -> C.TaskIO(String):
   do C.TaskIO<String>:

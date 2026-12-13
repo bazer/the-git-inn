@@ -96,15 +96,15 @@ Keep fixes separate from directory moves. Introduce the small parts of
 
 ## 6B — Make error handling predictable
 
-- [ ] Introduce typed results for Git failures and checkout availability.
+- [x] Introduce typed results for Git failures and checkout availability.
   Start with [sync.bend](sync.bend) and [service.bend](service.bend).
   Replace empty-string success values and repeated string comparisons with
   explicit cases. Preserve codes such as `dirty_checkout`, `remote_changed`
   and `base_ahead` when writing JSON and storing errors in SQLite.
-- [ ] Move process termination out of [shared helpers](common.bend). Let the
+- [x] Move process termination out of [shared helpers](common.bend). Let the
   code that owns a transaction, lock or terminal restore it before returning
   an error. Let [main.bend](main.bend) choose the exit code and output stream.
-- [ ] Test failures before and after the first commit and during cleanup.
+- [x] Test failures before and after the first commit and during cleanup.
   Verify that a subsequent process can acquire the lock, a saved reservation
   remains recoverable and the original diagnostic survives cleanup.
 

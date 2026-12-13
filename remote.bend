@@ -1,13 +1,11 @@
 import Base
+import ./readiness.bend as G
 import ./common.bend as C
 import ./local.bend as Git
 
 # An empty remote means a local-only repo. Never put a URL in this value.
-type Config is Data:
-  Config{base: String, remote: String, identity: String}
-
-def base(config: Config) -> String:
-  Config{branch, _, _} = config
+def base(config: G.Config) -> String:
+  G.Config{branch, _, _} = config
   branch
 
 def upstream(remote: String, branch: String) -> String:
@@ -75,33 +73,30 @@ def identity(+path: String, remote: String) -> C.TaskIO(String):
         +url : String = Git.line(r)
         digest(url, path, Bool.not(String.is_empty(url) || String.contains(url, "\n") || String.contains(url, "\r")))
 
-type Tracking is Data:
-  Tracking{problem: String, upstream: String, tip: String, ahead: String, behind: String}
+def unknown(reason: G.Check) -> G.Tracking:
+  G.Tracking{reason, "", "", "", ""}
 
-def unknown(reason: String) -> Tracking:
-  Tracking{reason, "", "", "", ""}
-
-def distance(ref: String, tip: String, fields: +List<String>) -> Tracking:
+def distance(ref: String, tip: String, fields: +List<String>) -> G.Tracking:
   match fields:
     case +ahead <> behind <> Nil{}:
-      reason = Bool.pick(String, String.eq(ahead, "0"), "", "base_ahead")
-      Tracking{reason, ref, tip, ahead, behind}
+      reason = Bool.pick(G.Check, String.eq(ahead, "0"), G.Eligible{}, G.Ineligible{G.BaseAhead{}})
+      G.Tracking{reason, ref, tip, ahead, behind}
     case _:
-      unknown("upstream_invalid")
+      unknown(G.Ineligible{G.UpstreamInvalid{}})
 
-def compare(path: String, local: String, +ref: String, +tip: String, valid: Bool) -> C.TaskIO(Tracking):
+def compare(path: String, local: String, +ref: String, +tip: String, valid: Bool) -> C.TaskIO(G.Tracking):
   match valid:
     case False{}:
-      C.TaskIO.pure(Tracking, unknown("upstream_invalid"))
+      C.TaskIO.pure(G.Tracking, unknown(G.Ineligible{G.UpstreamInvalid{}}))
     case True{}:
-      do C.TaskIO<Tracking>:
+      do C.TaskIO<G.Tracking>:
         counts : Git.Output <- Git.git(path, ["rev-list", "--left-right", "--count", local ++ "..." ++ tip])
         return distance(ref, tip, String.split(Git.line(counts), '\t'))
 
 # Check the actual mapping in addition to the configured remote and merge
 # ref. Reject symbolic destinations before writing the tracking ref.
-def tracking(+path: String, +branch: String, +name: String, +local: String) -> C.TaskIO(Tracking):
-  do C.TaskIO<Tracking>:
+def tracking(+path: String, +branch: String, +name: String, +local: String) -> C.TaskIO(G.Tracking):
+  do C.TaskIO<G.Tracking>:
     +source : String = "refs/heads/" ++ branch
     +ref : String = upstream(name, branch)
     remote : Git.Output <- Git.git(path, ["config", "--get-all", "branch." ++ branch ++ ".remote"])
@@ -116,12 +111,12 @@ def tracking(+path: String, +branch: String, +name: String, +local: String) -> C
       && Bool.not(String.is_empty(tip) || String.is_empty(local))
     compare(path, local, ref, tip, valid)
 
-def inspect(+path: String, local: String, config: Config) -> C.TaskIO(Tracking):
+def inspect(+path: String, local: String, config: G.Config) -> C.TaskIO(G.Tracking):
   match config:
-    case Config{_, "", _}:
-      C.TaskIO.pure(Tracking, unknown(""))
-    case Config{branch, +name, expected}:
-      do C.TaskIO<Tracking>:
+    case G.Config{_, "", _}:
+      C.TaskIO.pure(G.Tracking, unknown(G.Eligible{}))
+    case G.Config{branch, +name, expected}:
+      do C.TaskIO<G.Tracking>:
         +actual : String <- identity(path, name)
         valid : Bool = Bool.not(String.is_empty(actual)) && String.eq(actual, expected)
-        Bool.pick(C.TaskIO(Tracking), valid, tracking(path, branch, name, local), C.TaskIO.pure(Tracking, unknown("remote_changed")))
+        Bool.pick(C.TaskIO(G.Tracking), valid, tracking(path, branch, name, local), C.TaskIO.pure(G.Tracking, unknown(G.Ineligible{G.RemoteChanged{}})))

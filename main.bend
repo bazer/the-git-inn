@@ -191,9 +191,7 @@ def dispatch(+a: A.Args, path: String, words: +List<String>, show_help: Bool, ve
     case args _ _:
       do C.TaskIO<String>:
         +db : U32 <- Discovery.open(path, A.has(a, "--dry-run"))
-        out : String <- command(db, a, args)
-        D.close(db)
-        return out
+        C.finally(String, command(db, a, args), D.close(db))
 
 def execute() -> C.TaskIO(String):
   do C.TaskIO<String>:

@@ -3,8 +3,8 @@ import ./common.bend as C
 # bend-kit-sqlite 0.1.0.2
 import 0x541e18196d74b5837e33acb4d6c3db64/sqlite.bend as S
 
-# A CLI invocation is a single process. Any fatal error terminates the
-# invocation and SQLite rolls back its open transactions on disconnect.
+# Always finalize statements before closing their connection. Closing a
+# connection rolls back any unfinished transaction, including a preview.
 def error(-A: Type, code: U32) -> C.TaskIO(A):
   match code:
     case 5:
@@ -42,7 +42,7 @@ def bind_all(args: List<String>, +stmt: U32, +index: U32) -> C.TaskIO(Unit):
 def prepare(db: U32, sql: String, args: List<String>) -> C.TaskIO(U32):
   do C.TaskIO<U32>:
     +stmt : U32 <- run(U32, S.stmt.prepare(db, sql))
-    bind_all(args, stmt, 1)
+    C.on_error(Unit, bind_all(args, stmt, 1), run(Unit, S.stmt.finalize(stmt)))
     return stmt
 
 def step(stmt: U32) -> C.TaskIO(Bool):
@@ -54,8 +54,8 @@ def finalize(stmt: U32) -> C.TaskIO(Unit):
 def execute(db: U32, sql: String, args: List<String>) -> C.TaskIO(Unit):
   do C.TaskIO<Unit>:
     +stmt : U32 <- prepare(db, sql, args)
-    row : Bool <- step(stmt)
-    finalize(stmt)
+    row : Bool <- C.finally(Bool, step(stmt), finalize(stmt))
+    return Unit{}
 
 def exec(db: U32, sql: String) -> C.TaskIO(Unit):
   execute(db, sql, [])
@@ -74,10 +74,11 @@ def columns(n: Nat, +stmt: U32, +index: U32) -> C.TaskIO(List<String>):
 def row(db: U32, sql: String, args: List<String>, width: Nat) -> C.TaskIO(List<String>):
   do C.TaskIO<List<String>>:
     +stmt : U32 <- prepare(db, sql, args)
-    found : Bool <- step(stmt)
-    values : List<String> <- columns(Bool.pick(Nat, found, width, 0n), stmt, 0)
-    finalize(stmt)
-    return values
+    C.finally(List<String>, (do C.TaskIO<List<String>>:
+      found : Bool <- step(stmt)
+      values : List<String> <- columns(Bool.pick(Nat, found, width, 0n), stmt, 0)
+      return values
+    ), finalize(stmt))
 
 def scalar_value(values: List<String>) -> String:
   match values:

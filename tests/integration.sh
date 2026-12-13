@@ -99,7 +99,11 @@ echo 'PASS ignored file survives conflicting branch switch'
 
 before=$(sql 'SELECT count(*) FROM events')
 sql "CREATE TRIGGER reject_event BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT,'forced'); END;"
+# SQLite also reports the aborted step during finalization. The original
+# diagnostic survives and the checkout can be locked again immediately.
 expect_error 1 sqlite_error claim c1 --task rollback
+jq -e '.error.message | startswith("SQLite failed")' err >/dev/null
+sqlite3 c1/.git/repo-pool-bend.db 'BEGIN IMMEDIATE; ROLLBACK;'
 sql 'DROP TRIGGER reject_event'
 [[ $(sql 'SELECT count(*) FROM leases') == 0 && $(sql 'SELECT count(*) FROM events') == "$before" ]]
 token=$("$cli" claim c1 --task rollback | jq -er .token)

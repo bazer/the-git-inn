@@ -51,15 +51,15 @@ def read_rows(fuel: Nat, +stmt: U32, acc: +List<F.Row>, found: Bool) -> C.TaskIO
         more : Bool <- D.step(stmt)
         read_rows(n, stmt, row <> acc, more)
     case _ _:
-      do C.TaskIO<+List<F.Row>>:
-        D.finalize(stmt)
-        return List.reverse(&2, F.Row, acc)
+      C.TaskIO.pure(+List<F.Row>, List.reverse(&2, F.Row, acc))
 
 def rows(db: U32, history: Bool, json: String) -> C.TaskIO(+List<F.Row>):
   do C.TaskIO<+List<F.Row>>:
     +stmt : U32 <- D.prepare(db, "SELECT " ++ projection(history) ++ ",value FROM json_each(?)", [json])
-    first : Bool <- D.step(stmt)
-    read_rows(4294967295n, stmt, [], first)
+    C.finally(+List<F.Row>, (do C.TaskIO<+List<F.Row>>:
+      first : Bool <- D.step(stmt)
+      read_rows(4294967295n, stmt, [], first)
+    ), D.finalize(stmt))
 
 def pretty(+db: U32, entries: +List<F.Row>) -> C.TaskIO(String):
   match entries:

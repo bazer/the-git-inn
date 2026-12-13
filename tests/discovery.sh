@@ -90,3 +90,21 @@ jq -e '.issues==["lost unavailable binding_incomplete"]' report >/dev/null
 expect_error 3 checkout_registered --pool "$pool" checkout add backend rooms/lost
 "$cli" doctor | jq -e '.healthy' >/dev/null
 echo 'PASS isolated incomplete marker and in-place registration retry'
+
+python3 - "$cli" "rooms/lost/$marker" <<'PYTHON'
+import json
+import sqlite3
+import subprocess
+import sys
+
+cli, marker = sys.argv[1:]
+with sqlite3.connect(marker) as lock:
+    lock.execute("BEGIN EXCLUSIVE")
+    status = json.loads(subprocess.check_output([cli, "status", "--json"]))
+    assert status[0]["note"] == "busy" and status[1]["status"] == "claimed"
+    result = subprocess.run([cli, "claim", "lost", "--task", "busy"], capture_output=True)
+    assert result.returncode == 3 and json.loads(result.stderr)["error"]["code"] == "busy"
+    lock.rollback()
+PYTHON
+"$cli" doctor | jq -e '.healthy' >/dev/null
+echo 'PASS an exclusive marker lock is temporary and local to its checkout'

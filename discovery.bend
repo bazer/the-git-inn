@@ -24,10 +24,12 @@ def verify(path: String, fields: List<String>) -> C.TaskIO(U32):
       do C.TaskIO<U32>:
         C.require(String.starts_with(root, "/"), 2, "binding_invalid", "Invalid pool root in checkout marker.")
         +db : U32 <- R.open(root)
-        match_found : String <- D.scalar(db, "SELECT 'yes' FROM settings s,checkouts c "
-          ++ "WHERE s.root=? AND s.id=? AND c.name=? AND c.path=?", [root, id, name, path])
-        C.require(String.eq(match_found, "yes"), 2, "binding_invalid", "Checkout marker does not match the pool.")
-        return db
+        C.on_error(U32, (do C.TaskIO<U32>:
+          match_found : String <- D.scalar(db, "SELECT 'yes' FROM settings s,checkouts c "
+            ++ "WHERE s.root=? AND s.id=? AND c.name=? AND c.path=?", [root, id, name, path])
+          C.require(String.eq(match_found, "yes"), 2, "binding_invalid", "Checkout marker does not match the pool.")
+          return db
+        ), D.close(db))
     case _:
       C.fail(U32, 2, "binding_invalid", "Incomplete checkout marker.")
 
@@ -42,10 +44,12 @@ def from_checkout() -> C.TaskIO(U32):
     safe : Bool <- R.accessible(path)
     C.require(safe, 2, "binding_invalid", "Invalid checkout or marker.")
     +gate : U32 <- R.connect(file)
-    located : String <- D.scalar(gate, "SELECT name FROM sqlite_master WHERE type='table' AND name='location'", [])
-    C.require(String.eq(located, "location"), 2, "pool_location_missing", "Use --pool and repeat checkout add to update the marker.")
-    fields : List<String> <- D.row(gate, "SELECT root,pool_id,checkout FROM location JOIN binding USING(singleton) WHERE singleton=1", [], 3n)
-    D.close(gate)
+    fields : List<String> <- C.finally(List<String>, (do C.TaskIO<List<String>>:
+      located : String <- D.scalar(gate, "SELECT name FROM sqlite_master WHERE type='table' AND name='location'", [])
+      C.require(String.eq(located, "location"), 2, "pool_location_missing", "Use --pool and repeat checkout add to update the marker.")
+      result : List<String> <- D.row(gate, "SELECT root,pool_id,checkout FROM location JOIN binding USING(singleton) WHERE singleton=1", [], 3n)
+      return result
+    ), D.close(gate))
     verify(path, fields)
 
 def locate(path: String) -> C.TaskIO(U32):
@@ -61,6 +65,8 @@ def locate(path: String) -> C.TaskIO(U32):
 def open(path: String, preview: Bool) -> C.TaskIO(U32):
   do C.TaskIO<U32>:
     +db : U32 <- locate(path)
-    v : String <- R.version(db)
-    R.migrate(db, v, preview)
-    return db
+    C.on_error(U32, (do C.TaskIO<U32>:
+      v : String <- R.version(db)
+      R.migrate(db, v, preview)
+      return db
+    ), D.close(db))

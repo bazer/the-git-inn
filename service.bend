@@ -1,10 +1,10 @@
 import Base
+import ./readiness.bend as G
 import ./pool.bend as P
 import ./registry.bend as R
 import ./db.bend as D
 import ./leases.bend as L
 import ./common.bend as C
-import ./remote.bend as Remote
 import ./sync.bend as Sync
 
 type Job is Data:
@@ -44,16 +44,16 @@ def decide(job: Job, auto: Bool, name: String, +before: P.State, key: P.Credenti
     case Release{} _:
       P.act(before, key, P.BeginRelease{}, now)
 
-def preflight(job: Job, path: String, +config: Remote.Config) -> C.TaskIO(String):
+def preflight(job: Job, path: String, +config: G.Config) -> C.TaskIO(G.Check):
   match job:
     case Release{}:
-      C.TaskIO.pure(String, "")
+      C.TaskIO.pure(G.Check, G.Eligible{})
     case Heartbeat{}:
-      C.TaskIO.pure(String, "")
+      C.TaskIO.pure(G.Check, G.Eligible{})
     case _:
-      do C.TaskIO<String>:
-        checked : Sync.Snapshot <- Sync.inspect(path, config)
-        return Sync.ready(checked, config)
+      do C.TaskIO<G.Check>:
+        checked : G.Snapshot <- Sync.inspect(path, config)
+        return G.ready(checked, config)
 
 def is_release(op: P.Operation) -> Bool:
   match op:
@@ -72,38 +72,38 @@ def result_json(db: U32, name: String, op: P.Operation, success: Bool, head: Str
     case P.Release{} False{}:
       C.TaskIO.pure(String, "")
 
-def report(op: P.Operation, reason: String, json: String) -> C.TaskIO(String):
+def report(op: P.Operation, reason: G.Check, json: String) -> C.TaskIO(String):
   match op reason:
-    case _ "":
+    case _ G.Eligible{}:
       C.TaskIO.pure(String, json)
     case P.Claim{} error:
       C.abort(String, 4, "{\"error\":{\"code\":\"claim_blocked\",\"message\":\"Reservation retained. Recover the claim.\","
-        ++ "\"details\":{\"reason\":\"" ++ error ++ "\",\"reservation\":" ++ json ++ "}}}")
+        ++ "\"details\":{\"reason\":\"" ++ G.code(error) ++ "\",\"reservation\":" ++ json ++ "}}}")
     case P.Release{} error:
       C.abort(String, 4, "{\"error\":{\"code\":\"release_blocked\",\"message\":\"Reservation retained. Inspect status and retry release.\","
-        ++ "\"details\":{\"reason\":\"" ++ error ++ "\"}}}")
+        ++ "\"details\":{\"reason\":\"" ++ G.code(error) ++ "\"}}}")
 
 # The checkout gate remains locked, but the pool writer lock is free while
 # Git runs. Reload the persisted lease before applying the internal result.
-def finish(+db: U32, +name: String, key: P.Credentials, +op: P.Operation, result: Sync.Outcome) -> C.TaskIO(String):
-  Sync.Outcome{+reason, +head} = result
+def finish(+db: U32, +name: String, key: P.Credentials, +op: P.Operation, result: G.Outcome) -> C.TaskIO(String):
+  G.Outcome{+reason, +head} = result
   do C.TaskIO<String>:
-    +success : Bool = String.is_empty(reason)
+    +success : Bool = G.ok(reason)
     D.exec(db, "BEGIN IMMEDIATE")
     before : P.State <- L.read(db, name)
     +at : Nat <- D.now(db)
     outcome : P.ResultOfSync = Bool.pick(P.ResultOfSync, success, P.Success{}, P.Failure{})
-    L.apply(db, name, at, P.act(before, key, P.Finish{op, outcome}, at), reason, head)
+    L.apply(db, name, at, P.act(before, key, P.Finish{op, outcome}, at), G.code(reason), head)
     out : String <- result_json(db, name, op, success, head)
     D.exec(db, "COMMIT")
     report(op, reason, out)
 
-def complete(db: U32, name: String, path: String, config: Remote.Config, key: P.Credentials, +op: P.Operation) -> C.TaskIO(String):
+def complete(db: U32, name: String, path: String, config: G.Config, key: P.Credentials, +op: P.Operation) -> C.TaskIO(String):
   do C.TaskIO<String>:
-    result : Sync.Outcome <- Sync.run(path, config, is_release(op))
+    result : G.Outcome <- Sync.run(path, config, is_release(op))
     finish(db, name, key, op, result)
 
-def committed(db: U32, name: String, path: String, config: Remote.Config, key: P.Credentials, job: Job) -> C.TaskIO(String):
+def committed(db: U32, name: String, path: String, config: G.Config, key: P.Credentials, job: Job) -> C.TaskIO(String):
   match job:
     case Heartbeat{}:
       L.output(db, name, False{})
@@ -121,8 +121,8 @@ def skip(decision: P.Decision, auto: Bool) -> Bool:
     case _:
       False{}
 
-def persist(+db: U32, +name: String, path: String, config: Remote.Config, key: P.Credentials,
-            job: Job, now: Nat, skip_it: Bool, decision: P.Decision, problem: String) -> C.TaskIO(String):
+def persist(+db: U32, +name: String, path: String, config: G.Config, key: P.Credentials,
+            job: Job, now: Nat, skip_it: Bool, decision: P.Decision, problem: G.Check) -> C.TaskIO(String):
   match skip_it decision:
     case True{} _:
       do C.TaskIO<String>:
@@ -130,74 +130,58 @@ def persist(+db: U32, +name: String, path: String, config: Remote.Config, key: P
         return ""
     case False{} P.Rejected{P.NotReady{}}:
       C.abort(String, 4, "{\"error\":{\"code\":\"not_ready\",\"message\":\"Checkout is not ready. Inspect status.\","
-        ++ "\"details\":{\"reason\":\"" ++ problem ++ "\"}}}")
+        ++ "\"details\":{\"reason\":\"" ++ G.code(problem) ++ "\"}}}")
     case False{} accepted:
       do C.TaskIO<String>:
         L.apply(db, name, now, accepted, "", "")
         D.exec(db, "COMMIT")
         committed(db, name, path, config, key, job)
 
-def start(+db: U32, +name: String, +path: String, +config: Remote.Config, +key: P.Credentials,
+def start(+db: U32, +name: String, +path: String, +config: G.Config, +key: P.Credentials,
           +job: Job, +auto: Bool, initial: P.Decision) -> C.TaskIO(String):
   match initial:
     case P.Rejected{reason}:
       L.reject(String, reason)
     case P.Applied{_, _}:
       do C.TaskIO<String>:
-        +problem : String <- preflight(job, path, config)
-        ready : Bool = String.is_empty(problem)
+        +problem : G.Check <- preflight(job, path, config)
+        ready : Bool = G.ok(problem)
         D.exec(db, "BEGIN IMMEDIATE")
         before : P.State <- L.read(db, name)
         +at : Nat <- D.now(db)
         +decision : P.Decision = decide(job, auto, name, before, key, at, ready)
         persist(db, name, path, config, key, job, at, skip(decision, auto), decision, problem)
 
-def locked(+db: U32, +name: String, path: String, config: Remote.Config, +key: P.Credentials, +job: Job, +auto: Bool) -> C.TaskIO(String):
+def locked(+db: U32, +name: String, path: String, config: G.Config, +key: P.Credentials, +job: Job, +auto: Bool) -> C.TaskIO(String):
   do C.TaskIO<String>:
     before : P.State <- L.read(db, name)
     +d : P.Decision = decide(job, auto, name, before, key, 0n, True{})
     Bool.pick(C.TaskIO(String), skip(d, auto), C.TaskIO.pure(String, ""), start(db, name, path, config, key, job, auto, d))
 
-def unavailable(auto: Bool, busy: Bool) -> C.TaskIO(String):
-  match auto busy:
+def unavailable(auto: Bool, reason: G.Reason) -> C.TaskIO(String):
+  match auto reason:
     case True{} _:
       C.TaskIO.pure(String, "")
-    case False{} True{}:
+    case False{} G.Busy{}:
       C.fail(String, 3, "busy", "Another operation is using this checkout.")
-    case False{} False{}:
+    case False{} _:
       C.fail(String, 4, "unavailable", "Checkout or pool binding is missing or changed.")
 
-def with_gate(+db: U32, +gate: U32, +name: String, path: String, config: Remote.Config,
-              key: P.Credentials, job: Job, +auto: Bool, acquired: Bool) -> C.TaskIO(String):
-  match acquired:
-    case False{}:
-      unavailable(auto, True{})
-    case True{}:
-      do C.TaskIO<String>:
-        id : String <- R.pool_id(db)
-        ours : Bool <- R.belongs(gate, id, name)
-        out : String <- Bool.pick(C.TaskIO(String), ours, locked(db, name, path, config, key, job, auto), unavailable(auto, False{}))
-        D.exec(gate, "ROLLBACK")
-        return out
+def with_gate(db: U32, name: String, path: String, config: G.Config,
+              key: P.Credentials, job: Job, auto: Bool, gate: R.Gate) -> C.TaskIO(String):
+  match gate:
+    case R.Refused{reason}:
+      unavailable(auto, reason)
+    case R.Opened{+handle}:
+      C.finally(String, locked(db, name, path, config, key, job, auto),
+        C.finally(Unit, D.exec(handle, "ROLLBACK"), D.close(handle)))
 
-def attempt(db: U32, name: String, +path: String, config: Remote.Config, key: P.Credentials,
-            job: Job, auto: Bool, accessible: Bool) -> C.TaskIO(String):
-  match accessible:
-    case False{}:
-      unavailable(auto, False{})
-    case True{}:
-      do C.TaskIO<String>:
-        +gate : U32 <- D.open(R.marker(path))
-        acquired : Bool <- D.try_lock(gate)
-        out : String <- with_gate(db, gate, name, path, config, key, job, auto, acquired)
-        D.close(gate)
-        return out
-
-def candidate(db: U32, checkout: R.Checkout, key: P.Credentials, job: Job, auto: Bool) -> C.TaskIO(String):
-  R.Checkout{name, +path, config} = checkout
+def candidate(+db: U32, checkout: R.Checkout, key: P.Credentials, job: Job, auto: Bool) -> C.TaskIO(String):
+  R.Checkout{+name, +path, config} = checkout
   do C.TaskIO<String>:
-    accessible : Bool <- R.accessible(path)
-    attempt(db, name, path, config, key, job, auto, accessible)
+    id : String <- R.pool_id(db)
+    gate : R.Gate <- R.gate(path, id, name, True{})
+    with_gate(db, name, path, config, key, job, auto, gate)
 
 def search(xs: +List<String>, +db: U32, +key: P.Credentials, +job: Job) -> C.TaskIO(String):
   match xs:

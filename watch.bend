@@ -218,14 +218,18 @@ def poll(fuel: Nat, +device: String, +deadline: Nat, +cap: Nat, +shape: Size) ->
         again : Bool = String.is_empty(key) && Nat.is_lt(now, deadline) && Bool.not(resized(shape, size(current, cap)))
         Bool.pick(C.TaskIO(String), again, poll(n, device, deadline, cap, shape), C.TaskIO.pure(String, key))
 
+def restore(device: String, saved: String) -> C.TaskIO(Unit):
+  do C.TaskIO<Unit>:
+    restored : Git.Output <- Git.run("stty", ["-F", device, saved])
+    C.require(Git.ok(restored), 1, "terminal_error", "Cannot restore terminal input.")
+
 def input(term: Terminal, shape: Size) -> C.TaskIO(String):
   Terminal{+device, saved, cap, _, interval, _} = term
   do C.TaskIO<String>:
     now : Nat <- C.lift(Nat, IO.now())
     raw : Git.Output <- Git.run("stty", ["-F", device, "-echo", "-icanon", "-isig", "min", "0", "time", "1"])
-    key : String <- Bool.pick(C.TaskIO(String), Git.ok(raw), poll(100000n, device, Nat.add(now, interval), cap, shape), C.TaskIO.pure(String, "\u{3}"))
-    restored : Git.Output <- Git.run("stty", ["-F", device, saved])
-    return Bool.pick(String, Git.ok(restored), key, "\u{3}")
+    C.finally(String, Bool.pick(C.TaskIO(String), Git.ok(raw),
+      poll(100000n, device, Nat.add(now, interval), cap, shape), C.TaskIO.pure(String, "\u{3}")), restore(device, saved))
 
 type Frame is Data:
   Frame{cursor: Cursor, key: String}
