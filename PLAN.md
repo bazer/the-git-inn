@@ -110,16 +110,16 @@ Keep fixes separate from directory moves. Introduce the small parts of
 
 ## 6C — Separate persistence from decisions
 
-- [ ] Extract the mapping between a reservation phase and the `state` and
+- [x] Extract the mapping between a reservation phase and the `state` and
   `operation` columns from [leases.bend](leases.bend). Use the same functions
   in the production reader, writer and proofs. Keep the mapping independent
   of the SQLite binding so BendTT can check it.
-- [ ] Separate schema creation and numbered upgrades from
+- [x] Separate schema creation and numbered upgrades from
   [registry.bend](registry.bend). Compare fresh databases with databases
   upgraded from versions 1, 2 and 3 to version 4. Check columns, defaults, constraints,
   indexes, foreign keys, active leases and event ordering. Preserve the
   rollback of schema changes during `import --dry-run`.
-- [ ] Share the decision to skip a candidate or stop searching between
+- [x] Share the decision to skip a candidate or stop searching between
   [the model](pool.bend) and [the CLI](service.bend). Today the CLI calls
   `P.auto` on one candidate at a time and separately decides when to continue.
   Keep the lock and state recheck for each candidate. Test that a failed

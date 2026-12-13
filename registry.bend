@@ -1,4 +1,5 @@
 import Base
+import ./schema.bend as Schema
 import ./readiness.bend as G
 import ./db.bend as D
 import ./common.bend as C
@@ -6,89 +7,19 @@ import ./local.bend as Git
 import ./remote.bend as Remote
 import ./zone.bend as Zone
 
-def schema(+db: U32) -> C.TaskIO(Unit):
-  do C.TaskIO<Unit>:
-    D.exec(db, "CREATE TABLE settings(singleton INTEGER PRIMARY KEY CHECK(singleton=1), id TEXT UNIQUE NOT NULL, root TEXT NOT NULL, name TEXT NOT NULL)")
-    D.exec(db, "CREATE TABLE repositories(name TEXT PRIMARY KEY NOT NULL, base_branch TEXT NOT NULL)")
-    D.exec(db, "CREATE TABLE checkouts(name TEXT PRIMARY KEY NOT NULL, repository TEXT NOT NULL REFERENCES repositories(name), path TEXT UNIQUE NOT NULL)")
-    D.exec(db, "CREATE TABLE leases(checkout TEXT PRIMARY KEY NOT NULL REFERENCES checkouts(name), "
-      ++ "reservation_id TEXT NOT NULL UNIQUE, owner TEXT NOT NULL CHECK(length(owner)>0), token TEXT NOT NULL UNIQUE, "
-      ++ "task TEXT NOT NULL CHECK(length(task)>0), claimed_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, "
-      ++ "state TEXT NOT NULL, operation TEXT NOT NULL, CHECK((state='claiming' AND operation='claim') OR "
-      ++ "(state='claimed' AND operation='') OR (state='releasing' AND operation='release') OR "
-      ++ "(state='blocked' AND operation IN ('claim','release'))))")
-    D.exec(db, "CREATE TABLE events(sequence INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, kind TEXT NOT NULL, "
-      ++ "checkout TEXT NOT NULL REFERENCES checkouts(name), reservation_id TEXT NOT NULL, owner TEXT NOT NULL, task TEXT NOT NULL, operation TEXT NOT NULL)")
-    D.exec(db, "CREATE INDEX events_checkout ON events(checkout,sequence DESC)")
-
-def add_time_zone(+db: U32) -> C.TaskIO(Unit):
-  do C.TaskIO<Unit>:
-    D.exec(db, "ALTER TABLE settings ADD COLUMN time_zone TEXT NOT NULL DEFAULT 'UTC'")
-    D.exec(db, "PRAGMA user_version=4")
-
-def import_tables(+db: U32) -> C.TaskIO(Unit):
-  do C.TaskIO<Unit>:
-    D.exec(db, "CREATE TABLE imports(sha256 TEXT PRIMARY KEY NOT NULL, repository TEXT NOT NULL REFERENCES repositories(name), "
-      ++ "root TEXT NOT NULL, imported_at INTEGER NOT NULL, checkouts INTEGER NOT NULL, leases INTEGER NOT NULL, events INTEGER NOT NULL, metadata TEXT NOT NULL)")
-    D.exec(db, "ALTER TABLE events ADD COLUMN source_id TEXT")
-    D.exec(db, "ALTER TABLE events ADD COLUMN source_json TEXT")
-    add_time_zone(db)
-
-# Version 1 had no network operations. Existing repositories must keep that
-# behavior, including when a lease is recovered across the upgrade.
-def upgrade(+db: U32, v: String) -> C.TaskIO(Unit):
-  match v:
-    case "1":
-      do C.TaskIO<Unit>:
-        D.exec(db, "ALTER TABLE repositories ADD COLUMN remote TEXT NOT NULL DEFAULT 'origin'")
-        D.exec(db, "ALTER TABLE repositories ADD COLUMN sync_mode TEXT NOT NULL DEFAULT 'none' CHECK(sync_mode IN ('none','ff-only'))")
-        D.exec(db, "ALTER TABLE repositories ADD COLUMN remote_identity TEXT NOT NULL DEFAULT ''")
-        D.exec(db, "ALTER TABLE leases ADD COLUMN error TEXT NOT NULL DEFAULT ''")
-        D.exec(db, "ALTER TABLE leases ADD COLUMN pulled_at INTEGER")
-        D.exec(db, "ALTER TABLE events ADD COLUMN error TEXT NOT NULL DEFAULT ''")
-        D.exec(db, "ALTER TABLE events ADD COLUMN head TEXT NOT NULL DEFAULT ''")
-        import_tables(db)
-    case "2":
-      import_tables(db)
-    case "3":
-      add_time_zone(db)
-    case "4":
-      C.TaskIO.pure(Unit, Unit{})
-    case _:
-      C.fail(Unit, 2, "schema_version", "Unsupported database version.")
-
-def version(db: U32) -> C.TaskIO(String):
-  D.scalar(db, "SELECT CAST(user_version AS TEXT) FROM pragma_user_version", [])
-
-def migrate(+db: U32, v: String, preview: Bool) -> C.TaskIO(Unit):
-  match v preview:
-    case "4" _:
-      C.TaskIO.pure(Unit, Unit{})
-    case previous True{}:
-      # Closing the dry-run connection rolls back even the schema changes.
-      do C.TaskIO<Unit>:
-        D.exec(db, "BEGIN")
-        upgrade(db, previous)
-    case _ False{}:
-      do C.TaskIO<Unit>:
-        D.exec(db, "BEGIN IMMEDIATE")
-        current : String <- version(db)
-        upgrade(db, current)
-        D.exec(db, "COMMIT")
-
 def install(+db: U32, +root: String, name: String, zone: String, v: String) -> C.TaskIO(Unit):
   match v:
     case "0":
       do C.TaskIO<Unit>:
         empty : String <- D.scalar(db, "SELECT 'yes' WHERE NOT EXISTS(SELECT 1 FROM sqlite_master)", [])
         C.usage(String.eq(empty, "yes"), "Refusing to initialize a nonempty database.")
-        schema(db)
-        upgrade(db, "1")
+        Schema.create_v1(db)
+        Schema.upgrade(db, "1")
         id : String <- D.random_id()
         D.execute(db, "INSERT INTO settings VALUES(1,?,?,?,?)", [id, root, C.nonempty(name, Git.basename(root)), C.nonempty(zone, "UTC")])
     case existing:
       do C.TaskIO<Unit>:
-        upgrade(db, existing)
+        Schema.upgrade(db, existing)
         found : String <- D.scalar(db, "SELECT 'yes' FROM settings WHERE root=?1 AND (?2='' OR name=?2) AND (?3='' OR time_zone=?3)", [root, name, zone])
         C.usage(String.eq(found, "yes"), "Pool already initialized with different settings.")
 
@@ -143,7 +74,7 @@ def init(+path: String, name: String, +zone: String) -> C.TaskIO(String):
     +db : U32 <- connect(file)
     C.finally(String, (do C.TaskIO<String>:
       D.exec(db, "BEGIN IMMEDIATE")
-      v : String <- version(db)
+      v : String <- Schema.version(db)
       install(db, root, name, zone, v)
       D.exec(db, "COMMIT")
       wal : String <- D.scalar(db, "PRAGMA journal_mode=WAL", [])
@@ -162,7 +93,7 @@ def open(path: String) -> C.TaskIO(U32):
     private_directory(dir)
     +db : U32 <- connect(file)
     C.on_error(U32, (do C.TaskIO<U32>:
-      v : String <- version(db)
+      v : String <- Schema.version(db)
       C.require(C.contains(["1", "2", "3", "4"], v), 2, "schema_version", "Unsupported database version.")
       registered : String <- D.scalar(db, "SELECT root FROM settings", [])
       C.usage(String.eq(root, registered), "Pool root has changed.")

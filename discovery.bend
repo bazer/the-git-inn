@@ -1,4 +1,5 @@
 import Base
+import ./schema.bend as Schema
 import ./common.bend as C
 import ./db.bend as D
 import ./local.bend as Git
@@ -66,7 +67,7 @@ def open(path: String, preview: Bool) -> C.TaskIO(U32):
   do C.TaskIO<U32>:
     +db : U32 <- locate(path)
     C.on_error(U32, (do C.TaskIO<U32>:
-      v : String <- R.version(db)
-      R.migrate(db, v, preview)
+      v : String <- Schema.version(db)
+      Schema.migrate(db, v, preview)
       return db
     ), D.close(db))

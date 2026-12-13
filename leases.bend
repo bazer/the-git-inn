@@ -1,21 +1,14 @@
 import Base
+import ./phase.bend as Phase
 import ./pool.bend as P
 import ./common.bend as C
 import ./db.bend as D
 
-def phase(state: String, op: String) -> C.TaskIO(P.Phase):
-  match state op:
-    case "claiming" "claim":
-      C.TaskIO.pure(P.Phase, P.Pending{P.Claim{}})
-    case "claimed" "":
-      C.TaskIO.pure(P.Phase, P.Claimed{})
-    case "releasing" "release":
-      C.TaskIO.pure(P.Phase, P.Pending{P.Release{}})
-    case "blocked" "release":
-      C.TaskIO.pure(P.Phase, P.Blocked{P.Release{}})
-    case "blocked" "claim":
-      C.TaskIO.pure(P.Phase, P.Blocked{P.Claim{}})
-    case _ _:
+def phase(value: Maybe<P.Phase>) -> C.TaskIO(P.Phase):
+  match value:
+    case Some{p}:
+      C.TaskIO.pure(P.Phase, p)
+    case None{}:
       C.fail(P.Phase, 1, "invalid_data", "Unrecognized lease state.")
 
 def decode(row: List<String>) -> C.TaskIO(P.State):
@@ -24,7 +17,7 @@ def decode(row: List<String>) -> C.TaskIO(P.State):
       C.TaskIO.pure(P.State, P.Free{})
     case id <> owner <> token <> task <> start <> last <> state <> op <> Nil{}:
       do C.TaskIO<P.State>:
-        p : P.Phase <- phase(state, op)
+        p : P.Phase <- phase(Phase.decode(state, op))
         at : Nat <- C.number(Nat.read(start))
         updated : Nat <- C.number(Nat.read(last))
         return P.Held{P.Lease{id, P.Credentials{owner, token}, task, at}, p, updated}
@@ -36,28 +29,6 @@ def read(db: U32, name: String) -> C.TaskIO(P.State):
     row : List<String> <- D.row(db, "SELECT reservation_id,owner,token,task,CAST(claimed_at AS TEXT),"
       ++ "CAST(updated_at AS TEXT),state,operation FROM leases WHERE checkout=?", [name], 8n)
     decode(row)
-
-def state_name(phase: P.Phase) -> String:
-  match phase:
-    case P.Pending{P.Claim{}}:
-      "claiming"
-    case P.Pending{P.Release{}}:
-      "releasing"
-    case P.Claimed{}:
-      "claimed"
-    case P.Blocked{_}:
-      "blocked"
-
-def operation(phase: P.Phase) -> String:
-  match phase:
-    case P.Pending{P.Claim{}}:
-      "claim"
-    case P.Blocked{P.Claim{}}:
-      "claim"
-    case P.Claimed{}:
-      ""
-    case _:
-      "release"
 
 def event_name(event: P.LeaseEvent) -> String:
   match event:
@@ -101,7 +72,7 @@ def write_held(+db: U32, name: String, state: P.State, event: P.LeaseEvent, erro
     case P.Held{P.Lease{id, P.Credentials{owner, token}, task, start}, +p, at} P.ClaimStarted{}:
       do C.TaskIO<Unit>:
         D.execute(db, "INSERT INTO leases(checkout,reservation_id,owner,token,task,claimed_at,updated_at,state,operation) VALUES(?,?,?,?,?,?,?,?,?)",
-          [name, id, owner, token, task, Nat.show(start), Nat.show(at), state_name(p), operation(p)])
+          [name, id, owner, token, task, Nat.show(start), Nat.show(at), Phase.state_name(p), Phase.operation(p)])
         one_change(db)
     case P.Held{P.Lease{id, _, _, _}, +p, at} change:
       do C.TaskIO<Unit>:
@@ -110,7 +81,7 @@ def write_held(+db: U32, name: String, state: P.State, event: P.LeaseEvent, erro
           ++ "pulled_at=CASE WHEN ?4='claimed' AND EXISTS(SELECT 1 FROM checkouts c JOIN repositories r "
           ++ "ON r.name=c.repository WHERE c.name=?6 AND r.sync_mode='ff-only') THEN ?3 ELSE pulled_at END "
           ++ "WHERE checkout=?6 AND reservation_id=?7",
-          [state_name(p), operation(p), Nat.show(at), event_name(change), error, name, id])
+          [Phase.state_name(p), Phase.operation(p), Nat.show(at), event_name(change), error, name, id])
         one_change(db)
     case P.Free{} _:
       C.TaskIO.pure(Unit, Unit{})

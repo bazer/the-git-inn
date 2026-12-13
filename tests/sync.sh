@@ -183,3 +183,21 @@ for name in one two; do
     "$cli" checkout add scp "$name" >/dev/null
 done
 echo 'PASS SCP-style remotes stay independent of the checkout path'
+
+"$cli" repo add fallback >/dev/null
+git clone -q --bare upstream.git offline.git
+for room in earlier later; do
+    git clone -q offline.git "$room"
+    "$cli" checkout add fallback "$room" >/dev/null
+done
+prior=$(head_of later)
+mv offline.git restored.git
+expect_error 4 claim_blocked claim auto --repo fallback --task offline
+jq -e '.error.details.reason=="fetch_failed" and .error.details.reservation.checkout=="earlier"' err >/dev/null
+[[ $(sql "SELECT count(*) FROM events WHERE checkout='later'") == 0 ]]
+[[ $(sql "SELECT count(*) FROM leases WHERE checkout='later'") == 0 && $(head_of later) == "$prior" ]]
+mv restored.git offline.git
+token=$(jq -er .error.details.reservation.token err)
+"$cli" recover earlier --action claim --token "$token" >/dev/null
+"$cli" release earlier --token "$token" >/dev/null
+echo 'PASS a failed fetch retains the selected checkout and leaves later candidates untouched'

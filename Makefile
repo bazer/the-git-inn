@@ -49,6 +49,7 @@ integration-cli:
 	bash tests/integration.sh "$(CLI)"
 	bash tests/sync.sh "$(CLI)"
 	bash tests/fetch.sh "$(CLI)"
+	bash tests/migrations.sh "$(CLI)"
 	bash tests/import.sh "$(CLI)"
 	bash tests/views.sh "$(CLI)"
 	bash tests/discovery.sh "$(CLI)"

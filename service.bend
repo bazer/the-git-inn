@@ -22,26 +22,15 @@ def saved_task(s: P.State) -> String:
 
 # Auto examines candidates one lock at a time. Never precompute Git outcomes
 # for a checkout that another process might take before we acquire its lock.
-def selected(result: P.Selection) -> P.Decision:
-  match result:
-    case P.NoCheckout{}:
-      P.Rejected{P.NotReady{}}
-    case P.Stopped{reason}:
-      P.Rejected{reason}
-    case P.Selected{_, state, event}:
-      P.Applied{state, event}
-
-def decide(job: Job, auto: Bool, name: String, +before: P.State, key: P.Credentials, +now: Nat, ready: Bool) -> P.Decision:
-  match job auto:
-    case New{id, task} True{}:
-      selected(P.auto([P.Candidate{name, before, ready}], P.Lease{id, key, task, now}))
-    case New{id, task} False{}:
+def decide(job: Job, +before: P.State, key: P.Credentials, +now: Nat, ready: Bool) -> P.Decision:
+  match job:
+    case New{id, task}:
       P.claim(before, P.Lease{id, key, task, now}, ready)
-    case Resume{task} _:
+    case Resume{task}:
       P.act(before, key, P.Resume{C.nonempty(task, saved_task(before)), ready}, now)
-    case Heartbeat{} _:
+    case Heartbeat{}:
       P.act(before, key, P.Heartbeat{}, now)
-    case Release{} _:
+    case Release{}:
       P.act(before, key, P.BeginRelease{}, now)
 
 def preflight(job: Job, path: String, +config: G.Config) -> C.TaskIO(G.Check):
@@ -112,86 +101,92 @@ def committed(db: U32, name: String, path: String, config: G.Config, key: P.Cred
     case _:
       complete(db, name, path, config, key, P.Claim{})
 
-def skip(decision: P.Decision, auto: Bool) -> Bool:
-  match decision:
-    case P.Rejected{P.NotReady{}}:
-      auto
-    case P.Rejected{P.Reserved{}}:
-      auto
-    case _:
-      False{}
+type Attempt is Data:
+  NextCandidate{}
+  Completed{json: String}
 
 def persist(+db: U32, +name: String, path: String, config: G.Config, key: P.Credentials,
-            job: Job, now: Nat, skip_it: Bool, decision: P.Decision, problem: G.Check) -> C.TaskIO(String):
+            job: Job, now: Nat, skip_it: Bool, decision: P.Decision, problem: G.Check) -> C.TaskIO(Attempt):
   match skip_it decision:
     case True{} _:
-      do C.TaskIO<String>:
+      do C.TaskIO<Attempt>:
         D.exec(db, "ROLLBACK")
-        return ""
+        return NextCandidate{}
     case False{} P.Rejected{P.NotReady{}}:
-      C.abort(String, 4, "{\"error\":{\"code\":\"not_ready\",\"message\":\"Checkout is not ready. Inspect status.\","
+      C.abort(Attempt, 4, "{\"error\":{\"code\":\"not_ready\",\"message\":\"Checkout is not ready. Inspect status.\","
         ++ "\"details\":{\"reason\":\"" ++ G.code(problem) ++ "\"}}}")
     case False{} accepted:
-      do C.TaskIO<String>:
+      do C.TaskIO<Attempt>:
         L.apply(db, name, now, accepted, "", "")
         D.exec(db, "COMMIT")
-        committed(db, name, path, config, key, job)
+        json : String <- committed(db, name, path, config, key, job)
+        return Completed{json}
 
 def start(+db: U32, +name: String, +path: String, +config: G.Config, +key: P.Credentials,
-          +job: Job, +auto: Bool, initial: P.Decision) -> C.TaskIO(String):
+          +job: Job, +auto: Bool, initial: P.Decision) -> C.TaskIO(Attempt):
   match initial:
     case P.Rejected{reason}:
-      L.reject(String, reason)
+      L.reject(Attempt, reason)
     case P.Applied{_, _}:
-      do C.TaskIO<String>:
+      do C.TaskIO<Attempt>:
         +problem : G.Check <- preflight(job, path, config)
         ready : Bool = G.ok(problem)
         D.exec(db, "BEGIN IMMEDIATE")
         before : P.State <- L.read(db, name)
         +at : Nat <- D.now(db)
-        +decision : P.Decision = decide(job, auto, name, before, key, at, ready)
-        persist(db, name, path, config, key, job, at, skip(decision, auto), decision, problem)
+        +decision : P.Decision = decide(job, before, key, at, ready)
+        persist(db, name, path, config, key, job, at, auto && P.skip(decision), decision, problem)
 
-def locked(+db: U32, +name: String, path: String, config: G.Config, +key: P.Credentials, +job: Job, +auto: Bool) -> C.TaskIO(String):
-  do C.TaskIO<String>:
+def locked(+db: U32, +name: String, path: String, config: G.Config, +key: P.Credentials, +job: Job, +auto: Bool) -> C.TaskIO(Attempt):
+  do C.TaskIO<Attempt>:
     before : P.State <- L.read(db, name)
-    +d : P.Decision = decide(job, auto, name, before, key, 0n, True{})
-    Bool.pick(C.TaskIO(String), skip(d, auto), C.TaskIO.pure(String, ""), start(db, name, path, config, key, job, auto, d))
+    +d : P.Decision = decide(job, before, key, 0n, True{})
+    Bool.pick(C.TaskIO(Attempt), auto && P.skip(d), C.TaskIO.pure(Attempt, NextCandidate{}), start(db, name, path, config, key, job, auto, d))
 
-def unavailable(auto: Bool, reason: G.Reason) -> C.TaskIO(String):
+def unavailable(auto: Bool, reason: G.Reason) -> C.TaskIO(Attempt):
   match auto reason:
     case True{} _:
-      C.TaskIO.pure(String, "")
+      C.TaskIO.pure(Attempt, NextCandidate{})
     case False{} G.Busy{}:
-      C.fail(String, 3, "busy", "Another operation is using this checkout.")
+      C.fail(Attempt, 3, "busy", "Another operation is using this checkout.")
     case False{} _:
-      C.fail(String, 4, "unavailable", "Checkout or pool binding is missing or changed.")
+      C.fail(Attempt, 4, "unavailable", "Checkout or pool binding is missing or changed.")
 
 def with_gate(db: U32, name: String, path: String, config: G.Config,
-              key: P.Credentials, job: Job, auto: Bool, gate: R.Gate) -> C.TaskIO(String):
+              key: P.Credentials, job: Job, auto: Bool, gate: R.Gate) -> C.TaskIO(Attempt):
   match gate:
     case R.Refused{reason}:
       unavailable(auto, reason)
     case R.Opened{+handle}:
-      C.finally(String, locked(db, name, path, config, key, job, auto),
+      C.finally(Attempt, locked(db, name, path, config, key, job, auto),
         C.finally(Unit, D.exec(handle, "ROLLBACK"), D.close(handle)))
 
-def candidate(+db: U32, checkout: R.Checkout, key: P.Credentials, job: Job, auto: Bool) -> C.TaskIO(String):
+def candidate(+db: U32, checkout: R.Checkout, key: P.Credentials, job: Job, auto: Bool) -> C.TaskIO(Attempt):
   R.Checkout{+name, +path, config} = checkout
-  do C.TaskIO<String>:
+  do C.TaskIO<Attempt>:
     id : String <- R.pool_id(db)
     gate : R.Gate <- R.gate(path, id, name, True{})
     with_gate(db, name, path, config, key, job, auto, gate)
 
+def resolve(attempt: Attempt, next: Unit -> C.TaskIO(String)) -> C.TaskIO(String):
+  match attempt:
+    case NextCandidate{}:
+      next(Unit{})
+    case Completed{json}:
+      C.TaskIO.pure(String, json)
+
+def exhausted() -> C.TaskIO(String):
+  C.fail(String, 3, "no_checkout", "No prepared checkout is available.")
+
 def search(xs: +List<String>, +db: U32, +key: P.Credentials, +job: Job) -> C.TaskIO(String):
   match xs:
     case Nil{}:
-      C.fail(String, 3, "no_checkout", "No prepared checkout is available.")
+      exhausted()
     case Con{name, rest}:
       do C.TaskIO<String>:
         checkout : R.Checkout <- R.checkout(db, name, "")
-        +out : String <- candidate(db, checkout, key, job, True{})
-        Bool.pick(C.TaskIO(String), String.is_empty(out), search(rest, db, key, job), C.TaskIO.pure(String, out))
+        out : Attempt <- candidate(db, checkout, key, job, True{})
+        resolve(out, _ => search(rest, db, key, job))
 
 def request(+db: U32, name: String, repo: String, prefer: String, key: P.Credentials, job: Job) -> C.TaskIO(String):
   match name:
@@ -203,4 +198,5 @@ def request(+db: U32, name: String, repo: String, prefer: String, key: P.Credent
     case explicit:
       do C.TaskIO<String>:
         checkout : R.Checkout <- R.checkout(db, explicit, repo)
-        candidate(db, checkout, key, job, False{})
+        out : Attempt <- candidate(db, checkout, key, job, False{})
+        resolve(out, _ => exhausted())
