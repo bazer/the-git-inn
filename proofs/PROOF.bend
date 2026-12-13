@@ -288,3 +288,80 @@ law public_history:
 
 def public_history():
   {==}
+
+# Specify the journal independently of the state update. These laws pin
+# the event kind even if a transition still returns the correct next state.
+def start_event(ready: Bool, valid: Bool) -> Maybe<P.LeaseEvent>:
+  match ready valid:
+    case True{} True{}:
+      Some{P.ClaimStarted{}}
+    case _ _:
+      None{}
+
+law start_journal:
+  for lease: P.Lease
+  for +ready: Bool
+  for +valid: Bool
+  {P.event(P.start(lease, ready, valid)) == start_event(ready, valid) : Maybe<P.LeaseEvent>}
+
+def start_journal(lease, ready, valid):
+  match ready valid:
+    case True{} True{}:
+      {==}
+    case True{} False{}:
+      {==}
+    case False{} True{}:
+      {==}
+    case False{} False{}:
+      {==}
+
+def retry_event(allowed: Bool, ready: Bool) -> Maybe<P.LeaseEvent>:
+  match allowed ready:
+    case True{} True{}:
+      Some{P.ClaimResumed{}}
+    case _ _:
+      None{}
+
+law retry_journal:
+  for lease: P.Lease
+  for now: Nat
+  for +allowed: Bool
+  for +ready: Bool
+  {P.event(P.resume(lease, now, allowed, ready)) == retry_event(allowed, ready) : Maybe<P.LeaseEvent>}
+
+def retry_journal(lease, now, allowed, ready):
+  match allowed ready:
+    case False{} _:
+      {==}
+    case True{} False{}:
+      {==}
+    case True{} True{}:
+      {==}
+
+def sync_event(op: P.Operation, result: P.ResultOfSync) -> P.LeaseEvent:
+  match op result:
+    case P.Claim{} P.Success{}:
+      P.ClaimFinished{}
+    case P.Release{} P.Success{}:
+      P.Released{}
+    case failed P.Failure{}:
+      P.Failed{failed}
+
+law sync_journal:
+  for lease: P.Lease
+  for now: Nat
+  for +op: P.Operation
+  for +result: P.ResultOfSync
+  {P.event(P.finish(lease, now, P.Pending{op}, op, result))
+    == Some{sync_event(op, result)} : Maybe<P.LeaseEvent>}
+
+def sync_journal(lease, now, op, result):
+  match op result:
+    case P.Claim{} P.Success{}:
+      {==}
+    case P.Claim{} P.Failure{}:
+      {==}
+    case P.Release{} P.Success{}:
+      {==}
+    case P.Release{} P.Failure{}:
+      {==}
