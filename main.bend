@@ -21,7 +21,7 @@ def help() -> String:
   ++ "  repo add REPO [--base-branch main] [--remote origin] [--sync ff-only|none] | repo list\n"
   ++ "  checkout add REPO PATH [--name NAME] | checkout list\n"
   ++ "  book TASK [--session NAME] [--repo REPO] (session defaults to CODEX_THREAD_ID)\n"
-  ++ "  resume [--session NAME] [--repo REPO]\n"
+  ++ "  resume | leave [--session NAME] [--repo REPO]\n"
   ++ "  claim NAME|auto --task TASK [--repo REPO] [--prefer NAME] [--owner ID] [--token TOKEN]\n"
   ++ "  heartbeat NAME --token TOKEN [--owner ID]\n"
   ++ "  release NAME --token TOKEN [--owner ID]\n"
@@ -162,6 +162,11 @@ def command(db: U32, +a: A.Args, words: +List<String>) -> C.TaskIO(String):
         A.only(a, ["--session", "--repo"])
         session : String <- A.session(a)
         Sessions.run(db, session, A.get(a, "--repo"), Sessions.Resume{})
+    case "leave" <> Nil{}:
+      do C.TaskIO<String>:
+        A.only(a, ["--session", "--repo"])
+        session : String <- A.session(a)
+        Sessions.run(db, session, A.get(a, "--repo"), Sessions.ReturnRoom{})
     case "claim" <> name <> Nil{}:
       claim(db, a, name)
     case "heartbeat" <> name <> Nil{}:

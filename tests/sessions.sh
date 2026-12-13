@@ -84,3 +84,25 @@ sql 'UPDATE sessions SET token=(SELECT token FROM leases)'
 [[ $(sql "SELECT count(*) FROM events WHERE kind='heartbeat'") == 2 ]]
 git -C c1 config --unset remote.origin.uploadpack
 echo 'PASS discovery, stale heartbeat, branch, credential and pool checks'
+
+git -C c1 commit --allow-empty -qm saved
+topic=$(git -C c1 rev-parse HEAD)
+sql "UPDATE sessions SET owner='wrong'"
+expect_error 3 session_changed leave
+sql 'UPDATE sessions SET owner=session'
+"$cli" leave >returned
+jq -e '.checkout=="c1" and .status=="free"' returned >/dev/null
+[[ $(git -C c1 rev-parse topic) == "$topic" && $(git -C c1 branch --show-current) == main ]]
+[[ $(sql 'SELECT count(*) FROM sessions') == 0 ]]
+"$cli" book next --repo backend --session next >/dev/null
+expect_error 3 no_session leave
+expect_error 3 no_session resume
+echo preserve >c1/untracked
+expect_error 4 release_blocked leave --session next
+private err
+[[ $(sql 'SELECT error FROM leases') == dirty_checkout && $(cat c1/untracked) == preserve ]]
+expect_error 4 session_pending resume --session next
+expect_error 4 session_pending leave --session next
+[[ $(sql 'SELECT session FROM sessions') == next ]]
+mv c1/untracked saved
+echo 'PASS clean leave, retained work and lease, and late commands'

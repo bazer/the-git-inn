@@ -16,6 +16,7 @@ def conflict(ok: Bool) -> C.TaskIO(Unit):
 type Action is Data:
   Repeat{task: String}
   Resume{}
+  ReturnRoom{}
 
 def apply(+db: U32, +name: String, +path: String, config: G.Config, id: String, +key: P.Credentials,
           +job: S.Job, before: P.State) -> C.TaskIO(String):
@@ -29,6 +30,8 @@ def active(+db: U32, name: String, +path: String, config: G.Config, id: String, 
   match action:
     case Repeat{_}:
       L.output(db, name, False{})
+    case ReturnRoom{}:
+      apply(db, name, path, config, id, key, S.Release{}, before)
     case Resume{}:
       do C.TaskIO<String>:
         ref : Git.Output <- Git.git(path, ["symbolic-ref", "--quiet", "HEAD"])
