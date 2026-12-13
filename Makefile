@@ -62,3 +62,7 @@ check-watch:
 
 $(filter-out check-watch,$(CHECKS)): check-%:
 	bash "tests/$*.sh" "$(CLI)"
+
+.PHONY: sandbox
+sandbox: build
+	python3 tests/sandbox.py

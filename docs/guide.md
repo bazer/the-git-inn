@@ -180,6 +180,8 @@ Health issues return exit code 4 and leave successful additions in place.
 
 ## Checking sandbox access
 
+See the [isolated booking trial](sandbox.md) for a least-privilege Linux example.
+
 Run the installed executable in the same environment as the planned operation.
 Use `--session NAME` to override `CODEX_THREAD_ID`. Owner settings do not
 supply a session identity.
