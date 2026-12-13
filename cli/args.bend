@@ -57,7 +57,7 @@ def flag(s: String) -> Bool:
 
 def takes_value(s: String) -> Bool:
   C.contains(["--pool", "--name", "--base-branch", "--remote", "--sync", "--repo", "--owner", "--task",
-              "--prefer", "--token", "--action", "--limit", "--stale-minutes", "--before",
+              "--session", "--prefer", "--token", "--action", "--limit", "--stale-minutes", "--before",
               "--root", "--interval", "--width", "--color", "--time-zone"], s)
 
 # SQLite sequences extend beyond Bend's Nat range. Keep the cursor decimal
@@ -102,3 +102,10 @@ def read() -> C.TaskIO(Args):
   do C.TaskIO<Args>:
     argv : List<String> <- C.lift(List<String>, IO.args())
     parse(List.drop(&1, String, argv, 1n), [], [], "")
+
+def session(args: Args) -> C.TaskIO(String):
+  do C.TaskIO<String>:
+    thread : String <- C.env("CODEX_THREAD_ID")
+    +identity : String = C.nonempty(get(args, "--session"), thread)
+    C.usage(P.present(identity), "Supply --session NAME or set CODEX_THREAD_ID.")
+    return identity

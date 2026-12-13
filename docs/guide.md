@@ -7,8 +7,8 @@ using a local remote. Run `git inn -h` for the command list.
 
 The Git Inn has been tested on Linux with
 [Bend 2.0.41](https://github.com/bendlang/bend/releases/tag/v2.0.41),
-Git 2.56.1, GNU coreutils (including `sha256sum`, `head` and `date`), `find`
-and the system `libsqlite3` with JSON support. Details and watch mode use
+Git 2.56.1, GNU coreutils (including `sha256sum`, `head` and `date`), `find`,
+util-linux `flock` and the system `libsqlite3` with JSON support. Details and watch mode use
 `json_pretty`, available in SQLite 3.46 and later. Time zones other than UTC
 require `tzdata` under `/usr/share/zoneinfo`. Watch mode uses Linux `/proc`
 and `stty`.
@@ -63,6 +63,43 @@ the correct pool and checkout name. The existing lock file and lease survive.
 ```sh
 git inn --pool /path/to/pool checkout add backend /path/to/clone --name c1
 ```
+
+## Session commands
+
+With a stable `CODEX_THREAD_ID`, run each command in a separate shell if
+needed. Other clients can pass the same `--session NAME` each time. That
+option overrides the environment. The session name is also the public lease
+owner. These commands ignore `REPO_POOL_OWNER` and reject `--token` and
+`--owner`. Choose distinct names for independent clients sharing an account.
+Anyone who can access the private pool has access to its credentials.
+
+```sh
+git inn book "Implement history pagination"
+git inn resume
+git inn leave
+```
+
+All four session commands use normal pool discovery and accept `--repo`.
+A new booking requires it if multiple repositories exist. Otherwise an
+existing binding selects the repository. Work in the absolute `path` from
+the JSON response. A repeated booking for the same task returns the same
+room. A different task or repository gives `session_conflict`. If another
+booking is still running, wait for it to finish before repeating the command.
+
+`resume` records a heartbeat and reports the current branch (null for a
+detached HEAD). Save work on a topic branch before `leave`. Check for
+`status=free` on success. If a claim or return is blocked or interrupted,
+inspect status, resolve the cause and confirm the previous CLI and Git
+processes have stopped. Run `git inn retry` with the same session. It retries
+only the saved operation. A missing binding cannot authorize a change.
+Inspect status privately and use explicit recovery if necessary.
+
+The first booking creates a private `sessions` table in the pool database
+without changing the schema version. Its row commits with the lease and
+cascades away on successful release. Per-session SQLite lock files under
+`.repo-pool-bend` stay in place to serialize concurrent bookings. Git
+mutations also hold a Linux file lock on the marker so an orphaned Git
+process can block recovery after the CLI dies.
 
 ## Choosing a checkout
 
@@ -196,6 +233,12 @@ and `error.message` on standard error.
 | 130 | Interrupted terminal view |
 
 ## Recovery
+
+With an interactive terminal, session commands explain the failure on
+standard error. Pass `--json` to keep structured diagnostics. Redirected
+output and the low-level commands retain JSON. Wait for a busy checkout
+to become idle. Use `git inn retry` only for your own pending operation,
+after resolving the cause and confirming the previous process has stopped.
 
 For an explicit checkout, a blocked claim or release reports the checkout,
 the reason, whether a lease was active at the check and the next step.

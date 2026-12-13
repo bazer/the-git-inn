@@ -56,3 +56,50 @@ mv offline origin.git
 "$cli" release room --token "$token" >/dev/null
 "$cli" doctor | jq -e .healthy >/dev/null
 echo 'PASS fetch failure, original claim response and successful recovery'
+
+# A terminal receives actionable text for session commands. Explicit JSON
+# still goes to stderr, with the original code and no credentials.
+python3 - "$cli" "$db" <<'PY'
+import json
+import os
+import pty
+import sqlite3
+import subprocess
+import sys
+from pathlib import Path
+
+cli, database = sys.argv[1:]
+master, slave = pty.openpty()
+def error(*args, expected):
+    result = subprocess.run([cli, *args], stdout=slave, stderr=subprocess.PIPE,
+                            timeout=30, stdin=subprocess.DEVNULL)
+    assert result.returncode == expected, (args, result.returncode)
+    assert b"\x1b" not in result.stderr
+    return result.stderr.decode()
+
+try:
+    assert "git inn book" in error("resume", expected=3)
+    subprocess.run([cli, "book", "Test recovery"], stdout=subprocess.DEVNULL, check=True)
+    with sqlite3.connect(database) as db:
+        secret = db.execute("SELECT token FROM leases").fetchone()[0]
+    with sqlite3.connect("room/.git/repo-pool-bend.db") as marker:
+        marker.execute("BEGIN IMMEDIATE")
+        busy = error("leave", expected=3)
+        assert "Wait" in busy and "git inn retry" not in busy
+        info = json.loads(error("leave", "--json", expected=3))["error"]
+        assert info["code"] == "busy" and info["details"]["reservation_active"]
+    Path("room/important").write_text("keep")
+    message = error("leave", expected=4)
+    assert all(x in message for x in ("room", "Save your changes", "important", "git inn retry"))
+    assert not message.startswith("{") and secret not in message and "recover with" not in message
+    pending = json.loads(error("resume", "--json", expected=4))["error"]
+    assert pending["code"] == "session_pending" and "git inn retry" in pending["details"]["next"]
+    assert secret not in json.dumps(pending)
+    Path("room/important").rename("preserved")
+    subprocess.run([cli, "retry"], stdout=subprocess.DEVNULL, check=True)
+    assert Path("preserved").read_text() == "keep"
+finally:
+    os.close(slave)
+    os.close(master)
+PY
+echo 'PASS terminal recovery guidance, busy marker, JSON override and session retry'

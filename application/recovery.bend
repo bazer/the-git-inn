@@ -1,4 +1,5 @@
 import Base
+import 0xd916b8d7dbe2b6ec06b01bff3ac75f31/tty.bend as T
 import ./common.bend as C
 import ../storage/db.bend as D
 import ../terminal/display.bend as F
@@ -41,6 +42,8 @@ def advice(code: String, reason: String, session: Bool) -> String:
       "Verify the checkout path and pool binding with git inn doctor. Preserve the marker."
     case "cannot_resume":
       "Check the saved task and operation with git inn status --details."
+    case "session_pending":
+      "Inspect git inn status --details. Confirm the previous operation stopped and resolve the cause before git inn retry."
     case "not_ready":
       cause(reason)
     case "claim_blocked":
@@ -61,11 +64,11 @@ def changes(+db: U32, name: String, path: String, needed: Bool) -> C.TaskIO(Stri
       ++ "SELECT 1 FROM leases WHERE checkout=?1 AND instr(?2,token)) THEN '' ELSE substr(?2,1,512) END",
       [name, F.safe(files)])
 
-def describe(+db: U32, +name: String, path: String, +message: String, fields: List<String>) -> C.TaskIO(String):
+def describe(+db: U32, +name: String, path: String, session: Bool, +message: String, fields: List<String>) -> C.TaskIO(String):
   match fields:
     case +code <> +reason <> Nil{}:
       do C.TaskIO<String>:
-        +hint : String = advice(code, reason, False{})
+        +hint : String = advice(code, reason, session)
         # A blocked return is already committed. Do not start a Git process
         # on a rejected preflight inside the pool writer transaction.
         files : String <- changes(db, name, path, String.eq(code, "release_blocked") && String.eq(reason, "dirty_checkout"))
@@ -77,10 +80,10 @@ def describe(+db: U32, +name: String, path: String, +message: String, fields: Li
     case _:
       C.TaskIO.pure(String, message)
 
-def detail(+db: U32, name: String, path: String, +message: String) -> C.TaskIO(String):
+def detail(+db: U32, name: String, path: String, session: Bool, +message: String) -> C.TaskIO(String):
   do C.TaskIO<String>:
     fields : List<String> <- D.row(db, "SELECT ?1->>'$.error.code',coalesce(?1->>'$.error.details.reason','')", [message], 2n)
-    describe(db, name, path, message, fields)
+    describe(db, name, path, session, message, fields)
 
 def prefer(original: String, result: Result<&1, &1, C.Problem, String>) -> String:
   match result:
@@ -89,14 +92,44 @@ def prefer(original: String, result: Result<&1, &1, C.Problem, String>) -> Strin
     case Fail{_}:
       original
 
-def explain(-A: Type, db: U32, name: String, path: String, result: Result<&1, &1, C.Problem, A>) -> C.TaskIO(A):
+def explain(-A: Type, db: U32, name: String, path: String, session: Bool, result: Result<&1, &1, C.Problem, A>) -> C.TaskIO(A):
   match result:
     case Fail{C.Diagnostic{status, +message}}:
       do C.TaskIO<A>:
-        decorated : Result<&1, &1, C.Problem, String> <- C.lift(Result<&1, &1, C.Problem, String>, detail(db, name, path, message))
+        decorated : Result<&1, &1, C.Problem, String> <- C.lift(Result<&1, &1, C.Problem, String>, detail(db, name, path, session, message))
         C.abort(A, status, prefer(message, decorated))
     case other:
       IO.pure(Result<&1, &1, C.Problem, A>, other)
 
-def guard(-A: Type, db: U32, name: String, path: String, action: C.TaskIO(A)) -> C.TaskIO(A):
-  IO.bind(Result<&1, &1, C.Problem, A>, Result<&1, &1, C.Problem, A>, action, explain(A, db, name, path))
+def guard(-A: Type, db: U32, name: String, path: String, session: Bool, action: C.TaskIO(A)) -> C.TaskIO(A):
+  IO.bind(Result<&1, &1, C.Problem, A>, Result<&1, &1, C.Problem, A>, action, explain(A, db, name, path, session))
+
+# Keep explicit JSON and redirected output stable. Interactive session
+# failures show a short, sanitized message on the original error stream.
+def interactive(words: +List<String>, json: Bool) -> C.TaskIO(Bool):
+  match words json:
+    case command <> _ False{}:
+      Bool.pick(C.TaskIO(Bool), C.contains(["book", "resume", "leave", "retry"], command),
+        C.lift(Bool, T.stdout_tty()), C.TaskIO.pure(Bool, False{}))
+    case _ _:
+      C.TaskIO.pure(Bool, False{})
+
+def text(db: U32, +message: String) -> C.TaskIO(String):
+  do C.TaskIO<String>:
+    line : String <- D.scalar(db, "SELECT (?1->>'$.error.message')||coalesce(' Changes: '||(?1->>'$.error.details.changes'),'')", [message])
+    return F.safe(C.nonempty(line, message))
+
+def render(db: U32, enabled: Bool, result: Result<&1, &1, C.Problem, String>) -> C.TaskIO(String):
+  match enabled result:
+    case True{} Fail{C.Diagnostic{status, +message}}:
+      do C.TaskIO<String>:
+        line : Result<&1, &1, C.Problem, String> <- C.lift(Result<&1, &1, C.Problem, String>, text(db, message))
+        C.abort(String, status, prefer(message, line))
+    case _ other:
+      IO.pure(Result<&1, &1, C.Problem, String>, other)
+
+def display(db: U32, words: +List<String>, json: Bool, action: C.TaskIO(String)) -> C.TaskIO(String):
+  do C.TaskIO<String>:
+    enabled : Bool <- interactive(words, json)
+    result : Result<&1, &1, C.Problem, String> <- C.lift(Result<&1, &1, C.Problem, String>, action)
+    render(db, enabled, result)
