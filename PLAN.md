@@ -1,19 +1,12 @@
 # The Git Inn — Stage 6 plan
 
-**Proposed on 13 December 2026**
+**13 December 2026** · [Implementation, verification and benchmarks](docs/stage-6.md)
 
-The review covered version 0.5.0 with Bend 2.0.41 on Linux before the move to
-this repository.
-
-The goal is to make the client dependable enough for a trial on a disposable
-project. Start with **remote identity**. The client can currently hand out a
-checkout from the wrong repository. Then make sure a failed registration
-cannot disable the pool and every imported reservation can be returned.
-
-The review reproduced six failures even though all 21 main laws, nine model
-test groups, 35 native integration checks and the optional .NET comparison
-passed. The checkboxes below track work in the main project. The review
-experiments ran in isolated copies.
+This checklist records the original reproduction steps and acceptance
+criteria. Descriptions of failures refer to the 0.5.0 baseline at
+`68cd6c7`, before the Stage 6 changes. Its 21 core laws, nine scenario groups,
+35 native integration checks and the optional .NET comparison all passed
+despite the six failures.
 
 ## What to preserve
 
@@ -39,8 +32,8 @@ Keep fixes separate from directory moves. Introduce the small parts of
 
 - [x] **A1. Distinguish local remotes that contain a colon.** Create two
   unrelated bare repositories in different directories. Give each a sibling
-  clone whose remote is `../remote:main.git`. Both registrations currently
-  succeed under one logical repository. In [remote.bend](git/remote.bend),
+  clone whose remote is `../remote:main.git`. Both registrations originally
+  succeeded under one logical repository. In [remote.bend](git/remote.bend),
   distinguish local paths, URI addresses and SCP-style addresses before
   hashing. Resolve local paths from each clone. In [tests/sync.sh](tests/sync.sh),
   require `remote_mismatch` on the second registration and verify that two
@@ -70,16 +63,16 @@ Keep fixes separate from directory moves. Introduce the small parts of
 
 - [x] **A4. Keep legacy event identifiers private.** Use synthetic history
   where an event ID contains its reservation token or equals a different
-  active token. [History output](application/views.bend) currently checks only exact
+  active token. [History output](application/views.bend) originally checked only exact
   equality with the same event's reservation ID. Give imported events a
   stable public identifier and retain the original in private metadata.
   Cover existing imports, repeated imports, JSON, tables and watch details.
-  Update the [import test](tests/import.sh) that currently expects the
+  Update the [import test](tests/import.sh) that originally expected the
   original ID and document the public output change.
 
 - [x] **A5. Restore the terminal on errors.** Trigger a database read
   failure after [watch.bend](terminal/watch.bend) enters the alternate screen.
-  The current error path can skip `leave()`. In
+  The original error path could skip `leave()`. In
   [tests/watch.py](tests/watch.py), inject the failure independently of A2
   so the test stays meaningful after the marker fix. Check the original
   error code, terminal input flags, cursor visibility, line wrapping and
@@ -120,8 +113,8 @@ Keep fixes separate from directory moves. Introduce the small parts of
   indexes, foreign keys, active leases and event ordering. Preserve the
   rollback of schema changes during `import --dry-run`.
 - [x] Share the decision to skip a candidate or stop searching between
-  [the model](domain/pool.bend) and [the CLI](application/service.bend). Today the CLI calls
-  `P.auto` on one candidate at a time and separately decides when to continue.
+  [the model](domain/pool.bend) and [the CLI](application/service.bend). The original CLI called
+  `P.auto` on one candidate at a time and separately decided when to continue.
   Keep the lock and state recheck for each candidate. Test that a failed
   fetch after a saved claim leaves every later candidate untouched.
 
@@ -176,21 +169,21 @@ the entry point. Use these directories as a guide when splitting modules.
 | `proofs/` and `tests/` | Laws, proofs, model scenarios and isolated process tests |
 
 - [x] Update imports, documentation links and [Makefile](Makefile)
-  dependencies with each move. The current `*.bend` wildcard only tracks
+  dependencies with each move. The original `*.bend` wildcard only tracked
   top-level files. Verify that editing a nested runtime module rebuilds the
   executable and that the installed CLI works outside the source directory.
 
 ## 6F — Measure before optimizing
 
-- [ ] Capture a baseline for `status`, filtered `history`, `history --watch`
+- [x] Capture a baseline for `status`, filtered `history`, `history --watch`
   and a claim/release cycle. Use 10, 50 and 100 independent clones. Include
   an empty history and a history with 16,400 synthetic events. Record versions,
   fixture sizes, run count, median latency, peak memory and subprocess count.
   Measure startup separately from watch refreshes.
-- [ ] Compare source and native Bend. Where the reference CLI is available,
+- [x] Compare source and native Bend. Where the reference CLI is available,
   repeat equivalent operations on a separate pool. Use local remotes and
   the same initial commits. Keep correctness checks separate from timings.
-- [ ] Investigate [watch refreshes](terminal/watch.bend) first. They currently load
+- [x] Investigate [watch refreshes](terminal/watch.bend) first. The original views loaded
   history as JSON and [decode it again](terminal/screen.bend) before selecting visible
   rows. Try paging by sequence, fetching new events incrementally and loading
   details on demand. Check query plans before adding indexes. Repeat the
@@ -202,7 +195,7 @@ the entry point. Use these directories as a guide when splitting modules.
 Run from the project directory on Linux.
 
 ```sh
-make test verify demo
+make test verify demo mutation
 make integration
 make integration-native
 ```

@@ -151,7 +151,11 @@ events during a repeated hour when daylight saving time ends.
 The refresh interval is in seconds and defaults to 3, with a minimum of 0.1.
 Status includes recent history when space permits. History follows incoming
 events until you move the selection. An open detail view keeps its snapshot
-while new data arrives.
+and scroll position while new data arrives. The [history reader](../terminal/history.bend)
+keeps a page of recent events and fetches new sequence numbers on refresh.
+When browsing, it reads a page on each side of the selection. Enter retrieves
+the selected event's public details. Home and End reach the first and last
+matching event, including when you set a limit or a sequence cursor.
 
 | Key | Action |
 |---|---|
@@ -253,7 +257,7 @@ these clones from then on.
   including events imported before this change. Original IDs stay private.
   Use `--token="$token"` for tokens beginning with `--`. Embedded equals
   signs are preserved. Tokens must be nonblank and fit in a single argument
-  (up to 131,063 bytes with the option prefix and terminating NUL).
+  (up to 131,063 token bytes plus the option prefix and terminating NUL).
 - The pool data is written in one transaction. Checkout markers live in
   separate files. Repeat the same import after an interruption. The file's
   SHA-256 digest prevents recreating a reservation that was already imported.
@@ -263,15 +267,20 @@ these clones from then on.
 
 The [registry](../storage/registry.bend) stores configuration, reservations and events
 in `.repo-pool-bend/pool.db` using SQLite WAL and schema version 4. Opening a
-version 1, 2 or 3 database, even for `status`, upgrades it in a transaction.
+version 1, 2 or 3 database, even for `status`, runs the [schema upgrades](../storage/schema.bend)
+in a transaction.
 A preview import rolls back the upgrade. Existing repositories retain sync
 settings, active reservations and history. Older clients cannot read the
 upgraded database.
 
 The current user must own the data directory and its mode must be `0700`.
 Each clone's `.git/repo-pool-bend.db` binds it to a pool and acts as its SQLite
-lock. If registration stops after saving the binding, repeat the same
-`checkout add`. Use a local filesystem and independent clones. Linked
+lock. If registration stops, repeat the same
+`checkout add` after confirming the path, name and pool. An empty marker
+reports `binding_incomplete`. A conflicting binding reports `binding_changed`.
+A temporarily locked marker may report `busy`. Check the active operation
+before retrying. Leave the marker in place so the lock remains effective.
+Use a local filesystem and independent clones. Linked
 worktrees, relocation and deregistration are unsupported.
 
 The [service](../application/service.bend) holds the checkout lock throughout an operation.
@@ -290,6 +299,7 @@ Run these commands from the repository root.
 ```sh
 make test
 make verify
+make mutation
 make demo
 make integration
 make integration-native
@@ -297,6 +307,7 @@ make integration-native
 
 - `make test` checks the [proofs](../proofs/PROOF.bend) with Bend and runs nine
   [scenario groups](../tests/tests.bend) against the [model](../domain/pool.bend).
+  It also checks [error handling during cleanup](../tests/cleanup.bend).
 - `make verify` also checks the proofs with the BendTT kernel. Use
   `.tools/bin/bendtt` or set `BENDTT`. Bend can build the kernel with Lean 4.34.0.
 - `make demo` [simulates](../tests/example.bend) a failed fetch and recovery in
@@ -318,7 +329,7 @@ cover [eight concurrent claims, crashes and write failures](../tests/integration
 All remotes are local and the tests restrict Git to the file protocol. During
 a paused fetch, a test reserves another clone and writes a file in the first
 clone. The first update must stop before moving the base branch. Other suites
-cover [import](../tests/import.sh), [tables](../tests/views.sh),
+cover [upgrades](../tests/migrations.sh), [import](../tests/import.sh), [tables](../tests/views.sh),
 [discovery](../tests/discovery.sh), [time zones and pagination](../tests/zones.sh)
 and [terminal interaction](../tests/watch.py).
 
