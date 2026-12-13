@@ -34,6 +34,15 @@ def marker(gate: R.Gate, root: String) -> C.TaskIO(Unit):
         found : String <- C.finally(String, D.scalar(handle, "SELECT root FROM location WHERE singleton=1", []), D.close(handle))
         C.require(String.eq(root, found), 4, "binding_invalid", "Marker does not match the pool root.")
 
+def checkout(+db: U32, +path: String, name: String) -> C.TaskIO(Unit):
+  do C.TaskIO<Unit>:
+    canonical : Git.Output <- Git.run("realpath", ["-e", "--", path])
+    C.require(String.starts_with(path, "/") && String.eq(path, Git.line(canonical)), 4, "binding_invalid", "Checkout path has changed.")
+    pool : String <- R.pool_id(db)
+    root : String <- D.scalar(db, "SELECT root FROM settings", [])
+    gate : R.Gate <- R.gate(path, pool, name, False{})
+    marker(gate, root)
+
 def inspect(+db: U32, +session: String, +repo: String, binding: B.Binding) -> C.TaskIO(String):
   match binding:
     case B.Missing{}:
@@ -43,17 +52,14 @@ def inspect(+db: U32, +session: String, +repo: String, binding: B.Binding) -> C.
         C.require(String.is_empty(repo) || String.eq(repo, saved), 3, "session_conflict", "Session belongs to another repository.")
         validate(db, session, name)
         +path : String <- D.scalar(db, "SELECT path FROM checkouts WHERE name=?", [name])
-        canonical : String <- Git.canonical(path)
-        C.require(String.eq(path, canonical), 4, "binding_invalid", "Checkout path has changed.")
-        pool : String <- R.pool_id(db)
-        root : String <- D.scalar(db, "SELECT root FROM settings", [])
-        gate : R.Gate <- R.gate(path, pool, name, False{})
-        marker(gate, root)
-        remote : String <- D.scalar(db, "SELECT remote FROM repositories WHERE name=?", [saved])
-        repository : String <- GitHub.repository(path, remote, saved)
+        checkout(db, path, name)
+        +remote : String <- D.scalar(db, "SELECT remote FROM repositories WHERE name=?", [saved])
+        +expected : String <- D.scalar(db, "SELECT remote_identity FROM repositories WHERE name=?", [saved])
+        repository : String <- GitHub.repository(path, remote, expected, saved)
         +ref : Git.Output <- Git.git(path, ["branch", "--show-current"])
         C.require(Git.ok(ref), 4, "branch_unavailable", "Cannot read the current branch.")
         branch : String = Git.line(ref)
+        checkout(db, path, name)
         # Git ran outside the pool's control. Recheck the same reservation
         # in a fresh snapshot before disclosing the path.
         D.exec(db, "COMMIT")
@@ -62,7 +68,8 @@ def inspect(+db: U32, +session: String, +repo: String, binding: B.Binding) -> C.
         validate(db, session, name)
         +out : String <- D.scalar(db, "SELECT json_object('checkout',c.name,'path',c.path,'repository',?,"
           ++ "'branch',nullif(?,''),'base',r.base_branch,'state','claimed') FROM checkouts c JOIN repositories r "
-          ++ "ON c.repository=r.name WHERE c.name=? AND c.path=? AND r.name=?", [repository, branch, name, path, saved])
+          ++ "ON c.repository=r.name WHERE c.name=? AND c.path=? AND r.name=? AND r.remote=? AND r.remote_identity=?",
+          [repository, branch, name, path, saved, remote, expected])
         C.require(Bool.not(String.is_empty(out)), 3, "session_changed", "Checkout changed during lookup.")
         return out
 

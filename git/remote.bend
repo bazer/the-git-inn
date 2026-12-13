@@ -63,6 +63,9 @@ def digest(+url: String, path: String, valid: Bool) -> C.TaskIO(String):
         +hex : String = String.take(Git.line(hash), 64n)
         return Bool.pick(String, Bool.not(String.is_empty(value)) && Nat.is_eq(String.length(hex), 64n), hex, "")
 
+def url_identity(path: String, +url: String) -> C.TaskIO(String):
+  digest(url, path, Bool.not(String.is_empty(url) || String.contains(url, "\n") || String.contains(url, "\r")))
+
 def identity(+path: String, remote: String) -> C.TaskIO(String):
   match remote:
     case "":
@@ -70,8 +73,7 @@ def identity(+path: String, remote: String) -> C.TaskIO(String):
     case name:
       do C.TaskIO<String>:
         r : Git.Output <- Git.git(path, ["remote", "get-url", name])
-        +url : String = Git.line(r)
-        digest(url, path, Bool.not(String.is_empty(url) || String.contains(url, "\n") || String.contains(url, "\r")))
+        url_identity(path, Git.line(r))
 
 def unknown(reason: G.Check) -> G.Tracking:
   G.Tracking{reason, "", "", "", ""}

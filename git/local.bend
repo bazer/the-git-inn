@@ -63,9 +63,6 @@ def git_env(path: String, args: List<String>, extra: List<String>, timeout: U32)
 def git_timeout(path: String, args: List<String>, timeout: U32) -> C.TaskIO(Output):
   git_env(path, args, [], timeout)
 
-def git_timeout(path: String, args: List<String>, timeout: U32) -> C.TaskIO(Output):
-  process("env", git_args(path, args), "", timeout)
-
 def git(path: String, args: List<String>) -> C.TaskIO(Output):
   git_timeout(path, args, 15000)
 

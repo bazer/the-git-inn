@@ -1,4 +1,5 @@
 import Base
+import ./remote.bend as Remote
 import ./local.bend as Git
 import ../application/common.bend as C
 
@@ -31,13 +32,25 @@ def slug(parts: +List<String>, fallback: String) -> String:
     case _:
       fallback
 
-def repository(path: String, remote: String, fallback: String) -> C.TaskIO(String):
+# Validate and project the same observation, even if Git config changes
+# during lookup. Unbound local repositories need no remote.
+def verify(path: String, url: String, expected: String) -> C.TaskIO(Unit):
+  match expected:
+    case "":
+      C.TaskIO.pure(Unit, Unit{})
+    case saved:
+      do C.TaskIO<Unit>:
+        actual : String <- Remote.url_identity(path, url)
+        C.require(String.eq(actual, saved), 4, "remote_changed", "Cannot verify the registered fetch remote.")
+
+def repository(+path: String, remote: String, expected: String, fallback: String) -> C.TaskIO(String):
   do C.TaskIO<String>:
     # Bound output before decoding or splitting a potentially huge URL.
     r : Result<&1, &1, U32 & String, U32 & (String & String)> <-
       C.lift(Result<&1, &1, U32 & String, U32 & (String & String)>,
         Process.run("env", Git.git_args(path, ["remote", "get-url", "--", remote], []), "", 512, 15000))
-    url : String = Git.line(Git.result(r))
+    +url : String = Git.line(Git.result(r))
+    verify(path, url, expected)
     tail : String = address(url, ["https://github.com/", "http://github.com/", "git@github.com:",
       "ssh://git@github.com/", "ssh://github.com/", "git://github.com/"])
     return slug(String.split(strip(tail, "/"), '/'), fallback)

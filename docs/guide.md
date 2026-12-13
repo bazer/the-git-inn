@@ -260,8 +260,16 @@ migrates the database or fetches.
 `base` is the configured local base branch. For standard github.com HTTP(S),
 Git, SSH and `git@github.com:owner/name.git` fetch addresses, `repository`
 is the owner and repository name without the optional `.git` suffix.
-Local, missing, unrecognized or credential-bearing addresses fall back to
+Local paths, unrecognized addresses and URLs containing credentials use
 the pool's repository name. The response omits URLs and reservation tokens.
+
+For a repository with a registered remote identity, the lookup checks the
+same effective fetch URL it uses to derive the name. A changed, missing or
+unverifiable remote (including output exceeding 512 bytes) gives
+`remote_changed` (exit 4). An unbound local-only repository can have no
+remote and still returns its pool name. A missing checkout, noncanonical
+path, missing marker or marker belonging to another pool gives
+`binding_invalid` (exit 4). These failures return no working directory.
 
 Use the path only on success. For example, an integration can run Git in
 the selected directory without changing the caller's working directory.

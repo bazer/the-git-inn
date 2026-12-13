@@ -99,3 +99,49 @@ SH
 chmod +x shim/git
 PATH="$tmp/shim:$PATH" expect_error 3 session_changed room
 echo 'PASS a binding lost during Git inspection suppresses the result'
+
+# A synchronized repository binds to the effective fetch URL at registration.
+git clone -qo upstream seed bound
+"$cli" repo add tracked --remote upstream >/dev/null
+"$cli" checkout add tracked bound >/dev/null
+export CODEX_THREAD_ID=tracked-session
+"$cli" book third --repo tracked >/dev/null
+before=$(sql .dump | sha256sum)
+GIT_TRACE="$tmp/bound-trace" "$cli" room --json | jq -e '.checkout=="bound" and .repository=="tracked"' >/dev/null
+[[ $(grep -c 'remote get-url' bound-trace) == 1 ]]
+git -C bound remote set-url upstream https://github.com/unrelated/project.git
+GIT_TRACE="$tmp/bound-trace" expect_error 4 remote_changed room
+git -C bound remote set-url upstream https://SECRET@github.com/unrelated/project.git
+GIT_TRACE="$tmp/bound-trace" expect_error 4 remote_changed room
+if grep -Eq 'SECRET|github.com|unrelated' err; then fail 'remote leaked in error'; fi
+git -C bound remote set-url upstream "https://github.com/org/$(printf '%060000d' 0)"
+GIT_TRACE="$tmp/bound-trace" expect_error 4 remote_changed room
+git -C bound remote remove upstream
+GIT_TRACE="$tmp/bound-trace" expect_error 4 remote_changed room
+if grep -q 'git fetch' bound-trace; then fail 'bound lookup fetched'; fi
+[[ $(sql .dump | sha256sum) == "$before" ]]
+echo 'PASS one observed URL, changed or absent bound remote rejected without fetch or heartbeat'
+
+# Model an already booked GitHub repository without contacting GitHub.
+url=https://github.com/Org/Bound.git
+identity=$(printf %s "$url" | sha256sum)
+sql "UPDATE repositories SET remote_identity='${identity%% *}' WHERE name='tracked'"
+git -C bound remote add upstream "$url"
+before=$(sql .dump | sha256sum)
+GIT_TRACE="$tmp/slug-trace" "$cli" room --json | jq -e '.repository=="Org/Bound"' >/dev/null
+[[ $(grep -c 'remote get-url' slug-trace) == 1 ]]
+if grep -q 'git fetch' slug-trace; then fail 'GitHub lookup fetched'; fi
+[[ $(sql .dump | sha256sum) == "$before" ]]
+echo 'PASS matching bound GitHub address projects its owner and repository'
+
+mv bound original-clone
+expect_error 4 binding_invalid room
+git clone -qo upstream seed bound
+expect_error 4 binding_invalid room
+[[ ! -e bound/.git/repo-pool-bend.db ]]
+"$cli" --pool foreign init >/dev/null
+"$cli" --pool foreign repo add tracked --remote upstream >/dev/null
+"$cli" --pool foreign checkout add tracked bound >/dev/null
+expect_error 4 binding_invalid room
+[[ $(sql .dump | sha256sum) == "$before" ]]
+echo 'PASS missing checkout and replacement with absent or foreign marker rejected'
