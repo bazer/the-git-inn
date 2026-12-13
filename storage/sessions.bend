@@ -1,6 +1,7 @@
 import Base
 import ../application/common.bend as C
 import ../domain/pool.bend as P
+import ../domain/session.bend as M
 import ./db.bend as D
 import ./leases.bend as L
 
@@ -64,3 +65,70 @@ def verify(db: U32, name: String, id: String, +key: P.Credentials) -> C.TaskIO(U
   do C.TaskIO<Unit>:
     current : Binding <- lookup(db, P.owner(key))
     Bool.pick(C.TaskIO(Unit), matches(current, name, id, key), C.TaskIO.pure(Unit, Unit{}), stale(Unit))
+
+def caller(db: U32, session: String) -> C.TaskIO(M.SessionKey):
+  do C.TaskIO<M.SessionKey>:
+    root : String <- D.scalar(db, "SELECT root FROM settings", [])
+    return M.SessionKey{root, session}
+
+def assemble(row: List<String>, name: String, id: String, key: P.Credentials, state: P.State) -> C.TaskIO(M.Snapshot):
+  match row:
+    case root <> session <> repo <> checkout <> actual <> Nil{}:
+      saved : M.Binding = M.Binding{M.SessionKey{root, session}, repo, checkout, id, key}
+      C.TaskIO.pure(M.Snapshot, M.Snapshot{saved, actual, name, state})
+    case _:
+      stale(M.Snapshot)
+
+# Keep the original reservation and credentials across lock acquisition.
+# Read the saved slot separately from the registry and the live lease.
+def snapshot(+db: U32, +name: String, +id: String, +key: P.Credentials, state: P.State) -> C.TaskIO(M.Snapshot):
+  do C.TaskIO<M.Snapshot>:
+    verify(db, name, id, key)
+    row : List<String> <- D.row(db, "SELECT b.root,b.session,b.repository,b.checkout,c.repository "
+      ++ "FROM sessions b JOIN checkouts c ON c.name=? WHERE b.reservation_id=?", [name, id], 5n)
+    assemble(row, name, id, key, state)
+
+def searching(decision: M.Booking) -> Bool:
+  match decision:
+    case M.Search{}:
+      True{}
+    case _:
+      False{}
+
+def allow_search(binding: Binding, caller_key: M.SessionKey, repo: String, task: String) -> Bool:
+  match binding:
+    case Missing{}:
+      searching(M.book(caller_key, None{}, repo, task))
+    case _:
+      False{}
+
+# Check before candidate selection and again in the initial lease transaction.
+def require_search(+db: U32, +session: String, repo: String, task: String) -> C.TaskIO(Unit):
+  do C.TaskIO<Unit>:
+    current : Binding <- lookup(db, session)
+    held : String <- D.scalar(db, "SELECT checkout FROM leases WHERE owner=? LIMIT 1", [session])
+    C.require(String.is_empty(held), 3, "session_changed", "Existing reservation without a binding. Inspect status.")
+    identity : M.SessionKey <- caller(db, session)
+    C.require(allow_search(current, identity, repo, task), 3, "session_changed", "Session changed. Inspect status.")
+
+def persist_result(+db: U32, name: String, id: String, +key: P.Credentials, saved: Maybe<M.Binding>) -> C.TaskIO(Unit):
+  match saved:
+    case Some{_}:
+      C.TaskIO.pure(Unit, Unit{})
+    case None{}:
+      do C.TaskIO<Unit>:
+        D.execute(db, "DELETE FROM sessions WHERE checkout=? AND reservation_id=? AND owner=? AND token=?", [name, id, P.owner(key), P.token(key)])
+        L.one_change(db)
+
+# Called before writing the final event and lease, in the same transaction.
+def complete(+db: U32, +name: String, id: String, +key: P.Credentials, state: P.State,
+             op: P.Operation, outcome: P.ResultOfSync) -> C.TaskIO(Unit):
+  match id:
+    case "":
+      C.TaskIO.pure(Unit, Unit{})
+    case +saved:
+      do C.TaskIO<Unit>:
+        +identity : M.SessionKey <- caller(db, P.owner(key))
+        +s : M.Snapshot <- snapshot(db, name, saved, key, state)
+        C.require(M.verified(identity, s), 3, "session_changed", "Reservation changed during synchronization.")
+        persist_result(db, name, saved, key, M.after(identity, s, op, outcome))
