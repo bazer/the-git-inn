@@ -2,6 +2,8 @@
 set -euo pipefail
 source "$(dirname "$0")/fixture.sh"
 
+other="$(dirname "$cli")/bin/git-inn"
+if [[ $cli == */bin/git-inn ]]; then other="$(dirname "$cli")/../git-inn"; fi
 repository c1
 "$cli" init >/dev/null
 "$cli" repo add demo --sync none >/dev/null
@@ -44,3 +46,15 @@ cursor=$("$cli" history --limit 1 | jq -er '.[0].sequence')
 "$cli" history --before "$cursor" --details --limit 1 | jq -e '.[0].event=="release_started"' >/dev/null
 "$cli" doctor | jq -e '.healthy' >/dev/null
 echo 'PASS doctor, changed files, filtered history pagination and recovery'
+
+for pattern in single multi; do
+    task=$(python3 -c 'import sys; print(("x" * 24000 if sys.argv[1]=="single" else "row\n" * 6000) + "\x9bEND-OF-TASK")' "$pattern")
+    token=$("$cli" claim c1 --task "$task" | jq -er .token)
+    args=(status --table --details --width 100 --color never)
+    "$cli" "${args[@]}" >long
+    grep -q END-OF-TASK long
+    ! grep -q $'\302\233' long || fail 'unsafe long detail output'
+    if [[ -x "$other" ]]; then "$other" "${args[@]}" | cmp long -; fi
+    "$cli" release c1 --token "$token" >/dev/null
+done
+echo 'PASS long single-line and multiline detail output'

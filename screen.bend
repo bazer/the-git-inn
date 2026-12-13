@@ -61,13 +61,6 @@ def rows(db: U32, history: Bool, json: String) -> IO(+List<F.Row>):
     first : Bool <- D.step(stmt)
     read_rows(4294967295n, stmt, [], first)
 
-def safe_lines(lines: +List<String>) -> +List<String>:
-  match lines:
-    case Nil{}:
-      []
-    case line <> rest:
-      F.safe(line) <> safe_lines(rest)
-
 def pretty(+db: U32, entries: +List<F.Row>) -> IO(String):
   match entries:
     case Nil{}:
@@ -76,7 +69,7 @@ def pretty(+db: U32, entries: +List<F.Row>) -> IO(String):
       do IO<String>:
         detail : String <- D.scalar(db, "SELECT json_pretty(?)", [F.json(row)])
         tail : String <- pretty(db, rest)
-        return "\n\n" ++ String.join(safe_lines(String.split(detail, '\n')), "\n") ++ tail
+        return "\n\n" ++ F.sanitize(detail, True{}, "") ++ tail
 
 def lines(entries: +List<F.Row>, history: Bool, +width: Nat, paint: Bool, focus: String, +zone: String) -> IO(+List<String>):
   do IO<+List<String>>:
