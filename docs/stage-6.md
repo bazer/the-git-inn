@@ -44,7 +44,8 @@ remain covered by integration tests.
   cleanup failure cannot replace the original diagnostic.
 - **6C.** Versions 1, 2 and 3 upgrade to equivalent version 4 schemas. Tests
   compare DDL, column defaults, constraints, indexes, foreign keys, lease
-  contents and event order. Preview imports leave the old schema intact.
+  contents and event order. Previews and rejected imports leave the old
+  schema intact. A successful import commits both the upgrade and the data.
   A failed fetch after selection leaves the next candidate untouched.
 - **6D.** The phase mutation failed as expected. The journal checks also
   specify the events for new claims, retries and synchronization outcomes.

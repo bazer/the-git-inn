@@ -268,10 +268,10 @@ these clones from then on.
 The [registry](../storage/registry.bend) stores configuration, reservations and events
 in `.repo-pool-bend/pool.db` using SQLite WAL and schema version 4. Opening a
 version 1, 2 or 3 database, even for `status`, runs the [schema upgrades](../storage/schema.bend)
-in a transaction.
-A preview import rolls back the upgrade. Existing repositories retain sync
-settings, active reservations and history. Older clients cannot read the
-upgraded database.
+in a transaction. An import commits its schema upgrade together with the
+imported data. A preview or rejected import leaves the old schema intact.
+Existing repositories retain sync settings, active reservations and history.
+Older clients cannot read the upgraded database.
 
 The current user must own the data directory and its mode must be `0700`.
 Each clone's `.git/repo-pool-bend.db` binds it to a pool and acts as its SQLite

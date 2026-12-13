@@ -3,6 +3,7 @@ import ../cli/args.bend as A
 import ./common.bend as C
 import ../storage/db.bend as D
 import ../storage/registry.bend as R
+import ../storage/schema.bend as Schema
 import ../git/local.bend as Git
 import ../git/remote.bend as Remote
 
@@ -188,7 +189,7 @@ def apply(+db: U32, +repo: String, root: String, +hash: String, +dry: Bool, prio
     case result:
       C.TaskIO.pure(String, result)
 
-def plan(+db: U32, +repo: String, +root: String, +hash: String, +dry: Bool, doc: String, prior: String) -> C.TaskIO(String):
+def plan(+db: U32, +repo: String, +root: String, +hash: String, +dry: Bool, upgrading: Bool, doc: String, prior: String) -> C.TaskIO(String):
   match prior:
     case "":
       do C.TaskIO<String>:
@@ -199,11 +200,10 @@ def plan(+db: U32, +repo: String, +root: String, +hash: String, +dry: Bool, doc:
         names : String <- D.scalar(db, "SELECT coalesce(group_concat(name,char(10)),'') FROM candidates", [])
         remote : String <- D.scalar(db, "SELECT remote FROM repositories WHERE name=? AND sync_mode='ff-only'", [repo])
         prepare(db, root, remote, R.names(names))
-        Bool.pick(C.TaskIO(Unit), dry, C.TaskIO.pure(Unit, Unit{}), D.exec(db, "BEGIN IMMEDIATE"))
+        # Current schemas need a writer lock only after inspecting the clones.
+        Bool.pick(C.TaskIO(Unit), dry || upgrading, C.TaskIO.pure(Unit, Unit{}), D.exec(db, "BEGIN IMMEDIATE"))
         again : String <- previous(db, repo, root, hash, dry)
-        out : String <- apply(db, repo, root, hash, dry, again)
-        Bool.pick(C.TaskIO(Unit), dry, C.TaskIO.pure(Unit, Unit{}), D.exec(db, "COMMIT"))
-        return out
+        apply(db, repo, root, hash, dry, again)
     case result:
       C.TaskIO.pure(String, result)
 
@@ -250,5 +250,11 @@ def run(+db: U32, +a: A.Args, +file: String) -> C.TaskIO(String):
     digest : Git.Output <- Git.process("sha256sum", [], doc, 15000)
     +hash : String = String.take(Git.line(digest), 64n)
     C.require(Nat.is_eq(String.length(hash), 64n), 1, "io_error", "Cannot hash import file.")
-    prior : String <- previous(db, repo, root, hash, dry)
-    plan(db, repo, root, hash, dry, doc, prior)
+    # Commit the upgrade and import together. On failure or preview,
+    # closing the connection rolls both back. A repeat on v4 is read-only.
+    +upgrading : Bool <- Schema.stage(db)
+    +prior : String <- previous(db, repo, root, hash, dry)
+    out : String <- plan(db, repo, root, hash, dry, upgrading, doc, prior)
+    commit : Bool = Bool.not(dry) && (upgrading || String.is_empty(prior))
+    Bool.pick(C.TaskIO(Unit), commit, D.exec(db, "COMMIT"), C.TaskIO.pure(Unit, Unit{}))
+    return out

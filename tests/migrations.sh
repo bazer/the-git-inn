@@ -12,6 +12,10 @@ snapshot() {
 }
 mkdir empty
 echo '{"version":1,"leases":{}}' >input.json
+cat >invalid.json <<'JSON'
+{"version":1,"leases":{"missing":{"state":"claimed","token":"  ","owner":"demo","task":"Check rollback",
+ "claimed_at":"2020-03-04T10:12:34Z","updated_at":"2020-03-04T10:13:34Z"}}}
+JSON
 for v in 1 2 3; do
     export REPO_POOL="$tmp/v$v"
     db="$REPO_POOL/.repo-pool-bend/pool.db"
@@ -42,6 +46,13 @@ for v in 1 2 3; do
     "$cli" import input.json --repo empty --root empty --dry-run >/dev/null
     [[ $(sql 'PRAGMA user_version') == "$v" ]]
     snapshot | cmp old -
+    for mode in --dry-run --legacy-stopped; do
+        expect_error 2 invalid_import import invalid.json --repo empty --root empty "$mode"
+        [[ $(sql 'PRAGMA user_version') == "$v" ]] || fail "rejected $mode upgraded v$v"
+        snapshot | cmp old -
+    done
+    "$cli" import input.json --repo empty --root empty --legacy-stopped | jq -e '.dry_run==false' >/dev/null
+    [[ $(sql 'PRAGMA user_version') == 4 && $(sql 'SELECT count(*) FROM imports') == 1 ]]
     "$cli" status | jq -e '.[0].status=="claimed"' >/dev/null
     [[ $(sql 'PRAGMA user_version') == 4 && -z $(sql 'PRAGMA foreign_key_check') ]]
     snapshot | cmp fresh -
@@ -49,5 +60,5 @@ for v in 1 2 3; do
          SELECT sequence,at,kind,checkout,reservation_id,owner,task,operation FROM events ORDER BY sequence;' | cmp saved -
     "$cli" release "room$v" --token "$token" >/dev/null
     [[ $(sql 'SELECT max(sequence) FROM events') == 5 ]]
-    echo "PASS v$v preview rollback, v4 schema equivalence and lease continuity"
+    echo "PASS v$v preview and rejection rollback, v4 import, schema equivalence and lease continuity"
 done

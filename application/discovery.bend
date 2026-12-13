@@ -67,7 +67,7 @@ def open(path: String, preview: Bool) -> C.TaskIO(U32):
   do C.TaskIO<U32>:
     +db : U32 <- locate(path)
     C.on_error(U32, (do C.TaskIO<U32>:
-      v : String <- Schema.version(db)
-      Schema.migrate(db, v, preview)
+      upgrading : Bool <- Schema.stage(db)
+      Bool.pick(C.TaskIO(Unit), upgrading && Bool.not(preview), D.exec(db, "COMMIT"), C.TaskIO.pure(Unit, Unit{}))
       return db
     ), D.close(db))

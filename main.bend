@@ -132,8 +132,6 @@ def command(db: U32, +a: A.Args, words: +List<String>) -> C.TaskIO(String):
       do C.TaskIO<String>:
         A.only(a, [])
         V.doctor(db)
-    case "import" <> file <> Nil{}:
-      Legacy.run(db, a, file)
     case "repo" <> "add" <> name <> Nil{}:
       do C.TaskIO<String>:
         A.only(a, ["--base-branch", "--remote", "--sync"])
@@ -188,6 +186,12 @@ def dispatch(+a: A.Args, path: String, words: +List<String>, show_help: Bool, ve
       do C.TaskIO<String>:
         A.only(a, ["--name", "--time-zone"])
         R.init(C.nonempty(path, "."), A.get(a, "--name"), A.get(a, "--time-zone"))
+    case "import" <> file <> Nil{} _ _:
+      do C.TaskIO<String>:
+        +db : U32 <- Discovery.locate(path)
+        C.finally(String, Legacy.run(db, a, file), D.close(db))
+    case "import" <> _ _ _:
+      C.fail(String, 2, "usage", "Expected one import file.")
     case args _ _:
       do C.TaskIO<String>:
         +db : U32 <- Discovery.open(path, A.has(a, "--dry-run"))

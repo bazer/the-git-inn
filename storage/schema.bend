@@ -56,18 +56,20 @@ def upgrade(+db: U32, v: String) -> C.TaskIO(Unit):
 def version(db: U32) -> C.TaskIO(String):
   D.scalar(db, "SELECT CAST(user_version AS TEXT) FROM pragma_user_version", [])
 
-def migrate(+db: U32, v: String, preview: Bool) -> C.TaskIO(Unit):
-  match v preview:
-    case "4" _:
-      C.TaskIO.pure(Unit, Unit{})
-    case previous True{}:
-      # Closing the dry-run connection rolls back even the schema changes.
-      do C.TaskIO<Unit>:
-        D.exec(db, "BEGIN")
-        upgrade(db, previous)
-    case _ False{}:
-      do C.TaskIO<Unit>:
+# Return whether the caller owns an open upgrade transaction. Recheck
+# the schema under the lock in case another client upgraded it first.
+def begin_upgrade(+db: U32, v: String) -> C.TaskIO(Bool):
+  match v:
+    case "4":
+      C.TaskIO.pure(Bool, False{})
+    case _:
+      do C.TaskIO<Bool>:
         D.exec(db, "BEGIN IMMEDIATE")
         current : String <- version(db)
         upgrade(db, current)
-        D.exec(db, "COMMIT")
+        return True{}
+
+def stage(+db: U32) -> C.TaskIO(Bool):
+  do C.TaskIO<Bool>:
+    v : String <- version(db)
+    begin_upgrade(db, v)
