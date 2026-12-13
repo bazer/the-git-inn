@@ -40,7 +40,7 @@ Keep fixes separate from directory moves. Introduce the small parts of
 - [x] **A1. Distinguish local remotes that contain a colon.** Create two
   unrelated bare repositories in different directories. Give each a sibling
   clone whose remote is `../remote:main.git`. Both registrations currently
-  succeed under one logical repository. In [remote.bend](remote.bend),
+  succeed under one logical repository. In [remote.bend](git/remote.bend),
   distinguish local paths, URI addresses and SCP-style addresses before
   hashing. Resolve local paths from each clone. In [tests/sync.sh](tests/sync.sh),
   require `remote_mismatch` on the second registration and verify that two
@@ -49,7 +49,7 @@ Keep fixes separate from directory moves. Introduce the small parts of
 
 - [x] **A2. Contain an incomplete checkout marker.** Import history for a
   missing checkout, recreate it and run `checkout add` with the wrong name.
-  [Registration](registry.bend) can leave an empty marker database. Reading
+  [Registration](storage/registry.bend) can leave an empty marker database. Reading
   its missing `binding` table then aborts the entire command. Distinguish
   missing, incomplete, busy and conflicting markers. In
   [tests/discovery.sh](tests/discovery.sh), require `status` to show the
@@ -97,7 +97,7 @@ Keep fixes separate from directory moves. Introduce the small parts of
 ## 6B — Make error handling predictable
 
 - [x] Introduce typed results for Git failures and checkout availability.
-  Start with [sync.bend](sync.bend) and [service.bend](service.bend).
+  Start with [sync.bend](git/sync.bend) and [service.bend](service.bend).
   Replace empty-string success values and repeated string comparisons with
   explicit cases. Preserve codes such as `dirty_checkout`, `remote_changed`
   and `base_ahead` when writing JSON and storing errors in SQLite.
@@ -111,11 +111,11 @@ Keep fixes separate from directory moves. Introduce the small parts of
 ## 6C — Separate persistence from decisions
 
 - [x] Extract the mapping between a reservation phase and the `state` and
-  `operation` columns from [leases.bend](leases.bend). Use the same functions
+  `operation` columns from [leases.bend](storage/leases.bend). Use the same functions
   in the production reader, writer and proofs. Keep the mapping independent
   of the SQLite binding so BendTT can check it.
 - [x] Separate schema creation and numbered upgrades from
-  [registry.bend](registry.bend). Compare fresh databases with databases
+  [registry.bend](storage/registry.bend). Compare fresh databases with databases
   upgraded from versions 1, 2 and 3 to version 4. Check columns, defaults, constraints,
   indexes, foreign keys, active leases and event ordering. Preserve the
   rollback of schema changes during `import --dry-run`.

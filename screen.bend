@@ -1,5 +1,5 @@
 import Base
-import ./db.bend as D
+import ./storage/db.bend as D
 import ./views.bend as V
 import ./display.bend as F
 import ./common.bend as C

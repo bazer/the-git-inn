@@ -1,8 +1,8 @@
 import Base
-import ./domain/projection.bend as View
-import ./domain/phase.bend as Phase
-import ./domain/pool.bend as P
-import ./common.bend as C
+import ../domain/projection.bend as View
+import ../domain/phase.bend as Phase
+import ../domain/pool.bend as P
+import ../common.bend as C
 import ./db.bend as D
 
 def phase(value: Maybe<P.Phase>) -> C.TaskIO(P.Phase):

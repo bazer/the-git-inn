@@ -1,5 +1,5 @@
 import Base
-import ./common.bend as C
+import ../common.bend as C
 # bend-kit-sqlite 0.1.0.2
 import 0x541e18196d74b5837e33acb4d6c3db64/sqlite.bend as S
 

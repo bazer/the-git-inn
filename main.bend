@@ -1,8 +1,8 @@
 import Base
 import ./args.bend as A
 import ./common.bend as C
-import ./db.bend as D
-import ./registry.bend as R
+import ./storage/db.bend as D
+import ./storage/registry.bend as R
 import ./discovery.bend as Discovery
 import ./service.bend as S
 import ./watch.bend as W

@@ -1,10 +1,10 @@
 import Base
 import ./args.bend as A
 import ./common.bend as C
-import ./db.bend as D
-import ./registry.bend as R
-import ./local.bend as Git
-import ./remote.bend as Remote
+import ./storage/db.bend as D
+import ./storage/registry.bend as R
+import ./git/local.bend as Git
+import ./git/remote.bend as Remote
 
 # Validate the actual bytes that are hashed and imported, without rereading
 # the source. The temporary tables are private to this process.

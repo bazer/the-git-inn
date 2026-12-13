@@ -92,7 +92,7 @@ block a release.
 ## Fast-forward synchronization
 
 The first clone determines the repository's fetch remote.
-[Remote identification](../remote.bend) asks Git for the effective fetch URL
+[Remote identification](../git/remote.bend) asks Git for the effective fetch URL
 and stores a SHA-256 hash. It removes user information before the hostname
 in URLs containing `://`. The path, query and fragment remain part of the
 identity. SSH and HTTPS addresses are distinct. A changed remote produces
@@ -112,7 +112,7 @@ rebinding or transfer of leases.
    tracking reference. Incorrect tracking produces `upstream_invalid`. Local
    base commits missing from the last fetched upstream produce `base_ahead`.
    Both prevent a new reservation.
-2. After recording the intermediate state, [sync](../sync.bend) fetches only
+2. After recording the intermediate state, [sync](../git/sync.bend) fetches only
    the base branch with an explicit refspec and a 120-second timeout. A
    release also checks the clone before switching branches.
 3. After the fetch, the client repeats the checks. Git may only fast-forward
@@ -261,7 +261,7 @@ these clones from then on.
 
 ## Storage and concurrency
 
-The [registry](../registry.bend) stores configuration, reservations and events
+The [registry](../storage/registry.bend) stores configuration, reservations and events
 in `.repo-pool-bend/pool.db` using SQLite WAL and schema version 4. Opening a
 version 1, 2 or 3 database, even for `status`, upgrades it in a transaction.
 A preview import rolls back the upgrade. Existing repositories retain sync
@@ -275,9 +275,9 @@ lock. If registration stops after saving the binding, repeat the same
 worktrees, relocation and deregistration are unsupported.
 
 The [service](../service.bend) holds the checkout lock throughout an operation.
-[Lease handling](../leases.bend) reads the reservation again under a write lock
+[Lease handling](../storage/leases.bend) reads the reservation again under a write lock
 and commits the change with its history event. A claim or release first saves
-an intermediate state. [Git operations](../local.bend) then run outside the
+an intermediate state. [Git operations](../git/local.bend) then run outside the
 pool write transaction so other clones can make progress. A second transaction
 completes or blocks the operation. Git and SQLite cannot roll back together,
 so a successful branch switch can leave a `releasing` state after a crash.
