@@ -5,6 +5,7 @@ import ./storage/db.bend as D
 import ./storage/registry.bend as R
 import ./application/discovery.bend as Discovery
 import ./application/service.bend as S
+import ./application/sessions.bend as Sessions
 import ./terminal/watch.bend as W
 import ./terminal/screen.bend as Screen
 import 0xd916b8d7dbe2b6ec06b01bff3ac75f31/tty.bend as T
@@ -19,6 +20,7 @@ def help() -> String:
   ++ "  import FILE --root DIR --repo REPO (--dry-run | --legacy-stopped)\n"
   ++ "  repo add REPO [--base-branch main] [--remote origin] [--sync ff-only|none] | repo list\n"
   ++ "  checkout add REPO PATH [--name NAME] | checkout list\n"
+  ++ "  book TASK [--session NAME] [--repo REPO] (session defaults to CODEX_THREAD_ID)\n"
   ++ "  claim NAME|auto --task TASK [--repo REPO] [--prefer NAME] [--owner ID] [--token TOKEN]\n"
   ++ "  heartbeat NAME --token TOKEN [--owner ID]\n"
   ++ "  release NAME --token TOKEN [--owner ID]\n"
@@ -149,6 +151,11 @@ def command(db: U32, +a: A.Args, words: +List<String>) -> C.TaskIO(String):
       do C.TaskIO<String>:
         A.only(a, [])
         R.checkout_list(db)
+    case "book" <> task <> Nil{}:
+      do C.TaskIO<String>:
+        A.only(a, ["--session", "--repo"])
+        session : String <- A.session(a)
+        Sessions.book(db, session, A.get(a, "--repo"), task)
     case "claim" <> name <> Nil{}:
       claim(db, a, name)
     case "heartbeat" <> name <> Nil{}:
