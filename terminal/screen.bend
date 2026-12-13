@@ -6,17 +6,23 @@ import ../application/common.bend as C
 import ./zone.bend as Zone
 
 type Query is Data:
-  Query{history: Bool, repo: String, checkout: String, owner: String, beats: Bool, limit: Nat, before: String, minutes: Nat}
+  Query{history: Bool, repo: String, checkout: String, owner: String, beats: Bool, limit: Nat, before: String, minutes: Nat, fast: Bool}
 
 def history(query: Query) -> Bool:
-  Query{flag, _, _, _, _, _, _, _} = query
+  Query{flag, _, _, _, _, _, _, _, _} = query
+  flag
+
+def fast(query: Query) -> Bool:
+  Query{_, _, _, _, _, _, _, _, flag} = query
   flag
 
 def data(db: U32, query: Query, details: Bool, tokens: Bool) -> C.TaskIO(String):
   match query:
-    case Query{False{}, repo, _, _, _, _, _, minutes}:
+    case Query{False{}, repo, _, _, _, _, _, minutes, True{}}:
+      V.fast_status(db, repo, minutes)
+    case Query{False{}, repo, _, _, _, _, _, minutes, False{}}:
       V.status(db, repo, tokens, minutes, details)
-    case Query{True{}, repo, name, owner, beats, limit, before, _}:
+    case Query{True{}, repo, name, owner, beats, limit, before, _, _}:
       V.history(db, repo, name, owner, details, beats, limit, before)
 
 # Convert the same redacted JSON returned by the CLI into table rows.
@@ -27,7 +33,7 @@ def projection(history: Bool) -> String:
       ++ "value->>'owner',value->>'task',coalesce(strftime('%Y-%m-%d %H:%M:%SZ',value->>'at'),'-')"
     case False{}:
       "value->>'checkout',value->>'checkout',(value->>'status')||CASE WHEN value->>'stale' THEN '*' ELSE '' END,"
-      ++ "coalesce(nullif(value->>'$.git.branch',''),'-')||coalesce(' +'||(value->>'$.git.ahead')||'/-'||(value->>'$.git.behind'),''),"
+      ++ "coalesce(value->>'$.git.readiness',nullif(value->>'$.git.branch',''),'-')||coalesce(' +'||(value->>'$.git.ahead')||'/-'||(value->>'$.git.behind'),''),"
       ++ "coalesce(value->>'$.lease.owner','-'),coalesce(value->>'$.lease.error',value->>'$.lease.task',value->>'note','-'),"
       ++ "coalesce(strftime('%Y-%m-%d %H:%M:%SZ',value->>'$.lease.updated_at'),'-')"
 
@@ -75,11 +81,13 @@ def lines(entries: +List<F.Row>, history: Bool, +width: Nat, paint: Bool, focus:
     local : +List<F.Row> <- Zone.localize(zone, entries, Nat.is_ge(width, 100n))
     return F.table(local, history, width, paint, focus, String.eq(zone, "UTC"))
 
-def table(+db: U32, +history: Bool, details: Bool, json: String, +width: Nat, paint: Bool) -> C.TaskIO(String):
+def table(+db: U32, +query: Query, details: Bool, json: String, +width: Nat, paint: Bool) -> C.TaskIO(String):
   do C.TaskIO<String>:
+    +history : Bool = history(query)
+    notice : String = Bool.pick(String, fast(query), "  Reservations only. Git unchecked.\n", "")
     +zone : String <- Zone.read(db)
     +entries : +List<F.Row> <- rows(db, history, json)
     rendered : +List<String> <- lines(entries, history, width, paint, "", zone)
     title : String = Bool.pick(String, String.eq(zone, "UTC") || Nat.is_lt(width, 100n), "", F.clip("  " ++ zone, width) ++ "\n")
     more : String <- Bool.pick(C.TaskIO(String), details, pretty(db, entries), C.TaskIO.pure(String, ""))
-    return title ++ String.join(rendered, "\n") ++ more
+    return notice ++ title ++ String.join(rendered, "\n") ++ more

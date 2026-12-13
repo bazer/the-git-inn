@@ -154,8 +154,8 @@ def body(rows: +List<F.Row>, +history: Bool, +w: Nat, +page: Nat, +i: Nat, paint
       C.TaskIO.pure(+List<String>, List.take(&2, String, List.drop(&2, String, lines, Nat.min(bound, scroll)), page))
 
 def recent_query(query: S.Query) -> S.Query:
-  S.Query{_, repo, _, _, _, _, _, _} = query
-  S.Query{True{}, repo, "", "", False{}, 20n, "", 0n}
+  S.Query{_, repo, _, _, _, _, _, _, _} = query
+  S.Query{True{}, repo, "", "", False{}, 20n, "", 0n, False{}}
 
 def recent(+db: U32, query: S.Query, w: Nat, paint: Bool, +room: Nat, enabled: Bool, details: Bool, zone: String) -> C.TaskIO(+List<String>):
   match enabled:
@@ -174,7 +174,8 @@ def draw(+db: U32, +query: S.Query, rows: +List<F.Row>, +shape: Size, +paint: Bo
     +page : Nat = capacity(shape)
     +history : Bool = S.history(query)
     +list : Bool = String.is_empty(opened)
-    title : String = Bool.pick(String, history, "HISTORY", "STATUS") ++ Bool.pick(String, list, "", " DETAILS")
+    status : String = Bool.pick(String, S.fast(query), "GIT UNCHECKED", "STATUS")
+    title : String = Bool.pick(String, history, "HISTORY", status) ++ Bool.pick(String, list, "", " DETAILS")
     mode : String = Bool.pick(String, String.is_empty(anchor), "LIVE", "BROWSING")
     +content : +List<String> <- body(rows, history, w, page, i, paint, opened, scroll, zone)
     +room : Nat = Nat.sub(page, List.length(&2, String, content))
@@ -304,7 +305,7 @@ def loop(fuel: Nat, +db: U32, +query: S.Query, +term: Terminal, state: Frame) ->
         loop(n, db, query, term, next)
 
 def check_query(+db: U32, q: S.Query) -> C.TaskIO(Unit):
-  S.Query{_, repo, _, _, _, _, _, _} = q
+  S.Query{_, repo, _, _, _, _, _, _, _} = q
   do C.TaskIO<Unit>:
     R.repo_exists(db, repo)
     # Check detail support before switching to the alternate screen.

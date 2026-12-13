@@ -25,7 +25,10 @@ parser.add_argument("--reference", action="store_true")
 parser.add_argument("--runs", type=int, default=3)
 parser.add_argument("--sizes", nargs="+", type=int, default=[10, 50, 100])
 parser.add_argument("--trace", action="store_true", help="count execs in a separate run with strace")
+parser.add_argument("--compare-status", action="store_true", help="compare full and fast status on the same clones")
 args = parser.parse_args()
+if args.reference and args.compare_status:
+    parser.error("the reference CLI does not implement status --fast")
 if args.runs < 1 or min(args.sizes) < 1:
     parser.error("runs and sizes must be positive")
 cli = args.cli.resolve()
@@ -114,6 +117,7 @@ def measure(cmd, trace=False, watch=False):
 
 def sample(task, trace):
     commands = {"startup": ["--version"], "status": ["status", "--json"],
+                "fast": ["status", "--fast", "--json"],
                 "history": ["history", "--owner", "user1", "--limit", "30", "--json"],
                 "watch": ["history", "--watch", "--interval", "10"],
                 "cycle": ["claim", "c000", "--task", "bench", "--json"]}
@@ -158,6 +162,10 @@ with tempfile.TemporaryDirectory(prefix="inn-bench-") as directory:
             run("git", "clone", "-q", str(root / "remote.git"), name)
             run(setup, "checkout", "add", "demo", str(root / name))
         size = target
+        if args.compare_status:
+            benchmark("status")
+            benchmark("fast")
+            continue
         for events in [0, 16400]:
             seed(events)
             for task in ["status", "history", "watch", "cycle"]:

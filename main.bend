@@ -34,7 +34,7 @@ def help() -> String:
   ++ "  release NAME --token TOKEN [--owner ID]\n"
   ++ "  recover NAME --action claim|release --token TOKEN [--owner ID]\n"
   ++ "  Use --token=VALUE for tokens starting with --.\n"
-  ++ "  status [--repo REPO] [--details] [--stale-minutes 60] [--json --show-tokens]\n"
+  ++ "  status [--repo REPO] [--details] [--stale-minutes 60] [--fast | --json --show-tokens]\n"
   ++ "  history [NAME] [--repo REPO] [--owner ID] [--details] [--include-heartbeats] [--limit 30] [--before SEQUENCE]\n"
   ++ "  Views: --table | --json | --watch [--interval 3]   --width COLUMNS   --color auto|always|never\n"
   ++ "Pool: --pool, REPO_POOL, nearest pool or checkout marker. Init defaults to the current directory and UTC.\n"
@@ -103,17 +103,19 @@ def show(+db: U32, +query: Screen.Query, +details: Bool, tokens: Bool, +width: N
       do C.TaskIO<String>:
         dims : Maybe<&1, U32 & U32> <- C.lift(Maybe<&1, U32 & U32>, T.size())
         data : String <- Screen.data(db, query, details, False{})
-        Screen.table(db, Screen.history(query), details, data, Nat.max(40n, W.width(W.size(dims, width))), color)
+        Screen.table(db, query, details, data, Nat.max(40n, W.width(W.size(dims, width))), color)
 
 def view(db: U32, +a: A.Args, +history: Bool, name: String) -> C.TaskIO(String):
   do C.TaskIO<String>:
     A.only(a, List.append(&2, String, ["--repo", "--details", "--table", "--watch", "--width", "--color", "--interval"],
-      Bool.pick(+List<String>, history, ["--owner", "--limit", "--before", "--include-heartbeats"], ["--show-tokens", "--stale-minutes"])))
+      Bool.pick(+List<String>, history, ["--owner", "--limit", "--before", "--include-heartbeats"], ["--fast", "--show-tokens", "--stale-minutes"])))
+    +fast : Bool = A.has(a, "--fast")
     +watch : Bool = A.has(a, "--watch")
     +json : Bool = A.has(a, "--json")
     +tokens : Bool = A.has(a, "--show-tokens")
     +explicit : Bool = A.has(a, "--table")
     C.usage(json || Bool.not(tokens), "Showing tokens requires --json.")
+    C.usage(Bool.not(fast && tokens), "Fast status never shows tokens.")
     C.usage(Bool.not((json && (watch || explicit)) || (watch && explicit)), "Choose one output format.")
     C.usage(watch || Bool.not(A.has(a, "--interval")), "--interval requires --watch.")
     +tty : Bool <- C.lift(Bool, T.stdout_tty())
@@ -132,7 +134,7 @@ def view(db: U32, +a: A.Args, +history: Bool, name: String) -> C.TaskIO(String):
     C.usage(Nat.is_gt(minutes, 0n), "--stale-minutes must be positive.")
     limit : Nat <- number(Nat.read(C.nonempty(A.get(a, "--limit"), Bool.pick(String, watch, "0", "30"))))
     before : String <- A.before(A.get(a, "--before"))
-    query : Screen.Query = Screen.Query{history, A.get(a, "--repo"), name, A.get(a, "--owner"), A.has(a, "--include-heartbeats"), limit, before, minutes}
+    query : Screen.Query = Screen.Query{history, A.get(a, "--repo"), name, A.get(a, "--owner"), A.has(a, "--include-heartbeats"), limit, before, minutes, fast}
     table : Bool = Bool.not(json) && (tty || explicit || A.has(a, "--width") || A.has(a, "--color"))
     show(db, query, A.has(a, "--details"), tokens, width, paint, ms, watch, table)
 

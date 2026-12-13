@@ -110,6 +110,17 @@ with tempfile.TemporaryDirectory(prefix="git-inn-terminal-") as temporary:
         lease = cli(root, "claim", "work", "--owner", "terminal-owner", "--task", f"full-task-marker-{index}")
         cli(root, "release", "work", "--owner", "terminal-owner", "--token", lease["token"])
 
+    terminal = Terminal(root, "status", "--fast", "--watch", "--interval", ".15")
+    try:
+        terminal.expect("GIT UNCHECKED")
+        terminal.expect("unreserved")
+        terminal.send(b"\r")
+        terminal.expect('"readiness": "unchecked"')
+        terminal.close()
+    finally:
+        terminal.dispose()
+    print("PASS fast watch labels unchecked rooms and details")
+
     terminal = Terminal(root, "history", "--watch", "--interval", ".15")
     try:
         terminal.expect("THE GIT INN")

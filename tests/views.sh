@@ -58,3 +58,36 @@ for pattern in single multi; do
     "$cli" release c1 --token "$token" >/dev/null
 done
 echo 'PASS long single-line and multiline detail output'
+
+# Git must not run even when a checkout has vanished. Keep an active lease
+# alongside it to check the redacted projection, filtering and stale threshold.
+repository c2
+"$cli" repo add other --sync none >/dev/null
+"$cli" checkout add other c2 >/dev/null
+mv c2 hidden
+token=$("$cli" claim c1 --task "Fast status" | jq -er .token)
+sql "UPDATE leases SET updated_at=updated_at-120000 WHERE checkout='c1'"
+mkdir probes
+printf '%s\n' '#!/bin/sh' 'touch "$REPO_POOL/git-called"' 'exit 1' >probes/git
+chmod +x probes/git
+(
+    export PATH="$tmp/probes:$PATH"
+    "$cli" status --fast --stale-minutes 1 --json >fast
+    jq -e 'map(.checkout)==["c1","c2"] and all(.[]; .git=={"readiness":"unchecked"})
+        and .[0].status=="claimed" and .[0].stale and .[0].lease.task=="Fast status"
+        and .[1].status=="unreserved" and .[1].lease==null and (.[1].stale|not)' fast >/dev/null
+    "$cli" status --fast --repo demo --json | jq -e 'length==1 and (.[0].stale|not)' >/dev/null
+    "$cli" status --fast --table --width 40 --stale-minutes 1 >compact
+    grep -Fq 'Git unchecked' compact
+    grep -Fq 'claimed*' compact
+    "$cli" status --fast --table --details >details
+    if grep -Fq "$token" fast compact details; then fail 'fast status exposed a token'; fi
+    expect_error 2 usage status --fast --show-tokens
+    expect_error 2 usage history --fast
+    expect_error 2 repo_not_found status --fast --repo missing
+    [[ ! -e "$REPO_POOL/git-called" ]] || fail 'fast status invoked Git'
+)
+"$cli" status --repo other --json | jq -e '.[0].status=="unavailable"' >/dev/null
+expect_error 4 unavailable claim c2 --task "Missing room"
+"$cli" release c1 --token "$token" >/dev/null
+echo 'PASS reservation-only status, redaction, stale thresholds, missing rooms and no Git probes'

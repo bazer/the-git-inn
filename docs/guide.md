@@ -298,6 +298,17 @@ matching event, including when you set a limit or a sequence cursor.
 
 ## Status and history
 
+`git inn status --fast` lists reservations from SQLite. It skips per-room
+Git commands and marker checks. JSON marks `git.readiness` as `unchecked`
+and reports `unreserved` for a checkout without a lease. Its files may be
+dirty or missing. Use full status to inspect readiness. Booking still runs
+all checks independently.
+
+Use `--repo`, `--stale-minutes`, `--details` and `--watch` with either view.
+Fast watch labels every refresh and keeps the same reservation-only detail
+fields. Fast mode rejects `--show-tokens`. See the [comparison](fast-status.md)
+for timings and a reproducible benchmark.
+
 `status` never fetches. The `git.ahead` and `git.behind` fields compare the
 base branch with the last fetched upstream, even on a work branch. They are
 `null` without tracking. The `lease.pulled_at` field records a successful
