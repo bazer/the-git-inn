@@ -10,7 +10,7 @@ REFERENCE_CLI ?=
 
 .PHONY: mutation test verify demo build install integration integration-native integration-cli compare
 
-test:
+test: properties
 	$(BEND) proofs/PROOF.bend
 	$(BEND) proofs/SYNC_PROOF.bend
 	$(BEND) proofs/SESSION_PROOF.bend
@@ -18,13 +18,23 @@ test:
 	$(BEND) tests/session.bend
 	$(BEND) tests/cleanup.bend
 
-verify:
+verify: properties
 	$(BEND) proofs/PROOF.bend --verdict
 	$(BEND) proofs/SYNC_PROOF.bend --verdict
 	$(BEND) proofs/SESSION_PROOF.bend --verdict
 	$(BEND) tests/tests.bend
 	$(BEND) tests/session.bend
 	$(BEND) tests/cleanup.bend
+
+.PHONY: properties replay-properties property-mutation
+properties:
+	$(BEND) tests/properties.bend
+
+replay-properties:
+	$(BEND) tests/properties.bend -- "$$STEPS"
+
+property-mutation:
+	bash tests/property-mutation.sh "$(BEND)"
 
 mutation:
 	bash tests/mutation.sh "$(BEND)"
