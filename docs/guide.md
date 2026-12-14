@@ -825,6 +825,8 @@ attempts in pairs. A local `make integration` defaults to eight contenders.
 
 CI uses unoptimized Clang builds. Discard the checkout afterwards. Use a
 clean default build for installation or release. The [manual release
-workflow](../.github/workflows/release.yml) still builds the optimized binary
-and runs the full source launcher. See the [CI measurements](ci.md) for
-timings, resource use and the failure propagation test.
+workflow](../.github/workflows/release.yml) tests the optimized binary and a
+fresh JavaScript build against every suite. It also runs the ordinary source
+launcher for checkout and archive identity, pool initialization and doctor.
+See the [CI measurements](ci.md) for timings, resource use and the failure
+propagation test.

@@ -9,10 +9,10 @@ library may be older. Set `BEND_LIBSQLITE` to an absolute library path
 to select a newer copy. Watch mode needs `/proc` and `stty`. Install
 tzdata for local time zones. The executable runs without Bend or Clang.
 
-## 0.6.0 candidate notes
+## Upgrading to 0.6.0
 
-This is an experimental Linux x86-64 candidate. Check GitHub Releases for
-published assets. New pools can use `setup` and `expand` with independent
+Read the [0.6.0 release notes](releases/v0.6.0.md) before upgrading.
+New pools can use `setup` and `expand` with independent
 clones. The session workflow adds `book`, `resume`, `room`, `leave` and
 `retry`. Setup defaults to `on-claim` for offline returns. Low-level
 `repo add` still defaults to `ff-only`, which fetches on both operations.
@@ -106,7 +106,8 @@ pool or its clones. Keep them stopped until the checks below pass.
 ## Prepare a release
 
 Use a clean checkout and the [CI toolchain](guide.md#reproduce-linux-ci).
-Set [VERSION](../VERSION) to `X.Y.Z` in the release commit. Run
+Set [VERSION](../VERSION) to `X.Y.Z` and include the reviewed notes in
+`docs/releases/vX.Y.Z.md` in the release commit. Run
 `make check-package` for a local rehearsal without tagging or publishing.
 It checks mismatched inputs and runs the same packaging script as
 `make package TAG=vX.Y.Z REVISION="$(git rev-parse HEAD)"`. The output is
@@ -134,7 +135,8 @@ dispatch [Publish Linux release](../.github/workflows/release.yml) on that
 tag with `gh workflow run release.yml --ref vX.Y.Z`. Pushing a tag alone
 does nothing. The read-only job reruns the checks and packages the tested
 binary. Only the publication job can write releases. It rechecks the digest
-and remote tag, then uploads both files with generated release notes.
+and remote tag, then uploads both files with the reviewed release notes
+and a link to the exact build commit.
 
 ## Verify the published asset
 
