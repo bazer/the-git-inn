@@ -117,3 +117,35 @@ tests start early within each group. On the shared local host, the split
 native steps took 40.9 s and 19.4 s, including the SQLite build in the
 first step. Scheduling, artifact transfer and machine load affect the
 end-to-end time. A slow runner still has to finish every test.
+
+### Hosted results for all 22 suites
+
+[PR #47 at `8946982`](https://github.com/bazer/the-git-inn/actions/runs/49269181072)
+ran on Ubuntu 24.04 x86-64 with four logical CPUs and 15.3–15.6 GiB per
+runner. Each job finished in under a minute. The first runner started at
+10:50:40 UTC and the last finished at 10:52:01 UTC on 2026-12-14. The
+80.7 s interval includes the native handoff and excludes the initial queue.
+The nine jobs used 6.0 runner minutes in total before rounding. Only the
+native integration job finished below 30 s.
+
+Times are seconds. The SQLite column overlaps checks, and its compiler
+is included in the checks RSS. Both RSS columns show peak process KiB.
+The native integration job reused the verified SQLite tools from its build.
+
+| Job | Setup | SQLite | Checks | Total | Setup RSS | Checks RSS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [native-build](https://github.com/bazer/the-git-inn/actions/runs/49269181072/job/151582694585) | 0.92 | 13.67 | 36.61 | 46.2 | 31,292 | 5,147,096 |
+| [identity](https://github.com/bazer/the-git-inn/actions/runs/49269181072/job/151582695035) | 0.85 | — | 30.32 | 36.0 | 30,944 | 4,193,924 |
+| [source 2](https://github.com/bazer/the-git-inn/actions/runs/49269181072/job/151582695079) | 0.81 | 5.60 | 39.29 | 48.0 | 30,940 | 4,104,724 |
+| [proofs](https://github.com/bazer/the-git-inn/actions/runs/49269181072/job/151582695119) | 39.39 | — | 6.52 | 48.9 | 1,138,700 | 176,932 |
+| [source 1](https://github.com/bazer/the-git-inn/actions/runs/49269181072/job/151582695150) | 0.94 | 10.04 | 25.03 | 32.0 | 30,864 | 4,125,240 |
+| [source 4](https://github.com/bazer/the-git-inn/actions/runs/49269181072/job/151582695236) | 1.12 | 4.24 | 32.80 | 36.1 | 31,056 | 4,110,892 |
+| [source 3](https://github.com/bazer/the-git-inn/actions/runs/49269181072/job/151582695291) | 1.50 | 9.72 | 33.35 | 37.7 | 31,220 | 4,091,280 |
+| [archive](https://github.com/bazer/the-git-inn/actions/runs/49269181072/job/151582695412) | 0.86 | — | 40.97 | 48.3 | 30,900 | 5,374,400 |
+| [native](https://github.com/bazer/the-git-inn/actions/runs/49269181072/job/151583214971) | 0.88 | — | 18.77 | 28.4 | 31,200 | 99,820 |
+
+Cold compiler memory grew with the application. In a separate local run
+of the combined terminal suite, recompiling for each call took 368.5 s
+and peak process RSS reached 4,740,904 KiB. Emitting JS once keeps those
+compiler instances out of the contention tests. The source contention suite
+still launches eight claims in pairs, each in a fresh process.

@@ -68,3 +68,26 @@ schema 4 snapshot with a live session across restore and upgrade.
 Repeat with the reviewed combined build before release. Record the exact
 revision, dependency versions, digest, sanitized timings, any confusing
 steps and failures in [#39](https://github.com/bazer/the-git-inn/issues/39).
+
+## Combined rehearsal on 2026-12-14
+
+The same mirror, dependencies and two-worker trial passed with the optimized
+local package from [the combined candidate](https://github.com/bazer/the-git-inn/commit/8946982e548ad912d46da19df1e9a213d21682ce).
+The binary reported 0.6.0, Bend 2.0.41 and schema 5. Its local SHA-256 was
+`50aa950581542d380e972f7abfe5714e1925dd98b1d1e1b38e45ee7cfa792326`.
+
+| Operation | Elapsed (ms) |
+| --- | ---: |
+| Setup | 220 |
+| Concurrent bookings | 110 / 114 |
+| Repeat after discarded stdout | 16 |
+| Resume in new shells | 13 / 14 |
+| Room lookup from pool root | 24 / 23 |
+| Blocked return | 39 |
+| Offline retry / ordinary leave | 57 / 62 |
+| Final status / doctor | 61 / 62 |
+
+Both work branches survived. Both rooms were free and doctor reported a
+healthy pool. The staged sandbox test, schema upgrade, cold restore and
+packaged CLI checks also passed. Repeat the rehearsal on the exact commit
+selected for release. See the [release checklist](releases.md#prepare-a-release).
