@@ -986,7 +986,9 @@ use local remotes and disposable pools.
 
 Run `native-build` before `native` and `experiments`. On GitHub both jobs
 download the tested executable from that build and verify its revision.
-The native job runs all integration suites. The experiments job builds the
+The native job runs all integration suites and builds its JavaScript
+reference in parallel with the first tests. Only the cross-runtime view
+comparison waits for that reference. The experiments job builds the
 CLI and MCP prototypes separately and runs their fixtures. It needs Git's
 Bash completion script and util-linux `script`.
 The source jobs emit JavaScript once per runner and start a fresh copy of

@@ -70,7 +70,8 @@ integration-native: build
 	$(MAKE) integration-cli CLI=./bin/git-inn
 
 CLI ?= ./git-inn
-SUITES := integration sessions session-integrity sync fetch migrations import views discovery zones watch policies setup expand recovery instructions sandbox room t3 output maintenance cleanup set-sync cli helpers inspection return-locks
+# Source CI assigns these round-robin. Separate the room and cleanup fixtures.
+SUITES := integration sessions session-integrity sync fetch migrations import views discovery zones watch policies setup expand recovery instructions sandbox room t3 output maintenance cli set-sync cleanup helpers inspection return-locks
 CHECKS := $(addprefix check-,$(SUITES))
 .PHONY: $(CHECKS) list-suites
 
@@ -78,8 +79,21 @@ list-suites:
 	@printf '%s\n' $(SUITES)
 
 # Start real-time terminal and synchronization fixtures before shorter tests.
-LONG_CHECKS := check-watch check-set-sync check-maintenance check-sessions
+LONG_CHECKS := check-watch check-set-sync check-maintenance check-sessions check-cleanup check-room check-return-locks
 integration-cli: $(filter $(LONG_CHECKS),$(CHECKS)) $(filter-out $(LONG_CHECKS),$(CHECKS))
+
+# The native CI runner can emit its JS reference alongside other suites.
+# Only the cross-runtime view comparison needs to wait for this build.
+ifneq (,$(filter ci-reference,$(MAKECMDGOALS)))
+.PHONY: ci-reference
+ci-reference:
+	mkdir -p bin
+	$(BEND) src/main.bend -o bin/source.js
+	./tests/git-inn --help >/dev/null
+
+check-views: ci-reference
+check-views: export INN_TEST_REFERENCE := $(CURDIR)/tests/git-inn
+endif
 
 check-watch:
 	python3 tests/watch.py "$(CLI)"
