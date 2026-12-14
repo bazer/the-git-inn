@@ -1,0 +1,119 @@
+import Base
+import ../domain/readiness.bend as G
+import ../application/common.bend as C
+
+# Process.run passes literal argv entries. Git output and errors can contain
+# private paths and credentials, so failures only expose operation codes.
+type Output is Data:
+  Output{ok: Bool, text: String}
+
+def result(r: Result<&1, &1, U32 & String, U32 & (String & String)>) -> Output:
+  match r:
+    case Fail{_}:
+      Output{False{}, ""}
+    case Done{(code, (out, _))}:
+      Output{U32.is_eq(code, 0), out}
+
+def process(program: String, args: List<String>, input: String, timeout: U32) -> C.TaskIO(Output):
+  do C.TaskIO<Output>:
+    r : Result<&1, &1, U32 & String, U32 & (String & String)> <-
+      C.lift(Result<&1, &1, U32 & String, U32 & (String & String)>, Process.run(program, args, input, 1048576, timeout))
+    return result(r)
+
+def run(program: String, args: List<String>) -> C.TaskIO(Output):
+  process(program, args, "", 15000)
+
+def ok(r: Output) -> Bool:
+  Output{success, _} = r
+  success
+
+def text(r: Output) -> String:
+  Output{success, out} = r
+  Bool.pick(String, success, out, "")
+
+def line(r: Output) -> String:
+  +s = text(r)
+  String.take(s, Nat.sub(String.length(s), 1n))
+
+def test(flag: String, path: String) -> C.TaskIO(Bool):
+  do C.TaskIO<Bool>:
+    r : Output <- run("test", [flag, path])
+    return ok(r)
+
+def canonical(path: String) -> C.TaskIO(String):
+  do C.TaskIO<String>:
+    +r : Output <- run("realpath", ["-e", "--", path])
+    C.usage(ok(r), "Path does not exist.")
+    return line(r)
+
+def basename(path: String) -> String:
+  List.foldl(~&2, ~String, ~String, ~(a => b => b), String.split(path, '/'), "")
+
+def git_args(path: String, args: List<String>, extra: List<String>) -> List<String>:
+  List.append(&1, String,
+    ["-u", "GIT_DIR", "-u", "GIT_WORK_TREE", "-u", "GIT_COMMON_DIR", "-u", "GIT_INDEX_FILE",
+     "-u", "GIT_PREFIX", "-u", "GIT_CONFIG_PARAMETERS", "-u", "GIT_CONFIG_COUNT",
+     "-u", "GIT_OBJECT_DIRECTORY", "-u", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "-u", "GIT_NAMESPACE",
+     "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1",
+     "GIT_NO_REPLACE_OBJECTS=1"], List.append(&1, String, extra, "git" <> "-C" <> path <> args))
+
+def git_env(path: String, args: List<String>, extra: List<String>, timeout: U32) -> C.TaskIO(Output):
+  process("env", git_args(path, args, extra), "", timeout)
+
+def git_timeout(path: String, args: List<String>, timeout: U32) -> C.TaskIO(Output):
+  git_env(path, args, [], timeout)
+
+def git(path: String, args: List<String>) -> C.TaskIO(Output):
+  git_timeout(path, args, 15000)
+
+# SQLite releases the checkout gate if the CLI dies. Keep an independent
+# Linux flock in the Git process itself until that mutation has stopped.
+def mutate(+path: String, args: List<String>, timeout: U32) -> C.TaskIO(Output):
+  process("flock", List.append(&1, String, ["-n", "-F", path ++ "/.git/repo-pool-bend.db", "env"],
+    git_args(path, args, [])), "", timeout)
+
+def validate_branch(+base: String) -> C.TaskIO(Unit):
+  do C.TaskIO<Unit>:
+    r : Output <- run("git", ["check-ref-format", "refs/heads/" ++ base])
+    C.usage(ok(r) && Bool.not(String.starts_with(base, "-") || C.contains(["HEAD", "@"], base)), "Invalid base branch.")
+
+# The independent clone must still be at the registered canonical path.
+def independent(+path: String) -> C.TaskIO(Bool):
+  do C.TaskIO<Bool>:
+    +dir : String = path ++ "/.git"
+    directory : Bool <- test("-d", dir)
+    link : Bool <- test("-L", dir)
+    shared : Bool <- test("-e", dir ++ "/worktrees")
+    other : Bool <- test("-e", dir ++ "/repo-pool.owner.json")
+    root : Output <- git(path, ["rev-parse", "--show-toplevel"])
+    return directory && Bool.not(link || shared || other) && String.eq(line(root), path)
+
+def quiet(+path: String) -> C.TaskIO(Bool):
+  do C.TaskIO<Bool>:
+    +r : Output <- run("find", [path ++ "/.git", "-maxdepth", "1", "(",
+      "-name", "MERGE_HEAD", "-o", "-name", "CHERRY_PICK_HEAD", "-o", "-name", "REVERT_HEAD",
+      "-o", "-name", "BISECT_START", "-o", "-name", "rebase-merge", "-o", "-name", "rebase-apply",
+      "-o", "-name", "sequencer", "-o", "-name", "*.lock", ")", "-print", "-quit"])
+    return ok(r) && String.is_empty(text(r))
+
+def assess(idle: Bool, attached: Bool, commits: Bool, +status: Output) -> G.Check:
+  match idle attached commits:
+    case False{} _ _:
+      G.Ineligible{G.GitInProgress{}}
+    case True{} False{} _:
+      G.Ineligible{G.DetachedHead{}}
+    case True{} True{} False{}:
+      G.Ineligible{G.MissingCommit{}}
+    case True{} True{} True{}:
+      Bool.pick(G.Check, ok(status), Bool.pick(G.Check, String.is_empty(text(status)), G.Eligible{}, G.Ineligible{G.DirtyCheckout{}}), G.Ineligible{G.GitFailed{}})
+
+def inspect(+path: String, base: String) -> C.TaskIO(G.Info):
+  do C.TaskIO<G.Info>:
+    idle : Bool <- quiet(path)
+    ref : Output <- git(path, ["symbolic-ref", "--quiet", "HEAD"])
+    +target : String = line(ref)
+    +head : Output <- git(path, ["rev-parse", "--verify", "HEAD^{commit}"])
+    +first : Output <- git(path, ["rev-parse", "--verify", "refs/heads/" ++ base ++ "^{commit}"])
+    files : Output <- git(path, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none"])
+    return G.Info{String.drop(target, 11n), assess(idle, String.starts_with(target, "refs/heads/"),
+      ok(head) && ok(first), files), line(head), line(first)}

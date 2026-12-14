@@ -37,8 +37,12 @@ for i in {1..300}; do
 done
 [[ -f ready ]] || fail "fetch never started"
 [[ $(sql "SELECT state FROM leases WHERE checkout='c1'") == claiming ]]
-expect_error 3 busy claim c1 --task locked
+# Start both contenders together so two source compilations do not run
+# serially inside the paused Git operation's timeout.
+expect_error 3 busy claim c1 --task locked &
+locked=$!
 other=$("$cli" claim auto --task concurrent | jq -er 'select(.checkout=="c2") | .token')
+wait "$locked"
 [[ $(git -C c2 rev-parse HEAD) == "$new" ]]
 echo preserve >c1/untracked
 touch go

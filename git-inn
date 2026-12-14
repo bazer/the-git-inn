@@ -8,7 +8,13 @@ if [ -d "$project/.tools/clang/include" ]; then
     export C_INCLUDE_PATH="$project/.tools/clang/include:$project/.tools/clang/lib64/clang/23/include${C_INCLUDE_PATH:+:$C_INCLUDE_PATH}"
     export LIBRARY_PATH="$project/.tools/clang/lib64${LIBRARY_PATH:+:$LIBRARY_PATH}"
 fi
+bend=bend
 if [ -x "$project/.tools/bin/bend" ]; then
-    exec "$project/.tools/bin/bend" "$project/main.bend" -- "$@"
+    bend="$project/.tools/bin/bend"
 fi
-exec bend "$project/main.bend" -- "$@"
+case " $* " in
+    *" --version "*)
+        GIT_INN_BUILD=$(cd "$project" && sh scripts/identity.sh "$bend")
+        export GIT_INN_BUILD ;;
+esac
+exec "$bend" "$project/src/main.bend" -- "$@"

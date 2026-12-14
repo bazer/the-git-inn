@@ -1,0 +1,260 @@
+import Base
+import ../cli/args.bend as A
+import ./common.bend as C
+import ../storage/db.bend as D
+import ../storage/registry.bend as R
+import ../storage/schema.bend as Schema
+import ../git/local.bend as Git
+import ../git/remote.bend as Remote
+
+# Validate the actual bytes that are hashed and imported, without rereading
+# the source. The temporary tables are private to this process.
+def check(db: U32, condition: String, message: String) -> C.TaskIO(Unit):
+  do C.TaskIO<Unit>:
+    ok : String <- D.scalar(db, "SELECT 'ok' WHERE " ++ condition, [])
+    C.require(String.eq(ok, "ok"), 2, "invalid_import", message)
+
+def missing(+key: String) -> String:
+  "(json_type(j,'$." ++ key ++ "') IS NOT 'text' OR trim(j->>'$." ++ key ++ "',char(9,10,11,12,13,32))='')"
+
+def millis(+key: String) -> String:
+  +x = "(j->>'$." ++ key ++ "')"
+  "CASE WHEN json_type(j,'$." ++ key ++ "')='text' AND " ++ x ++ " GLOB '????-??-??[T ]??:??:??*' "
+    ++ "AND date(substr(" ++ x ++ ",1,10),'+0 days')=substr(" ++ x ++ ",1,10) "
+    ++ "THEN CAST(strftime('%s'," ++ x ++ ")*1000+substr(strftime('%f'," ++ x ++ "),4) AS INTEGER) END"
+
+def parse(+db: U32, doc: String) -> C.TaskIO(Unit):
+  do C.TaskIO<Unit>:
+    D.exec(db, "CREATE TEMP TABLE source(doc TEXT NOT NULL)")
+    D.execute(db, "INSERT INTO source VALUES(?)", [doc])
+    check(db, "(SELECT json_valid(doc) FROM source)", "Expected JSON.")
+    check(db, "(SELECT json_type(doc)='object' AND json_type(doc,'$.version')='integer' AND doc->>'$.version'=1 "
+      ++ "AND json_type(doc,'$.leases')='object' AND coalesce(json_type(doc,'$.history'),'array')='array' FROM source)",
+      "Expected version 1 with a leases object and optional history array.")
+    check(db, "NOT EXISTS(SELECT 1 FROM source,json_tree(doc) GROUP BY parent,key HAVING count(*)>1) "
+      ++ "AND NOT EXISTS(SELECT 1 FROM source,json_tree(doc) WHERE instr(key,char(0)) OR instr(atom,char(0)))",
+      "Duplicate keys or embedded NUL.")
+    check(db, "NOT EXISTS(SELECT 1 FROM source,json_each(doc,'$.leases') WHERE type<>'object') "
+      ++ "AND NOT EXISTS(SELECT 1 FROM source,json_each(doc,'$.history') WHERE type<>'object')", "Expected records.")
+    D.exec(db, "CREATE TEMP TABLE old_leases AS SELECT name,j,j->>'$.token' token,j->>'$.state' state,"
+      ++ "coalesce(j->>'$.operation','') op," ++ millis("claimed_at") ++ " started," ++ millis("updated_at")
+      ++ " updated," ++ millis("pulled_at") ++ " pulled FROM (SELECT key name,value j FROM source,json_each(doc,'$.leases'))")
+    D.exec(db, "CREATE TEMP TABLE old_events AS SELECT pos,j,j->>'$.repo' name,j->>'$.id' id,j->>'$.reservation_id' token,"
+      ++ millis("at") ++ " stamp FROM (SELECT key pos,value j FROM source,json_each(doc,'$.history'))")
+    check(db, "NOT EXISTS(SELECT 1 FROM old_leases WHERE " ++ missing("owner") ++ " OR " ++ missing("token")
+      # Linux allows 128 KiB per argument on 4 KiB pages, including --token= and NUL.
+      ++ " OR length(CAST(token AS BLOB))>131063 OR " ++ missing("task") ++ " OR started IS NULL OR started<0 OR updated IS NULL OR updated<0 "
+      ++ "OR (coalesce(j->>'$.pulled_at','')<>'' AND pulled IS NULL) OR state IS NULL OR NOT "
+      ++ "((state='claiming' AND op='claim') OR (state='releasing' AND op='release') OR (state='claimed' AND op='') "
+      ++ "OR (state='blocked' AND op IN ('claim','release')))) AND NOT EXISTS(SELECT 1 FROM old_leases GROUP BY token HAVING count(*)>1)",
+      "Invalid lease, time, operation or duplicate token.")
+    check(db, "NOT EXISTS(SELECT 1 FROM old_events WHERE " ++ missing("repo") ++ " OR " ++ missing("owner")
+      ++ " OR " ++ missing("task") ++ " OR " ++ missing("reservation_id") ++ " OR " ++ missing("event")
+      ++ " OR " ++ missing("id") ++ " OR stamp IS NULL OR stamp<0) AND NOT EXISTS(SELECT 1 FROM old_events GROUP BY id HAVING count(*)>1)",
+      "Invalid history record or duplicate event id.")
+    D.exec(db, "CREATE TEMP TABLE candidates(name TEXT PRIMARY KEY, path TEXT UNIQUE, identity TEXT, present INTEGER)")
+    D.exec(db, "INSERT INTO candidates(name) SELECT name FROM old_leases UNION SELECT name FROM old_events")
+    check(db, "NOT EXISTS(SELECT 1 FROM candidates WHERE name='' OR instr(name,char(10)))", "Invalid checkout name.")
+
+def discover(+db: U32, names: +List<String>) -> C.TaskIO(Unit):
+  match names:
+    case Nil{}:
+      C.TaskIO.pure(Unit, Unit{})
+    case "" <> Nil{}:
+      C.TaskIO.pure(Unit, Unit{})
+    case +name <> rest:
+      do C.TaskIO<Unit>:
+        C.name(name)
+        D.execute(db, "INSERT OR IGNORE INTO candidates(name) VALUES(?)", [name])
+        discover(db, rest)
+
+# No marker is created in dry-run. A failed prior registration may have
+# left an empty database, which can still be bound on a real import.
+def check_marker(path: String, pool: String, name: String, exists: Bool) -> C.TaskIO(Unit):
+  match exists:
+    case False{}:
+      C.TaskIO.pure(Unit, Unit{})
+    case True{}:
+      do C.TaskIO<Unit>:
+        +gate : U32 <- R.connect(R.marker(path))
+        ours : Bool <- C.finally(Bool, (do C.TaskIO<Bool>:
+          tables : String <- D.scalar(gate, "SELECT name FROM sqlite_master WHERE name='binding'", [])
+          ours : Bool <- Bool.pick(C.TaskIO(Bool), String.is_empty(tables), C.TaskIO.pure(Bool, True{}), R.belongs(gate, pool, name))
+          return ours
+        ), D.close(gate))
+        C.require(ours, 3, "checkout_registered", "Checkout belongs to another pool.")
+
+def inspect(+db: U32, +path: String, +name: String, +remote: String, present: Bool) -> C.TaskIO(Unit):
+  match present:
+    case False{}:
+      D.execute(db, "UPDATE candidates SET path=?,present=0 WHERE name=?", [path, name])
+    case True{}:
+      do C.TaskIO<Unit>:
+        valid : Bool <- Git.independent(path)
+        C.usage(valid, "Expected an independent checkout outside other pools.")
+        marker : Bool <- Git.test("-e", R.marker(path))
+        pool : String <- R.pool_id(db)
+        check_marker(path, pool, name, marker)
+        +id : String <- Remote.identity(path, remote)
+        C.require(String.is_empty(remote) || Bool.not(String.is_empty(id)), 2, "remote_missing", "Missing fetch remote.")
+        D.execute(db, "UPDATE candidates SET path=?,present=1,identity=? WHERE name=?", [path, id, name])
+
+def prepare(+db: U32, +root: String, +remote: String, names: +List<String>) -> C.TaskIO(Unit):
+  match names:
+    case Nil{}:
+      C.TaskIO.pure(Unit, Unit{})
+    case +name <> rest:
+      do C.TaskIO<Unit>:
+        C.name(name)
+        +path : String = root ++ "/" ++ name
+        link : Bool <- Git.test("-L", path)
+        C.usage(Bool.not(link), "Symlinks are not allowed in an import.")
+        exists : Bool <- Git.test("-e", path)
+        inspect(db, path, name, remote, exists)
+        prepare(db, root, remote, rest)
+
+def bind_all(+db: U32, names: +List<String>) -> C.TaskIO(Unit):
+  match names:
+    case Nil{}:
+      C.TaskIO.pure(Unit, Unit{})
+    case +name <> rest:
+      do C.TaskIO<Unit>:
+        +path : String <- D.scalar(db, "SELECT path FROM candidates WHERE name=?", [name])
+        usable : Bool <- Git.independent(path)
+        C.usage(usable, "Checkout changed during import.")
+        +gate : U32 <- R.connect(R.marker(path))
+        C.finally(Unit, (do C.TaskIO<Unit>:
+          locked : Bool <- D.try_lock(gate)
+          C.require(locked, 3, "busy", "Checkout is in use.")
+          R.bind_checkout(db, gate, name)
+          D.exec(gate, "COMMIT")
+          return Unit{}
+        ), D.close(gate))
+        bind_all(db, rest)
+
+def validate(+db: U32, +repo: String) -> C.TaskIO(Unit):
+  do C.TaskIO<Unit>:
+    used : String <- D.scalar(db, "SELECT 'yes' FROM checkouts WHERE repository=? AND (name IN "
+      ++ "(SELECT checkout FROM events) OR name IN (SELECT checkout FROM leases)) LIMIT 1", [repo])
+    C.require(String.is_empty(used), 2, "import_not_empty", "Destination already has history or leases.")
+    conflict : String <- D.scalar(db, "SELECT 'yes' FROM checkouts c JOIN candidates i ON c.name=i.name OR c.path=i.path "
+      ++ "WHERE c.name<>i.name OR c.path<>i.path OR c.repository<>? LIMIT 1", [repo])
+    C.require(String.is_empty(conflict), 2, "import_conflict", "Conflicting checkout name or path.")
+    mismatch : String <- D.scalar(db, "SELECT 'yes' WHERE (SELECT count(*) FROM (SELECT identity FROM candidates WHERE identity<>'' "
+      ++ "UNION SELECT remote_identity FROM repositories WHERE name=? AND remote_identity<>''))>1", [repo])
+    C.require(String.is_empty(mismatch), 2, "remote_mismatch", "Conflicting fetch remotes.")
+    check(db, "NOT EXISTS(SELECT 1 FROM leases JOIN old_leases USING(token))", "Reservation token already in use.")
+
+# The old registry often used the secret token as its public reservation id.
+# Assign one fresh public id per legacy reservation, shared by its events.
+def save(+db: U32, +repo: String, root: String, hash: String) -> C.TaskIO(Unit):
+  do C.TaskIO<Unit>:
+    D.execute(db, "UPDATE repositories SET remote_identity=coalesce((SELECT identity FROM candidates WHERE present=1 LIMIT 1),'') "
+      ++ "WHERE name=? AND remote_identity=''", [repo])
+    D.execute(db, "INSERT INTO checkouts SELECT name,?,path FROM candidates WHERE true ON CONFLICT(name) DO NOTHING", [repo])
+    D.exec(db, "CREATE TEMP TABLE ids AS SELECT name,token,lower(hex(randomblob(16))) id FROM "
+      ++ "(SELECT name,token FROM old_leases UNION SELECT name,token FROM old_events)")
+    D.exec(db, "CREATE UNIQUE INDEX temp.by_token ON ids(name,token)")
+    D.exec(db, "INSERT INTO leases(checkout,reservation_id,owner,token,task,claimed_at,updated_at,state,operation,pulled_at,error) "
+      ++ "SELECT name,ids.id,j->>'$.owner',token,j->>'$.task',started,updated,state,op,pulled,"
+      ++ "CASE WHEN state='blocked' THEN 'legacy_blocked' ELSE '' END FROM old_leases JOIN ids USING(name,token)")
+    D.exec(db, "INSERT INTO events(at,kind,checkout,reservation_id,owner,task,operation,source_id,source_json) "
+      ++ "SELECT stamp,j->>'$.event',name,ids.id,j->>'$.owner',j->>'$.task',coalesce(j->>'$.operation',''),e.id,j "
+      ++ "FROM old_events e JOIN ids USING(name,token) ORDER BY pos")
+    now : Nat <- D.now(db)
+    D.execute(db, "INSERT INTO imports SELECT ?,?,?,?,(SELECT count(*) FROM candidates),(SELECT count(*) FROM old_leases),"
+      ++ "(SELECT count(*) FROM old_events),json_remove(doc,'$.leases','$.history') FROM source", [hash, repo, root, Nat.show(now)])
+    present : String <- D.scalar(db, "SELECT coalesce(group_concat(name,char(10)),'') FROM candidates WHERE present=1", [])
+    bind_all(db, R.names(present))
+
+def previous(+db: U32, +repo: String, +root: String, +hash: String, dry: Bool) -> C.TaskIO(String):
+  do C.TaskIO<String>:
+    +result : String <- D.scalar(db, "SELECT CASE WHEN repository=?1 AND root=?2 THEN json_object('sha256',sha256,'checkouts',checkouts,"
+      ++ "'leases',leases,'events',events,'already_imported',json('true'),'dry_run',json(?4)) ELSE 'conflict' END FROM imports WHERE sha256=?3",
+      [repo, root, hash, Bool.pick(String, dry, "true", "false")])
+    C.require(Bool.not(String.eq(result, "conflict")), 2, "import_exists", "This source was imported elsewhere.")
+    return result
+
+def apply(+db: U32, +repo: String, root: String, +hash: String, +dry: Bool, prior: String) -> C.TaskIO(String):
+  match prior:
+    case "":
+      do C.TaskIO<String>:
+        validate(db, repo)
+        summary : String <- D.scalar(db, "SELECT json_object('sha256',?,'checkouts',(SELECT count(*) FROM candidates),"
+          ++ "'leases',(SELECT count(*) FROM old_leases),'events',(SELECT count(*) FROM old_events),"
+          ++ "'already_imported',json('false'),'dry_run',json(?))", [hash, Bool.pick(String, dry, "true", "false")])
+        Bool.pick(C.TaskIO(Unit), dry, C.TaskIO.pure(Unit, Unit{}), save(db, repo, root, hash))
+        return summary
+    case result:
+      C.TaskIO.pure(String, result)
+
+def plan(+db: U32, +repo: String, +root: String, +hash: String, +dry: Bool, upgrading: Bool, doc: String, prior: String) -> C.TaskIO(String):
+  match prior:
+    case "":
+      do C.TaskIO<String>:
+        parse(db, doc)
+        +dirs : Git.Output <- Git.run("find", [root, "-mindepth", "1", "-maxdepth", "1", "-type", "d", "-name", "vMaster-*", "-printf", "%f\\0"])
+        C.usage(Git.ok(dirs), "Cannot list legacy checkout root.")
+        discover(db, String.split(Git.text(dirs), '\u{0}'))
+        names : String <- D.scalar(db, "SELECT coalesce(group_concat(name,char(10)),'') FROM candidates", [])
+        remote : String <- D.scalar(db, "SELECT remote FROM repositories WHERE name=? AND (sync_mode<>'none' OR remote_identity<>'')", [repo])
+        prepare(db, root, remote, R.names(names))
+        # Current schemas need a writer lock only after inspecting the clones.
+        Bool.pick(C.TaskIO(Unit), dry || upgrading, C.TaskIO.pure(Unit, Unit{}), D.exec(db, "BEGIN IMMEDIATE"))
+        again : String <- previous(db, repo, root, hash, dry)
+        apply(db, repo, root, hash, dry, again)
+    case result:
+      C.TaskIO.pure(String, result)
+
+def content(pair: File & Result<&1, &1, U32 & String, String>) -> C.TaskIO(String):
+  (file, result) = pair
+  do C.TaskIO<String>:
+    C.lift(Unit, File.close(file))
+    C.checked(String, result, "Cannot read legacy file.")
+
+def read_sized(pair: File & Result<&1, &1, U32 & String, U32>) -> C.TaskIO(String):
+  (file, result) = pair
+  match result:
+    case Fail{_}:
+      do C.TaskIO<String>:
+        C.lift(Unit, File.close(file))
+        C.fail(String, 1, "io_error", "Cannot determine legacy file size.")
+    case Done{size}:
+      do C.TaskIO<String>:
+        data : File & Result<&1, &1, U32 & String, String> <- C.lift(File & Result<&1, &1, U32 & String, String>, File.read(file, size))
+        content(data)
+
+def read(path: String) -> C.TaskIO(String):
+  do C.TaskIO<String>:
+    opened : Result<&1, &1, U32 & String, File> <- C.lift(Result<&1, &1, U32 & String, File>, File.open(path, "r"))
+    file : File <- C.checked(File, opened, "Cannot open legacy file.")
+    sized : File & Result<&1, &1, U32 & String, U32> <- C.lift(File & Result<&1, &1, U32 & String, U32>, File.size(file))
+    read_sized(sized)
+
+def run(+db: U32, +a: A.Args, +file: String) -> C.TaskIO(String):
+  do C.TaskIO<String>:
+    A.only(a, ["--repo", "--root", "--legacy-stopped", "--dry-run"])
+    +dry : Bool = A.has(a, "--dry-run")
+    C.require(Bool.xor(dry, A.has(a, "--legacy-stopped")), 2, "cutover_required",
+      "Choose --dry-run or stop all legacy writers and pass --legacy-stopped.")
+    +repo : String <- A.required(a, "--repo")
+    R.repo_exists(db, repo)
+    raw : String <- A.required(a, "--root")
+    +root : String <- Git.canonical(raw)
+    dir : Bool <- Git.test("-d", root)
+    regular : Bool <- Git.test("-f", file)
+    C.usage(dir && regular, "Expected a checkout directory and a JSON file.")
+    +doc : String <- read(file)
+    C.require(Bool.not(String.is_empty(doc) || String.contains(doc, "\u{0}")), 2, "invalid_import", "Empty or invalid import file.")
+    digest : Git.Output <- Git.process("sha256sum", [], doc, 15000)
+    +hash : String = String.take(Git.line(digest), 64n)
+    C.require(Nat.is_eq(String.length(hash), 64n), 1, "io_error", "Cannot hash import file.")
+    # Commit the upgrade and import together. On failure or preview,
+    # closing the connection rolls both back. A repeat on v5 is read-only.
+    D.exec(db, "PRAGMA temp_store=MEMORY")
+    +upgrading : Bool <- Schema.stage(db)
+    +prior : String <- previous(db, repo, root, hash, dry)
+    out : String <- plan(db, repo, root, hash, dry, upgrading, doc, prior)
+    commit : Bool = Bool.not(dry) && (upgrading || String.is_empty(prior))
+    Bool.pick(C.TaskIO(Unit), commit, D.exec(db, "COMMIT"), C.TaskIO.pure(Unit, Unit{}))
+    return out

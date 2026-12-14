@@ -7,8 +7,8 @@ using a local remote. Run `git inn -h` for the command list.
 
 The Git Inn has been tested on Linux with
 [Bend 2.0.41](https://github.com/bendlang/bend/releases/tag/v2.0.41),
-Git 2.56.1, GNU coreutils (including `sha256sum`, `head` and `date`), `find`
-and the system `libsqlite3` with JSON support. Details and watch mode use
+Git 2.56.1, GNU coreutils (including `sha256sum`, `head` and `date`), `find`,
+util-linux `flock` and the system `libsqlite3` with JSON support. Details and watch mode use
 `json_pretty`, available in SQLite 3.46 and later. Time zones other than UTC
 require `tzdata` under `/usr/share/zoneinfo`. Watch mode uses Linux `/proc`
 and `stty`.
@@ -23,7 +23,7 @@ Run the following commands from the repository root.
 
 | Command | Purpose |
 |---|---|
-| `./git-inn --help` | Run [main.bend](../main.bend) from source in the caller's working directory. |
+| `./git-inn --help` | Run [main.bend](../src/main.bend) from source in the caller's working directory. |
 | `make build` | Compile the standalone executable at `bin/git-inn`. |
 | `make install` | Build and install it at `~/.local/bin/git-inn`. |
 | `make install PREFIX="$HOME/tools"` | Install under a different prefix. Use `DESTDIR` for staged packaging. |
@@ -38,9 +38,24 @@ Add the installation directory to `PATH` to use `git inn`. Run `git inn -h` or
 `git-inn --help` for built-in help. Git handles `git inn --help` itself and may
 look for a manual page.
 
+## Identify a build
+
+`git inn --version` prints one line, `git-inn X.Y.Z`, using [VERSION](../VERSION).
+Run `git inn --version --details` to see the full commit, Bend compiler
+version and latest supported database schema. Compare the release number
+with the tag without its leading `v` and the commit with
+`git rev-parse 'vX.Y.Z^{commit}'` in a clone with the release tag.
+
+The launcher reads HEAD from its own checkout. Native builds embed that
+identity at compile time. The commit identifies the base revision, including
+when there are uncommitted changes. A source archive or build without
+readable Git metadata reports `commit unknown`. Running the binary in
+another repository never changes it. Use `make check-version` in a Git
+checkout to exercise both forms, including a copy without Git metadata.
+
 ## Pool discovery
 
-[Discovery](../application/discovery.bend) checks these locations in order.
+[Discovery](../src/application/discovery.bend) checks these locations in order.
 
 1. `--pool PATH`, where the directory contains `.repo-pool-bend`.
 2. The directory named by `REPO_POOL`.
@@ -63,6 +78,233 @@ the correct pool and checkout name. The existing lock file and lease survive.
 ```sh
 git inn --pool /path/to/pool checkout add backend /path/to/clone --name c1
 ```
+
+## Agent instructions
+
+Run `git inn --pool '/work/team pool' instructions --repo backend` to print
+a short English guide. Review it before copying it into your project.
+The command writes only to stdout and leaves existing files alone.
+[The example](../AGENTS.example.md) uses placeholders for the pool and
+repository. Generated commands quote the canonical pool path for a POSIX
+shell and select the repository explicitly. This keeps them usable from
+fresh shells even if `REPO_POOL` points elsewhere.
+
+If you omit `--repo`, the pool must have exactly one repository. A stable
+session identity is required when you use the printed booking commands.
+The guide contains neither your session identity nor any credentials.
+Use the low-level commands below for scripts that manage their own leases.
+
+## Session commands
+
+With a stable `CODEX_THREAD_ID`, run each command in a separate shell if
+needed. Other clients can pass the same `--session NAME` each time. That
+option overrides the environment. The session name is also the public lease
+owner. These commands ignore `REPO_POOL_OWNER` and reject `--token` and
+`--owner`. Choose distinct names for independent clients sharing an account.
+Anyone who can access the private pool has access to its credentials.
+
+```sh
+git inn book "Implement history pagination"
+git inn resume
+git inn leave
+```
+
+All session commands use normal pool discovery and accept `--repo`.
+A new booking requires it if multiple repositories exist. Otherwise an
+existing binding selects the repository. Work in the absolute `path` from
+the JSON response. A repeated booking for the same task returns the same
+room. A different task or repository gives `session_conflict`. If another
+booking is still running, wait for it to finish before repeating the command.
+
+`resume` records a heartbeat and reports the current branch (null for a
+detached HEAD). Save work on a topic branch before `leave`. Check for
+`status=free` on success. If a claim or return is blocked or interrupted,
+inspect status, resolve the cause and confirm the previous CLI and Git
+processes have stopped. Run `git inn retry` with the same session. It retries
+only the saved operation. A missing binding cannot authorize a change.
+Inspect status privately and use explicit recovery if necessary.
+
+The first booking creates a private `sessions` table in the pool database
+after any [schema upgrade](#storage-and-concurrency). Its row commits with
+the lease and is deleted in the successful return transaction. A foreign key
+also handles the low-level `release` command. Per-session SQLite lock files under
+`.repo-pool-bend` stay in place to serialize concurrent bookings. Git
+mutations also hold a Linux file lock on the marker so an orphaned Git
+process can block recovery after the CLI dies.
+
+## Set up an agent pool
+
+```sh
+git inn --pool "/work/agent pool" setup https://github.com/bazer/the-git-inn.git --rooms 3
+cd "/work/agent pool"
+git inn doctor
+git inn instructions
+git inn book "Review a change"
+```
+
+Choose the destination with `--pool` or `REPO_POOL`. Otherwise setup creates
+a directory named after the repository in the current directory. The default
+repository name is the source basename without `.git`. Use `--repo NAME` for
+a different name or a source with spaces. Defaults are `--base-branch main`,
+`--remote origin` and `--sync on-claim`. Choose `both` or `none` explicitly
+when needed. Even with `none`, setup binds a source for cloning. Local
+reservation operations still skip all remote checks.
+
+Supply a trusted local path or Git address without embedded credentials,
+query or fragment. Use a Git credential helper or SSH agent. Choose a total
+of 1 to 1000 rooms. Each room has an independent object store, working tree
+and marker. Setup verifies the branch and tracking configuration, registers
+each successful clone and reports canonical paths and health as JSON.
+Use `book`, `resume` and `leave` with a stable session identity after setup.
+
+### Recover an interrupted setup or expansion
+
+After confirming the previous process and its Git commands have stopped,
+repeat the same command. Existing registrations count toward the target.
+If no registered clone is available to identify the source, supply the
+original address with `expand --source ADDRESS`.
+
+Before moving a verified clone into place, the client binds its marker
+and records the intended repository, room, commit, file identities and a
+random identifier in the private pool database. If registration fails
+after the move, `error.details.path` identifies the preserved directory.
+Retrying registers that same clone only after checking the directory,
+Git directory, marker, pool binding, remote, base commit, upstream and
+clean working tree. Registration removes the pending record in the same
+transaction. No fetch or branch switch is needed for this recovery.
+
+A replacement directory, copied marker or mismatched binding blocks
+recovery. For `path_conflict` or `publication_changed`, inspect the path
+and preserve any work before retrying. Do not copy markers, reset files
+or register a directory based on its name. For a clone published by an
+older client without a pending record, independently verify its origin,
+base, clean state and pool ownership before explicitly running
+`git inn --pool POOL checkout add REPO PATH`. If ownership is uncertain,
+leave the directory untouched. Failed staging directories under
+`.repo-pool-bend/clone.*` are left for inspection.
+
+## Expand a pool
+
+```sh
+git inn expand --rooms 6 --table
+git inn --pool "/work/agent pool" expand --repo backend --rooms 6 --json
+```
+
+Choose the repository with `--repo` in a multi-repository pool. The target
+counts every registered room for that repository, including occupied and
+unavailable rooms. A missing occupied room appears in `unavailable` and
+keeps its reservation. Equal or smaller targets leave all rooms in place.
+Growth skips every registered name and path across the pool, including
+aliases. It starts at `repo-0` under the pool root and preserves the
+repository's base, remote name and sync policy.
+For example, growing from three to six adds `repo-3` through `repo-5`.
+
+The client checks the effective fetch URL of a bound clone against the
+stored identity. If it cannot find a safe match, pass `--source ADDRESS`.
+The supplied source must match that same identity. Older local-only
+repositories without a registered identity cannot be expanded safely.
+Use setup with a new repository name and independent rooms.
+
+Setup and expansion share a separate SQLite lock in `rooms.db`. A competing
+command waits up to five seconds, then reports `busy`. Retry after it finishes.
+Each addition commits separately. As with setup, retry after a failed clone
+or interruption. If a path conflict stops progress, check the reported path
+before retrying. Never delete existing work to make room. Errors include the
+failed path, prior total and paths added so far in `error.details` for clone
+or registration failures. The default JSON report lists the resulting total,
+added paths, unavailable rooms and health issues. Use `--table` for text.
+Health issues return exit code 4 and leave successful additions in place.
+
+## Checking sandbox access
+
+See the [isolated booking trial](sandbox.md) for a least-privilege Linux example.
+
+Run the installed executable in the same environment as the planned operation.
+Use `--session NAME` to override `CODEX_THREAD_ID`. Owner settings do not
+supply a session identity.
+
+```sh
+git-inn doctor --sandbox
+git-inn --pool "/path to/pool" doctor --sandbox --session example --json
+git-inn doctor --sandbox --probe-remote
+```
+
+The default check stays local. It checks pool discovery, execution of
+`git`, `flock` and `sha256sum`, session identity, SQLite writer access and
+each registered clone's marker and local Git access. SQLite needs write
+access to the database, marker and their containing directories.
+Each writer probe rolls back immediately.
+Diagnosis never upgrades the schema, books a room, fetches or updates refs.
+It does not test a branch switch or guarantee that a later write will succeed.
+
+Only `--probe-remote` runs `git ls-remote`. Each eligible clone needs a
+matching marker, a working local Git checkout and the registered fetch
+identity. The probe checks the base branch with a five-second timeout per
+clone. It disables credential helpers and prompts and uses SSH batch mode
+with strict host key checking. Check network permissions, host keys and
+noninteractive credentials if it fails. Local-only repositories skip this
+step. As with synchronization, use trusted clones and Git configuration.
+
+Text is the default. With `--json`, stdout contains `healthy` and a `checks`
+array. Each entry has `capability`, `checkout` (empty for general checks),
+`status` and `remedy`. A status of `denied` means an access check failed.
+A missing, busy or otherwise unusable resource is `unavailable`. Either
+sets `healthy=false` and exits with code 4. A skipped probe is `untested`,
+including when no rooms are registered. Successful probes report `ok`.
+The report omits paths, session values, URLs and raw Git diagnostics.
+
+## Finding the active checkout
+
+Run `git inn room --json` from the pool root or a registered checkout.
+The command uses `--session NAME` or `CODEX_THREAD_ID`, even when the
+current directory belongs to another session. An optional `--repo` must
+match the local repository name. The lookup never books, updates a heartbeat,
+migrates the database or fetches.
+
+```json
+{
+  "checkout": "repo-0",
+  "path": "/work/the-git-inn/repo-0",
+  "repository": "bazer/the-git-inn",
+  "branch": "stage-7",
+  "base": "main",
+  "state": "claimed"
+}
+```
+
+`path` is the canonical checkout root. `branch` is null for a detached HEAD.
+`base` is the configured local base branch. For standard github.com HTTP(S),
+Git, SSH and `git@github.com:owner/name.git` fetch addresses, `repository`
+is the owner and repository name without the optional `.git` suffix.
+Local paths, unrecognized addresses and URLs containing credentials use
+the pool's repository name. The response omits URLs and reservation tokens.
+
+For a repository with a registered remote identity, the lookup checks the
+same effective fetch URL it uses to derive the name. A changed, missing or
+unverifiable remote (including output exceeding 512 bytes) gives
+`remote_changed` (exit 4). An unbound local-only repository can have no
+remote and still returns its pool name. A missing checkout, noncanonical
+path, missing marker or marker belonging to another pool gives
+`binding_invalid` (exit 4). These failures return no working directory.
+
+Use the path only on success. For example, an integration can run Git in
+the selected directory without changing the caller's working directory.
+
+```sh
+room=$(git inn room --json) || exit 1
+workdir=$(printf '%s' "$room" | jq -er 'select(.state == "claimed") | .path') || exit 1
+git -C "$workdir" status --short --branch
+```
+
+Failures print a JSON error on stderr and leave stdout empty. A missing
+identity gives `usage` (exit 2). A missing booking (`no_session`), duplicate
+binding (`session_ambiguous`), mismatched reservation (`session_changed`),
+wrong repository (`session_conflict`) or heartbeat older than 60 minutes
+(`session_stale`) gives exit 3. Verify ownership before using `resume` to
+refresh a stale heartbeat. A claiming, releasing or blocked room gives
+`session_pending` (exit 4), even if stale. Inspect status before retrying.
+A failed path or marker check also prevents selection. The result is a
+snapshot. Repeat the lookup when the booking changes.
 
 ## Choosing a checkout
 
@@ -91,8 +333,24 @@ block a release.
 
 ## Fast-forward synchronization
 
+Choose a policy with `repo add REPO --sync POLICY` when creating a repository.
+
+| Policy | Claim | Release |
+|---|---|---|
+| `both` (also `ff-only`) | Fetch and fast-forward | Fetch and fast-forward |
+| `on-claim` (recommended for agents) | Fetch and fast-forward | Check locally and return to base |
+| `none` | Check locally | Check locally and return to base |
+
+An offline `on-claim` return still checks the remote identity, upstream and
+unpublished base commits against local tracking data. The next claim must
+fetch successfully. Recovery follows the policy for the saved operation.
+Schema 5 preserves existing policy names, including the `repo add` default
+`ff-only`, and all active leases. Version 1 repositories remain local-only.
+Upgrade all clients together. To change policy, set up a separate repository
+with fresh clones after returning active rooms.
+
 The first clone determines the repository's fetch remote.
-[Remote identification](../git/remote.bend) asks Git for the effective fetch URL
+[Remote identification](../src/git/remote.bend) asks Git for the effective fetch URL
 and stores a SHA-256 hash. It removes user information before the hostname
 in URLs containing `://`. The path, query and fragment remain part of the
 identity. SSH and HTTPS addresses are distinct. A changed remote produces
@@ -112,7 +370,7 @@ rebinding or transfer of leases.
    tracking reference. Incorrect tracking produces `upstream_invalid`. Local
    base commits missing from the last fetched upstream produce `base_ahead`.
    Both prevent a new reservation.
-2. After recording the intermediate state, [sync](../git/sync.bend) fetches only
+2. After recording the intermediate state, [sync](../src/git/sync.bend) fetches only
    the base branch with an explicit refspec and a 120-second timeout. A
    release also checks the clone before switching branches.
 3. After the fetch, the client repeats the checks. Git may only fast-forward
@@ -140,18 +398,18 @@ Unless you specify `--json`, setting `--width` (40–4096) or
 `NO_COLOR` and `TERM=dumb`. Details include the changed filenames for
 `dirty_checkout`. An asterisk next to the state indicates a stale heartbeat.
 
-Use `init --time-zone Europe/Madrid` to select a [time zone](../terminal/zone.bend).
+Use `init --time-zone Europe/Madrid` to select a [time zone](../src/terminal/zone.bend).
 UTC is the default for new and upgraded pools. Repeating `init` preserves
 the original settings and rejects conflicting values. At 100 columns or
 wider the table shows local times, applying the UTC offset at each event.
 The database, JSON and details retain UTC. Sequence numbers distinguish
 events during a repeated hour when daylight saving time ends.
 
-[Watch mode](../terminal/watch.bend) requires a terminal on both input and output.
+[Watch mode](../src/terminal/watch.bend) requires a terminal on both input and output.
 The refresh interval is in seconds and defaults to 3, with a minimum of 0.1.
 Status includes recent history when space permits. History follows incoming
 events until you move the selection. An open detail view keeps its snapshot
-and scroll position while new data arrives. The [history reader](../terminal/history.bend)
+and scroll position while new data arrives. The [history reader](../src/terminal/history.bend)
 keeps a page of recent events and fetches new sequence numbers on refresh.
 When browsing, it reads a page on each side of the selection. Enter retrieves
 the selected event's public details. Home and End reach the first and last
@@ -167,6 +425,17 @@ matching event, including when you set a limit or a sequence cursor.
 | `q` | Quit and restore the terminal |
 
 ## Status and history
+
+`git inn status --fast` lists reservations from SQLite. It skips per-room
+Git commands and marker checks. JSON marks `git.readiness` as `unchecked`
+and reports `unreserved` for a checkout without a lease. Its files may be
+dirty or missing. Use full status to inspect readiness. Booking still runs
+all checks independently.
+
+Use `--repo`, `--stale-minutes`, `--details` and `--watch` with either view.
+Fast watch labels every refresh and keeps the same reservation-only detail
+fields. Fast mode rejects `--show-tokens`. See the [comparison](fast-status.md)
+for timings and a reproducible benchmark.
 
 `status` never fetches. The `git.ahead` and `git.behind` fields compare the
 base branch with the last fetched upstream, even on a work branch. They are
@@ -197,6 +466,23 @@ and `error.message` on standard error.
 
 ## Recovery
 
+With an interactive terminal, session commands explain the failure on
+standard error. Pass `--json` to keep structured diagnostics. Redirected
+output and the low-level commands retain JSON. Wait for a busy checkout
+to become idle. Use `git inn retry` only for your own pending operation,
+after resolving the cause and confirming the previous process has stopped.
+
+For an explicit checkout, a blocked claim or release reports the checkout,
+the reason, whether a lease was active at the check and the next step.
+Look for `error.details.checkout`, `reason`, `reservation_active` and `next`
+on standard error. A busy checkout can change while you wait. Check status
+again before acting. A lease belongs to its original owner even when stale.
+
+On a dirty return, `changes` may include a short, sanitized list from
+`git status`. Inspect the full list locally and save your work on a task
+branch. A failed check can leave the list empty. Never remove a lock, move
+another session's branch or discard files to clear a reservation.
+
 `doctor` checks SQLite integrity, foreign keys, unavailable clones, interrupted
 operations and stale heartbeats. If it finds a problem, it returns JSON on
 standard output with `healthy=false`, a list of issues and exit code 4.
@@ -222,7 +508,7 @@ Normal status, heartbeat and history omit the token field. Review task and owner
 
 ## Importing legacy JSON
 
-The [importer](../application/legacy.bend) accepts version 1 of the Python Repo Pool
+The [importer](../src/application/legacy.bend) accepts version 1 of the Python Repo Pool
 tool's `repo-pool.json`. The .NET Repo Pool client has a separate database
 format and its own checkout markers. Never share clones between the clients.
 The Git Inn rejects an existing .NET ownership marker. The reverse check
@@ -265,9 +551,9 @@ these clones from then on.
 
 ## Storage and concurrency
 
-The [registry](../storage/registry.bend) stores configuration, reservations and events
-in `.repo-pool-bend/pool.db` using SQLite WAL and schema version 4. Opening a
-version 1, 2 or 3 database, even for `status`, runs the [schema upgrades](../storage/schema.bend)
+The [registry](../src/storage/registry.bend) stores configuration, reservations and events
+in `.repo-pool-bend/pool.db` using SQLite WAL and schema version 5. Opening a
+version 1, 2, 3 or 4 database, even for `status`, runs the [schema upgrades](../src/storage/schema.bend)
 in a transaction. An import commits its schema upgrade together with the
 imported data. A preview or rejected import leaves the old schema intact.
 Existing repositories retain sync settings, active reservations and history.
@@ -283,10 +569,10 @@ before retrying. Leave the marker in place so the lock remains effective.
 Use a local filesystem and independent clones. Linked
 worktrees, relocation and deregistration are unsupported.
 
-The [service](../application/service.bend) holds the checkout lock throughout an operation.
-[Lease handling](../storage/leases.bend) reads the reservation again under a write lock
+The [service](../src/application/service.bend) holds the checkout lock throughout an operation.
+[Lease handling](../src/storage/leases.bend) reads the reservation again under a write lock
 and commits the change with its history event. A claim or release first saves
-an intermediate state. [Git operations](../git/local.bend) then run outside the
+an intermediate state. [Git operations](../src/git/local.bend) then run outside the
 pool write transaction so other clones can make progress. A second transaction
 completes or blocks the operation. Git and SQLite cannot roll back together,
 so a successful branch switch can leave a `releasing` state after a crash.
@@ -306,8 +592,9 @@ make integration-native
 ```
 
 - `make test` checks the [proofs](../proofs/PROOF.bend) with Bend and runs nine
-  [scenario groups](../tests/tests.bend) against the [model](../domain/pool.bend).
-  It also checks [error handling during cleanup](../tests/cleanup.bend).
+  [scenario groups](../tests/tests.bend) against the [model](../src/domain/pool.bend).
+  It also runs the [session scenarios](../tests/session.bend) and checks
+  [error handling during cleanup](../tests/cleanup.bend).
 - `make verify` also checks the proofs with the BendTT kernel. Use
   `.tools/bin/bendtt` or set `BENDTT`. Bend can build the kernel with Lean 4.34.0.
 - `make demo` [simulates](../tests/example.bend) a failed fetch and recovery in
@@ -315,6 +602,10 @@ make integration-native
 - `make integration` runs the CLI from source. `make integration-native` tests
   the compiled executable and a [staged installation](../tests/install.sh).
   Both suites need Bash, `jq`, `sqlite3` and Python 3 for the pseudoterminal.
+- `make sandbox` runs the [installed workflow](sandbox.md) in isolated Linux
+  namespaces. It requires Bubblewrap and support for unprivileged user namespaces.
+- `make check-version check-package` checks the build identity and rehearses
+  [packaging](releases.md) without publishing a release.
 - If you have the original .NET Repo Pool CLI, run
   `make compare REFERENCE_CLI=/path/to/repo-pool`. This optional
   [comparison](../tests/compare.sh) exercises discovery, fast-forward,
@@ -350,6 +641,75 @@ a blocked claim to a blocked release in a temporary copy and requires the
 kernel check to fail at `phase_roundtrip`.
 
 SQLite, locks, the operating system and Git are outside the proofs.
-`bend main.bend --check-only` reports `SOME PROOFS FAIL` because the SQLite
+`bend src/main.bend --check-only` reports `SOME PROOFS FAIL` because the SQLite
 binding calls external code. Use `make verify` for the model and the integration
 suites for runtime behavior.
+
+### Stage 7 session model
+
+The [session commands](../src/application/sessions.bend) use the same
+[decisions](../src/domain/session.bend) as the proofs. The key combines the
+canonical pool root and stable session name. Repository and task are
+separate inputs so changing either cannot open another slot.
+
+1. Only `book` returning `Search` allows candidate selection. The
+   [service](../src/application/service.bend) checks again in the initial lease
+   transaction. A missing binding with an existing lease for that owner
+   stops the search. For a saved binding, `Reuse` returns the claimed room.
+   Conflicts, mismatches and interrupted operations retain the binding.
+2. Under the checkout lock, [session storage](../src/storage/sessions.bend)
+   checks the original reservation ID, owner and credential. It builds a
+   snapshot from the private binding, registry and live lease. The commands
+   use `plan` to decide whether to refresh, return, recover or refuse. The
+   service repeats that decision in the write transaction and checks that
+   the requested operation still agrees with it.
+3. Before recording the final event, the service reloads the pending state.
+   Storage checks `verified` and uses `after`, which calls `commit_binding`
+   for a verified lease, to decide whether to retain or delete the binding.
+   A failed event write or commit rolls back the lease and binding together.
+
+The [session proofs](../proofs/SESSION_PROOF.bend) rule out another search
+with any saved snapshot, prove reuse for identical verified claims, deny
+foreign sessions and characterize binding retention for every completion.
+`make mutation` also changes a temporary copy to discard a binding on failure
+and requires BendTT to reject it at `binding_lifetime`.
+
+These laws assume a unique slot per key, accurate snapshots and atomic
+commits. The [command tests](../tests/sessions.sh) exercise simultaneous
+bookings, late retries, process death during Git and lost responses.
+The [integrity tests](../tests/session-integrity.sh) check stale bindings,
+a failed final event and a deferred constraint failure at commit. The model
+cannot establish these properties of the running system.
+
+### Reproduce Linux CI
+
+[Linux checks](../.github/workflows/ci.yml) runs three independent jobs on
+Ubuntu 24.04 x86-64 for pull requests into `main` and pushes to `main`.
+All jobs have read-only repository access. Use a fresh clone with no
+`.tools` directory and the packages listed in the [Linux setup
+action](../.github/actions/linux/action.yml). Then run the failing job's
+command from the root after setup.
+
+```sh
+bash scripts/ci-tools.sh .tools proofs
+export PATH="$PWD/.tools/bin:$PATH"
+export BEND_LIBSQLITE="$PWD/.tools/libsqlite3.so.0"
+make test verify demo mutation
+make build check-version integration-native check-package
+make integration INN_TEST_CLAIM_BATCH=2
+```
+
+The native job races eight claims at once. Each source invocation also
+compiles the application, so the hosted source job runs the same eight
+attempts in pairs to limit peak memory. A local `make integration` defaults
+to eight simultaneous contenders. Set `INN_TEST_CLAIM_BATCH` to 2, 4 or 8
+to choose the number of concurrent claims in that test.
+
+The [setup script](../scripts/ci-tools.sh) verifies SHA-256 digests for
+Bend 2.0.41, SQLite 3.50.4 and Lean 4.34.0. It builds the SQLite CLI and
+shared library together, checks JSON support and compiles the BendTT
+source shipped with Bend. Omit `proofs` to skip Lean for either integration
+job. Initial setup and Bend's first package downloads need network access.
+Fixtures use local remotes and disposable pools. To check failure propagation,
+run `make test verify demo mutation BEND=false` and expect a nonzero exit
+at the first proof. Each job runs Make directly and propagates its exit code.

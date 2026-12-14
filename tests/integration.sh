@@ -116,24 +116,32 @@ sql 'DROP TRIGGER reject_release'
 echo 'PASS event failure rolls back lease changes before and after Git'
 
 before=$(sql 'SELECT count(*) FROM events')
-pids=()
-for i in {1..8}; do
-    "$cli" claim c1 --owner "racer$i" --task race >"out$i" 2>"err$i" &
-    pids+=("$!")
-done
+# Every source process compiles the application. Constrain simultaneous
+# compilations on small runners while keeping all eight claim attempts.
+batch=${INN_TEST_CLAIM_BATCH:-8}
+case "$batch" in
+    2|4|8) ;;
+    *) fail "INN_TEST_CLAIM_BATCH must be 2, 4 or 8" ;;
+esac
 wins=0
-for i in {1..8}; do
-    rc=0
-    wait "${pids[i-1]}" || rc=$?
-    case $rc in
-        0) winner=$i; ((wins+=1)) ;;
-        3) jq -e '.error.code=="busy" or .error.code=="reserved"' "err$i" >/dev/null ;;
-        *) fail "claim race exit $rc" ;;
-    esac
+for ((first=1; first<=8; first+=batch)); do
+    for ((i=first; i<first+batch; i++)); do
+        "$cli" claim c1 --owner "racer$i" --task race >"out$i" 2>"err$i" &
+        pids[i]=$!
+    done
+    for ((i=first; i<first+batch; i++)); do
+        rc=0
+        wait "${pids[i]}" || rc=$?
+        case $rc in
+            0) winner=$i; ((wins+=1)) ;;
+            3) jq -e '.error.code=="busy" or .error.code=="reserved"' "err$i" >/dev/null ;;
+            *) fail "claim race exit $rc" ;;
+        esac
+    done
 done
 [[ $wins == 1 && $(sql 'SELECT count(*) FROM leases') == 1 && $(sql 'SELECT count(*) FROM events') == $((before+2)) ]]
 "$cli" release c1 --owner "racer$winner" --token "$(jq -er .token "out$winner")" >/dev/null
-echo 'PASS eight contenders, one winner and one pair of events'
+echo "PASS eight claim attempts in batches of $batch, one winner and one pair of events"
 
 # Pause or fail the second status call, after the claim_started commit.
 export REAL_GIT=$(command -v git)
@@ -181,9 +189,13 @@ BARRIER="$tmp/pause" "$cli" claim c1 --task interrupted >pending 2>pending.err &
 pid=$!
 wait_file pause/reached
 [[ $(sql "SELECT state FROM leases WHERE checkout='c1'") == claiming ]]
-expect_error 3 busy claim c1 --task locked
+# Start both contenders together so two source compilations do not run
+# serially inside the paused Git operation's timeout.
+expect_error 3 busy claim c1 --task locked &
+locked=$!
 "$cli" claim auto --task concurrent >claim
 other=$(jq -er 'select(.checkout=="c2") | .token' claim)
+wait "$locked"
 kill -KILL "$pid"
 wait "$pid" 2>/dev/null || [[ $? == 137 ]]
 touch pause/resume
@@ -232,5 +244,5 @@ COMMIT;'
 "$cli" init >/dev/null
 "$cli" repo add old | jq -e '.sync_mode=="none"' >/dev/null
 "$cli" release local1 --token "$token" >/dev/null
-[[ $(sql 'PRAGMA user_version') == 4 && $(sql 'SELECT count(*) FROM events') == 4 ]]
+[[ $(sql 'PRAGMA user_version') == 5 && $(sql 'SELECT count(*) FROM events') == 4 ]]
 echo 'PASS v1 migration preserves local-only behavior, credentials and history'

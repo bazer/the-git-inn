@@ -1,5 +1,5 @@
 import Base
-import ../application/common.bend as C
+import ../src/application/common.bend as C
 
 # Authoritative command errors survive a second failure during cleanup.
 def verify(a: Result<&1, &1, C.Problem, Unit>, b: Result<&1, &1, C.Problem, Unit>) -> IO(Unit):

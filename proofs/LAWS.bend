@@ -1,6 +1,6 @@
 import Base
-import ../domain/phase.bend as Phase
-import ../domain/pool.bend as P
+import ../src/domain/phase.bend as Phase
+import ../src/domain/pool.bend as P
 
 # A competing claim cannot replace any reservation, however old its heartbeat.
 law no_takeover:

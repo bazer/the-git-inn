@@ -13,13 +13,17 @@ REFERENCE_CLI ?=
 test:
 	$(BEND) proofs/PROOF.bend
 	$(BEND) proofs/SYNC_PROOF.bend
+	$(BEND) proofs/SESSION_PROOF.bend
 	$(BEND) tests/tests.bend
+	$(BEND) tests/session.bend
 	$(BEND) tests/cleanup.bend
 
 verify:
 	$(BEND) proofs/PROOF.bend --verdict
 	$(BEND) proofs/SYNC_PROOF.bend --verdict
+	$(BEND) proofs/SESSION_PROOF.bend --verdict
 	$(BEND) tests/tests.bend
+	$(BEND) tests/session.bend
 	$(BEND) tests/cleanup.bend
 
 mutation:
@@ -30,12 +34,17 @@ demo:
 
 build: bin/git-inn
 
-RUNTIME_DIRS := application cli domain git storage terminal
-RUNTIME := main.bend $(shell find $(RUNTIME_DIRS) -type f -name '*.bend')
+RUNTIME := $(shell find src -type f -name '*.bend')
 
-bin/git-inn: $(RUNTIME) Makefile
+.PHONY: FORCE
+bin/identity: FORCE
 	mkdir -p bin
-	PATH="$(CURDIR)/.tools/bin:$$PATH" $(BEND) main.bend -o $@
+	sh scripts/identity.sh "$(BEND)" >$@.tmp
+	cmp -s $@.tmp $@ || mv $@.tmp $@
+	rm -f $@.tmp
+
+bin/git-inn: $(RUNTIME) Makefile scripts/native.sh bin/identity
+	PATH="$(CURDIR)/.tools/bin:$$PATH" bash scripts/native.sh "$(BEND)" $(RUNTIME)
 
 install: build
 	install -Dm755 bin/git-inn "$(DESTDIR)$(PREFIX)/bin/git-inn"
@@ -51,7 +60,7 @@ integration-native: build
 	$(MAKE) integration-cli CLI=./bin/git-inn
 
 CLI ?= ./git-inn
-SUITES := integration sync fetch migrations import views discovery zones watch
+SUITES := integration sessions session-integrity sync fetch migrations import views discovery zones watch policies setup expand recovery instructions sandbox room
 CHECKS := $(addprefix check-,$(SUITES))
 .PHONY: $(CHECKS)
 
@@ -62,3 +71,20 @@ check-watch:
 
 $(filter-out check-watch,$(CHECKS)): check-%:
 	bash "tests/$*.sh" "$(CLI)"
+
+.PHONY: sandbox
+sandbox: build
+	python3 tests/sandbox.py
+
+.PHONY: check-version
+check-version: build
+	bash tests/version.sh "$(BEND)"
+
+.PHONY: package check-package
+TAG ?= v$(shell cat VERSION)
+REVISION ?= $(shell git rev-parse HEAD)
+package: build
+	bash scripts/package.sh "$(TAG)" "$(REVISION)" "$(BEND)"
+
+check-package: build
+	bash tests/package.sh "$(BEND)"

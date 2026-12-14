@@ -2,18 +2,25 @@
 set -euo pipefail
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-make --no-print-directory -n -W domain/phase.bend build >"$tmp/rebuild"
-grep -q 'main.bend -o bin/git-inn' "$tmp/rebuild"
+make --no-print-directory -n -o bin/identity -W src/domain/phase.bend build >"$tmp/rebuild"
+grep -q 'bash scripts/native.sh' "$tmp/rebuild"
 make --no-print-directory install DESTDIR="$tmp/stage" PREFIX="/test path"
 executable="$tmp/stage/test path/bin/git-inn"
 cmp bin/git-inn "$executable"
+release=$(cat VERSION)
+expected="$(cat bin/identity)
+schema 5"
 cd "$tmp"
 for variable in "${!GIT_@}"; do unset "$variable"; done
 export PATH="$tmp/stage/test path/bin:/usr/bin:/bin"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 unset REPO_POOL
+git init -q -b main
+git -c user.name=Tester -c user.email=test@example.invalid commit -qm unrelated --allow-empty
+export GIT_INN_BUILD=unrelated
+[[ $(git inn --version --details) == "$expected" ]]
 [[ $(command -v git-inn) == "$executable" ]]
-[[ $(git-inn --version) == 'git-inn 0.5.0' ]]
+[[ $(git-inn --version) == "git-inn $release" ]]
 [[ $(git inn --version) == "$(git-inn --version)" ]]
 [[ $(git inn -h) == "$(git-inn --help)" ]]
 git inn init --name installed >/dev/null

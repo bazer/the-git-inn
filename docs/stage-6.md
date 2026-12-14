@@ -19,7 +19,7 @@ from a clean archive of the baseline matched the original byte for byte.
 | `make integration-native` | 47 checks passed, including installation outside the project. |
 | `make -j5 integration` | 46 checks passed through the source launcher. Each suite used its own pool and remotes. |
 | `make compare REFERENCE_CLI=/path/to/repo-pool` | The .NET client and The Git Inn agreed on discovery, synchronization, ownership, recovery and filtered history. |
-| `make -W domain/phase.bend build` | A simulated nested file change triggered a new executable build. |
+| `make -W domain/phase.bend build` (now `src/domain/phase.bend`) | A simulated nested file change triggered a new executable build. |
 
 The 27 core laws comprise 24 reservation and phase laws and the three
 original Git decision laws. Additional proofs cover rejected and accepted
