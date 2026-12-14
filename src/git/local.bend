@@ -75,13 +75,16 @@ def canonical(path: String) -> C.TaskIO(String):
 def basename(path: String) -> String:
   List.foldl(~&2, ~String, ~String, ~(a => b => b), String.split(path, '/'), "")
 
-def git_args(path: String, args: List<String>, extra: List<String>) -> List<String>:
+def environment(command: List<String>) -> List<String>:
   List.append(&1, String,
     ["-u", "GIT_DIR", "-u", "GIT_WORK_TREE", "-u", "GIT_COMMON_DIR", "-u", "GIT_INDEX_FILE",
      "-u", "GIT_PREFIX", "-u", "GIT_CONFIG_PARAMETERS", "-u", "GIT_CONFIG_COUNT",
      "-u", "GIT_OBJECT_DIRECTORY", "-u", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "-u", "GIT_NAMESPACE",
      "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1",
-     "GIT_NO_REPLACE_OBJECTS=1"], List.append(&1, String, extra, "git" <> "-C" <> path <> args))
+     "GIT_NO_REPLACE_OBJECTS=1"], command)
+
+def git_args(path: String, args: List<String>, extra: List<String>) -> List<String>:
+  environment(List.append(&1, String, extra, "git" <> "-C" <> path <> args))
 
 def git_env(path: String, args: List<String>, extra: List<String>, timeout: U32) -> C.TaskIO(Output):
   process("env", git_args(path, args, extra), "", timeout)

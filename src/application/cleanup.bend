@@ -40,7 +40,8 @@ def select(words: +List<String>, +seen: +List<String>) -> C.TaskIO(+List<Item>):
 
 # A dereferencing HEAD verification locks its referent too. Git rejects two
 # operations on the same ref, including a switch to the selected topic at
-# the same commit. Only add an explicit base check when HEAD is elsewhere.
+# the same commit. The prepared guard must therefore confirm the exact
+# HEAD target before relying on its lock to protect the current base.
 def transaction(s: G.Snapshot, config: G.Config, item: Item) -> String:
   G.Snapshot{G.Info{current, _, head, base_tip}, G.Tracking{_, upstream, tip, _, _}} = s
   G.Config{+base, _, _} = config
@@ -48,32 +49,101 @@ def transaction(s: G.Snapshot, config: G.Config, item: Item) -> String:
   "start\nverify HEAD " ++ head ++ "\n"
     ++ Bool.pick(String, String.eq(current, base), "", "option no-deref\nverify refs/heads/" ++ base ++ " " ++ base_tip ++ "\n")
     ++ "option no-deref\nverify " ++ upstream ++ " " ++ tip ++ "\n"
-    ++ "option no-deref\ndelete " ++ ref ++ " " ++ expected ++ "\nprepare\ncommit\n"
+    ++ "option no-deref\ndelete " ++ ref ++ " " ++ expected ++ "\nprepare\n"
 
-def change(+path: String, input: String, apply: Bool) -> C.TaskIO(String):
+# Process.run has no duplex pipes. This fixed Bash adapter drives one Git
+# process, with all repository data in literal positional arguments. Only
+# send commit after Git has locked the refs and confirmed their old OIDs.
+# Require a positive direct-ref record for every participant. Close the
+# writer after the final command so Git can exit before we release flock.
+def driver() -> String:
+  String.join([
+    "set -eu",
+    "coproc TX { exec setpriv --pdeathsig TERM -- git -C \"$1\" -c core.hooksPath=/dev/null -c hook.reference-transaction.enabled=false update-ref --stdin; }",
+    "pid=$TX_PID",
+    "writer=${TX[1]}",
+    "exec 3<&\"${TX[0]}\"",
+    "printf '%s' \"$2\" >&\"$writer\"",
+    "ack() { IFS= read -r line <&3 && [[ $line == \"$1: ok\" ]]; }",
+    "ack start",
+    "ack prepare",
+    "guard() {",
+    "  local actual expected",
+    "  actual=$(git -C \"$1\" symbolic-ref --no-recurse HEAD) || return 1",
+    "  [[ $actual == \"${3%%:*}\" ]] || return 1",
+    "  for expected in \"$3\" \"$4\" \"$5\" \"$6\"; do",
+    "    actual=$(git -C \"$1\" for-each-ref '--format=%(refname):%(objectname):%(symref)' -- \"${expected%%:*}\") || return 1",
+    "    [[ $actual == \"$expected:\" ]] || return 1",
+    "  done",
+    "}",
+    "if guard \"$@\"; then action=commit; else action=abort; fi",
+    "printf '%s\\n' \"$action\" >&\"$writer\"",
+    "exec {writer}>&-",
+    "ack \"$action\"",
+    "wait \"$pid\"",
+    "[[ $action == commit ]]"], "\n")
+
+# A colon cannot occur in a ref. Include both OIDs even when HEAD and
+# the base share a lock, since inspection read them in separate commands.
+def command(path: String, s: G.Snapshot, config: G.Config, item: Item, input: String) -> List<String>:
+  G.Snapshot{G.Info{current, _, head, base_tip}, G.Tracking{_, upstream, tip, _, _}} = s
+  G.Config{base, _, _} = config
+  Item{_, ref, expected} = item
+  Git.environment(["bash", "-p", "-c", driver(), "cleanup", path, input,
+    "refs/heads/" ++ current ++ ":" ++ head, "refs/heads/" ++ base ++ ":" ++ base_tip,
+    upstream ++ ":" ++ tip, ref ++ ":" ++ expected])
+
+def change(+path: String, +s: G.Snapshot, +config: G.Config, +item: Item, apply: Bool) -> C.TaskIO(String):
   match apply:
     case False{}:
       C.TaskIO.pure(String, "planned")
     case True{}:
       do C.TaskIO<String>:
-        args : List<String> = Git.git_args(path, ["-c", "core.hooksPath=/dev/null", "update-ref", "--stdin"], [])
-        +result : Git.Output <- Git.process("setpriv", "--pdeathsig" <> "KILL" <> "--" <> "flock" <> "-n" <> "-F"
-          <> R.marker(path) <> "env" <> args, input, 15000)
-        return Bool.pick(String, Git.ok(result) && String.eq(Git.text(result), "start: ok\nprepare: ok\ncommit: ok\n"),
-          "removed", "failed")
+        args : List<String> = command(path, s, config, item, transaction(s, config, item))
+        result : Git.Output <- Git.process("setpriv", "--pdeathsig" <> "KILL" <> "--" <> "flock" <> "-n" <> "-F"
+          <> R.marker(path) <> "env" <> args, "", 15000)
+        return Bool.pick(String, Git.ok(result), "removed", "failed")
 
 def version(db: U32) -> C.TaskIO(String):
   D.scalar(db, "SELECT CAST(data_version AS TEXT) FROM pragma_data_version", [])
 
+def unrelated(probe: Result<&1, &1, U32 & String, U32 & (String & String)>, ref: String) -> Bool:
+  match probe:
+    case Done{(1, _)}:
+      True{}
+    case Done{(0, (target, _))}:
+      Bool.not(String.eq(target, ref ++ "\n"))
+    case _:
+      False{}
+
+# The files backend also admits symbolic refs outside refs/. Enumerate
+# root names without reading their contents, even on Git versions without
+# for-each-ref --include-root-refs. Ask Git to resolve any alias chain.
+def roots(+path: String, +ref: String, names: +List<String>) -> C.TaskIO(Unit):
+  match names:
+    case Nil{}:
+      C.TaskIO.pure(Unit, Unit{})
+    case name <> rest:
+      do C.TaskIO<Unit>:
+        args : List<String> = Git.git_args(path, ["symbolic-ref", "--quiet", name], [])
+        probe : Result<&1, &1, U32 & String, U32 & (String & String)> <-
+          C.lift(Result<&1, &1, U32 & String, U32 & (String & String)>, Process.run("env", args, "", 1048576, 15000))
+        C.require(unrelated(probe, ref), 4, "symbolic", "Cannot rule out root aliases.")
+        roots(path, ref, rest)
+
 # Require one independent worktree with a direct HEAD. Do not leave a
 # symbolic alias dangling, even if the alias itself was not selected.
-def worktree(+path: String, ref: String, s: G.Snapshot) -> C.TaskIO(Unit):
+def worktree(+path: String, +ref: String, s: G.Snapshot) -> C.TaskIO(Unit):
   G.Snapshot{G.Info{+current, _, head, _}, _} = s
   do C.TaskIO<Unit>:
     common : Git.Output <- Git.git(path, ["rev-parse", "--path-format=absolute", "--git-common-dir"])
     C.require(String.eq(Git.line(common), path ++ "/.git"), 4, "shared_refs", "Cannot verify the Git directory.")
     +aliases : Git.Output <- Git.git(path, ["for-each-ref", "--format=%(symref)"])
     C.require(Git.ok(aliases) && Bool.not(C.contains(R.names(Git.line(aliases)), ref)), 4, "symbolic", "Cannot rule out aliases.")
+    +files : Git.Output <- Git.run("find", [path ++ "/.git", "-maxdepth", "1", "-regextype", "posix-extended",
+      "-regex", ".*/([A-Z_]*_HEAD|HEAD|AUTO_MERGE|BISECT_EXPECTED_REV|NOTES_MERGE_PARTIAL|NOTES_MERGE_REF|MERGE_AUTOSTASH)", "-printf", "%f\n"])
+    C.require(Git.ok(files), 4, "symbolic", "Cannot enumerate root refs.")
+    roots(path, ref, R.names(Git.line(files)))
     direct : Git.Output <- Git.git(path, ["symbolic-ref", "--no-recurse", "HEAD"])
     trees : Git.Output <- Git.git(path, ["worktree", "list", "--porcelain"])
     C.require(String.eq(Git.line(direct), "refs/heads/" ++ current) && String.eq(Git.text(trees),
@@ -101,7 +171,7 @@ def verify(+db: U32, +item: Item, +checkout: R.Checkout, before: String, apply: 
     worktree(path, ref, s)
     after : String <- version(db)
     C.require(String.eq(before, after), 3, "pool_changed", "Repeat the preview.")
-    change(path, transaction(s, config, item), apply)
+    change(path, s, config, item, apply)
 
 def locked(+db: U32, +item: Item, +checkout: R.Checkout, before: String, apply: Bool) -> C.TaskIO(String):
   R.Checkout{+name, +path, _} = checkout

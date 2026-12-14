@@ -46,6 +46,13 @@ remove --apply repo-0 refs/heads/main "$base" repo-0 refs/heads/private "$privat
 git -C "$a" symbolic-ref refs/heads/alias "$ref"
 protected
 git -C "$a" symbolic-ref --delete refs/heads/alias
+git -C "$a" symbolic-ref ORIG_HEAD "$ref"
+for mode in --dry-run --apply; do
+    remove "$mode" "${item[@]}" | jq -e '.skipped[0].reason=="symbolic"' >/dev/null
+    [[ $(git -C "$a" symbolic-ref ORIG_HEAD) == "$ref" ]]
+    [[ $(git -C "$a" rev-parse "$ref") == "$tip" ]]
+done
+git -C "$a" symbolic-ref --delete ORIG_HEAD
 git -C "$a" worktree add -q "$tmp/linked" topic/nested
 protected
 git -C "$a" worktree remove "$tmp/linked"
@@ -79,12 +86,20 @@ mkdir shim
 cat >shim/git <<'GIT'
 #!/usr/bin/env bash
 set -eu
+if [[ ${RACE:-} == probe && $3 == for-each-ref && -f $2/.git/HEAD.lock ]]; then
+    touch "$BARRIER/probed"
+    exit 1
+fi
 if [[ " $* " == *" update-ref --stdin "* ]]; then
     case ${RACE:-} in
         move) "$REAL_GIT" -C "$2" update-ref "$TOPIC" "$BASE" ;;
         base) "$REAL_GIT" -C "$2" update-ref refs/heads/main "$TIP" ;;
         tracking) "$REAL_GIT" -C "$2" update-ref refs/remotes/origin/main "$TIP" ;;
         switch) "$REAL_GIT" -C "$2" switch -q same ;;
+        switch-base)
+            "$REAL_GIT" -C "$2" switch -q other
+            "$REAL_GIT" -C "$2" branch -f main main~ ;;
+        alias) "$REAL_GIT" -C "$2" symbolic-ref "$TOPIC" refs/heads/keep ;;
         pause)
             touch "$BARRIER/ready"
             for i in {1..250}; do
@@ -98,13 +113,22 @@ GIT
 chmod +x shim/git
 export PATH="$tmp/shim:$PATH"
 git -C "$a" branch same main
-for race in move base tracking switch; do
+git -C "$a" branch other main
+for race in move base tracking switch switch-base alias probe; do
     target=("${item[@]}")
-    if [[ $race == switch ]]; then target=(repo-0 refs/heads/same "$base"); fi
+    if [[ $race == switch || $race == switch-base ]]; then target=(repo-0 refs/heads/same "$base"); fi
     rc=0
     RACE=$race remove --apply "${target[@]}" >result || rc=$?
     [[ $rc == 4 ]] && jq -e '.failed|length==1' result >/dev/null || fail "unguarded $race"
-    if [[ $race == move ]]; then
+    if [[ $race == switch-base ]]; then
+        [[ $(git -C "$a" branch --show-current) == other ]]
+        [[ $(git -C "$a" rev-parse main) == "$tip" ]]
+    elif [[ $race == alias ]]; then
+        [[ $(git -C "$a" symbolic-ref "$ref") == refs/heads/keep ]]
+        [[ $(git -C "$a" rev-parse keep) == "$tip" ]]
+        git -C "$a" symbolic-ref --delete "$ref"
+        git -C "$a" update-ref "$ref" "$tip"
+    elif [[ $race == move ]]; then
         [[ $(git -C "$a" rev-parse "$ref") == "$base" ]]
         git -C "$a" update-ref "$ref" "$tip"
     fi
@@ -114,7 +138,12 @@ for race in move base tracking switch; do
     git -C "$a" update-ref refs/heads/main "$base"
     git -C "$a" update-ref refs/remotes/origin/main "$base"
 done
-echo 'PASS Git transaction refuses moved tip, base, tracking ref and same-tip switch'
+[[ -f probed ]] || fail 'missing probe under HEAD lock'
+literal='refs/heads/quoted-$(false);$USER'
+git -C "$a" update-ref "$literal" "$base"
+remove --apply repo-0 "$literal" "$base" | jq -e --arg ref "$literal" '.removed[0].ref==$ref' >/dev/null
+[[ $(git -C "$a" symbolic-ref HEAD) == refs/heads/main ]]
+echo 'PASS Git transaction refuses moved tip, base, tracking ref and same-tip switches or aliases'
 
 # The checkout gate excludes booking while Git runs. Kill only the CLI.
 RACE=pause "$cli" maintenance remove --apply "${item[@]}" >paused &
@@ -131,9 +160,17 @@ touch go
 sql .dump >before
 git -C "$a" switch -q keep
 git -C "$a" pack-refs --all
+# Both traditional and config-based transaction hooks must stay disabled.
+mkdir hooks
+printf '%s\n' '#!/bin/sh' 'touch "$BARRIER/hook-ran"' 'exit 1' >hooks/reference-transaction
+chmod +x hooks/reference-transaction
+git -C "$a" config core.hooksPath "$tmp/hooks"
+git -C "$a" config hook.fixture.event reference-transaction
+git -C "$a" config hook.fixture.command 'touch "$BARRIER/hook-ran" && exit 1'
 remove --apply "${item[@]}" repo-0 refs/heads/private "$private" >result
 jq -e '.removed[0].ref=="refs/heads/topic/nested" and .skipped[0].reason=="unmerged"' result >/dev/null
 remove --apply "${item[@]}" | jq -e '.skipped[0].reason=="missing"' >/dev/null
+[[ ! -e hook-ran ]] || fail "ambient transaction hook ran"
 if git -C "$a" show-ref --verify --quiet "$ref"; then fail 'topic still present'; fi
 [[ $(git -C "$b" rev-parse "$ref") == "$tip" ]]
 [[ $(git -C "$a" rev-parse keep) == "$tip" ]]
