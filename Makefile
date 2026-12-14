@@ -67,7 +67,8 @@ CHECKS := $(addprefix check-,$(SUITES))
 list-suites:
 	@printf '%s\n' $(SUITES)
 
-integration-cli: $(CHECKS)
+# Start the real-time terminal interactions as early as possible.
+integration-cli: $(filter check-watch,$(CHECKS)) $(filter-out check-watch,$(CHECKS))
 
 check-watch:
 	python3 tests/watch.py "$(CLI)"

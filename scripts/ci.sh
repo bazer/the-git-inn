@@ -2,9 +2,26 @@
 # Run in a disposable checkout. Release builds never use CI compiler flags.
 set -euo pipefail
 export BEND_NO_TELEMETRY=1
-source_js() {
+compile_runtime() {
+    # Emit JS alongside the pinned SQLite build. The native job also
+    # needs a source reference for the cross-runtime rendering test.
     mkdir -p bin
-    .tools/bin/bend src/main.bend -o bin/source.js
+    local jobs=() result=0 pid
+    if [[ ${INN_BUILD_SQLITE:-} == 1 ]]; then
+        /usr/bin/time -f 'sqlite setup %e s, max RSS %M KiB' bash scripts/ci-tools.sh .tools sqlite-only &
+        jobs+=("$!")
+    fi
+    .tools/bin/bend src/main.bend -o bin/source.js &
+    jobs+=("$!")
+    if [[ $1 == native ]]; then
+        make build &
+        jobs+=("$!")
+    fi
+    for pid in "${jobs[@]}"; do wait "$pid" || result=1; done
+    (( result == 0 ))
+    if [[ ${INN_BUILD_SQLITE:-} == 1 ]]; then
+        export BEND_LIBSQLITE="$PWD/.tools/libsqlite3.so.0"
+    fi
     ./tests/git-inn --help >/dev/null
 }
 case ${1:-} in
@@ -16,14 +33,11 @@ case ${1:-} in
     native)
         [[ ! -e bin/git-inn ]] || { echo 'Use a fresh CI checkout' >&2; exit 1; }
         export CCC_OVERRIDE_OPTIONS='#O0'
-        source_js & pid=$!
-        make build
-        wait "$pid"
+        compile_runtime native
         export INN_TEST_REFERENCE="$PWD/tests/git-inn"
-        make -j4 -Otarget integration-native
-        make check-package ;;
+        make -j4 -Otarget integration-native check-package ;;
     source)
-        source_js
+        compile_runtime source
         bash scripts/ci-shard.sh "$2" "$3" ;;
     *) echo 'Expected proofs, identity, native or source INDEX COUNT' >&2; exit 2 ;;
 esac

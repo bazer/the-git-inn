@@ -2,7 +2,7 @@ name: Linux toolchain
 description: Install the pinned build and test dependencies on Ubuntu x86-64
 inputs:
   kernel:
-    description: Use proofs for all tools or kernel-only to skip SQLite
+    description: Select runtime, proofs (all tools), kernel-only or compiler-only
     default: runtime
 runs:
   using: composite
@@ -21,6 +21,8 @@ runs:
         echo "Runner $RUNNER_OS $RUNNER_ARCH, $(nproc) CPUs, $(grep MemTotal /proc/meminfo)"
         /usr/bin/time -f 'setup %e s, max RSS %M KiB' bash scripts/ci-tools.sh .tools "$KERNEL"
         echo "$PWD/.tools/bin" >> "$GITHUB_PATH"
-        if [[ $KERNEL != kernel-only ]]; then
+        if [[ $KERNEL == compiler-only ]]; then
+          echo 'INN_BUILD_SQLITE=1' >> "$GITHUB_ENV"
+        elif [[ $KERNEL != kernel-only ]]; then
           echo "BEND_LIBSQLITE=$PWD/.tools/libsqlite3.so.0" >> "$GITHUB_ENV"
         fi

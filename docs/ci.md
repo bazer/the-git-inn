@@ -62,3 +62,31 @@ native job. Reusing the verified toolchain in each job avoids repeated
 downloads per suite. Cross-run executable caches would introduce another
 trust boundary. Each runner instead verifies its inputs and compiles only
 what it needs. Publication uses a separate manual workflow.
+
+## First hosted comparison
+
+[PR #41 at `789ebfb`](https://github.com/bazer/the-git-inn/actions/runs/49266874858)
+ran all six jobs on Ubuntu 24.04 x86-64 with four logical CPUs and
+15.3–15.6 GiB RAM each. The same 18 suites passed on both backends.
+Log timestamps span 56.5 s across runners, excluding queue time.
+Summed job time was 4.5 runner minutes before any billing rounding.
+Tool setup excludes checkout and the package availability check.
+Times are seconds and peak process RSS is in KiB.
+
+| Job | Setup | Checks | Total | Setup RSS | Checks RSS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [source 3](https://github.com/bazer/the-git-inn/actions/runs/49266874858/job/151574784983) | 12.69 | 21.63 | 41.2 | 174,256 | 2,594,404 |
+| [identity](https://github.com/bazer/the-git-inn/actions/runs/49266874858/job/151574785462) | 7.00 | 37.59 | 47.2 | 174,296 | 3,202,356 |
+| [proofs](https://github.com/bazer/the-git-inn/actions/runs/49266874858/job/151574785494) | 29.75 | 4.66 | 42.5 | 1,138,008 | 177,452 |
+| [source 2](https://github.com/bazer/the-git-inn/actions/runs/49266874858/job/151574785500) | 13.38 | 31.99 | 47.6 | 174,144 | 2,317,088 |
+| [native](https://github.com/bazer/the-git-inn/actions/runs/49266874858/job/151574785568) | 8.85 | 40.58 | 55.5 | 174,276 | 3,098,020 |
+| [source 1](https://github.com/bazer/the-git-inn/actions/runs/49266874858/job/151574785735) | 6.07 | 27.93 | 36.3 | 174,092 | 2,332,212 |
+
+Setup varied from 6.1 to 13.4 s among the runtime runners. The subsequent
+workflow starts the terminal suite first, overlaps package tests with
+native integration within the four-worker limit and compiles verified
+SQLite alongside the application. Its separate `sqlite setup` timing now
+overlaps the `checks` interval. The identity job needs only Bend. To
+reproduce this overlap in a fresh checkout, use `compiler-only` for setup,
+put `.tools/bin` first on PATH and set `INN_BUILD_SQLITE=1` for the
+native or source command. The proof job uses `kernel-only`.
