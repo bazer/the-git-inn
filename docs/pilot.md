@@ -67,8 +67,8 @@ The [migration suite](../tests/migrations.sh) also checks a reconstructed
 schema 4 snapshot with a live session across restore and upgrade.
 
 For each release, record the exact revision, dependency versions, digest,
-sanitized timings, any confusing steps and failures in the release issue
-listed in the [current plan](../PLAN.md#work-items).
+sanitized timings, any confusing steps and failures in the issue for that
+release, as in [0.7.0](https://github.com/bazer/the-git-inn/issues/68).
 
 ## Combined rehearsal on 2026-12-14
 
