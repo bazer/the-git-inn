@@ -6,9 +6,11 @@ offline without rebuilding the pool.
 
 ## Work items
 
-Each row links to one issue with acceptance criteria. The commands proposed
-below are design examples. The [user guide](docs/guide.md) describes the
-installed interface.
+Each row links to an issue with acceptance criteria. The
+[user guide](docs/guide.md) describes the 0.6.0 candidate. See the
+[two-worker pilot](docs/pilot.md), [T3 example](docs/t3.md) and
+[CI measurements](docs/ci.md) for verification details. Publication
+requires separate approval of the release commit.
 
 | Issue | Deliverable | When to start |
 | --- | --- | --- |
@@ -36,8 +38,8 @@ candidate before publishing.
 ## 8A — Change the synchronization policy in place
 
 An existing `ff-only` repository fetches on both booking and return.
-Today the [sync guide](docs/guide.md#fast-forward-synchronization) requires
-a separate repository with fresh clones to change this behavior.
+Use [the policy command](docs/guide.md#fast-forward-synchronization)
+to switch an existing repository to offline returns.
 
 ```sh
 git inn repo set-sync backend on-claim --dry-run
@@ -128,8 +130,8 @@ without a safe procedure advisory.
 ## 8F — Verify and publish the first Linux release
 
 Use the [release checklist](docs/releases.md) and existing manual workflow.
-The proposed tag is `v0.6.0`. Confirm the version before changing
-[VERSION](VERSION). Record compatibility, dependencies, backup and restore
+The approved candidate [version](VERSION) is `0.6.0`. Record
+compatibility, dependencies, backup and restore
 steps, including the schema 4 to 5 upgrade and older client limitations.
 
 - Resolve pilot blockers and review the combined 8A–8E changes. Run all

@@ -797,10 +797,13 @@ export PATH="$PWD/.tools/bin:$PATH"
 export BEND_LIBSQLITE="$PWD/.tools/libsqlite3.so.0"
 bash scripts/ci.sh proofs
 bash scripts/ci.sh identity
+bash scripts/ci.sh archive
+bash scripts/ci.sh native-build
 bash scripts/ci.sh native
-bash scripts/ci.sh source 0 3
-bash scripts/ci.sh source 1 3
-bash scripts/ci.sh source 2 3
+bash scripts/ci.sh source 0 4
+bash scripts/ci.sh source 1 4
+bash scripts/ci.sh source 2 4
+bash scripts/ci.sh source 3 4
 ```
 
 [Setup](../scripts/ci-tools.sh) verifies SHA-256 digests for Bend 2.0.41,
@@ -810,6 +813,9 @@ together, checks JSON support and compiles the bundled BendTT kernel. Use
 Setup and Bend's first package downloads need network access. The tests
 use local remotes and disposable pools.
 
+Run `native-build` before `native`. The latter checks the tested binary
+against the checkout revision and exercises all suites. On GitHub it
+downloads those inputs from the build job in the same workflow run.
 The source jobs emit JavaScript once per runner and start a fresh copy of
 Bend's bundled Bun for every invocation. The identity job exercises the
 ordinary source launcher in both a checkout and an archive. To compile

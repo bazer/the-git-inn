@@ -90,3 +90,30 @@ overlaps the `checks` interval. The identity job needs only Bend. To
 reproduce this overlap in a fresh checkout, use `compiler-only` for setup,
 put `.tools/bin` first on PATH and set `INN_BUILD_SQLITE=1` for the
 native or source command. The proof job uses `kernel-only`.
+
+## Combined Stage 8 checks
+
+Across [the T3 change](https://github.com/bazer/the-git-inn/actions/runs/49267818825),
+[terminal output](https://github.com/bazer/the-git-inn/actions/runs/49267855132),
+[maintenance](https://github.com/bazer/the-git-inn/actions/runs/49267906180),
+[release rehearsal](https://github.com/bazer/the-git-inn/actions/runs/49268128761)
+and [policy changes](https://github.com/bazer/the-git-inn/actions/runs/49268308941),
+the native job ranged from 47.6 to 67.1 s. The combined identity job took
+40.8 to 63.1 s. Runner throughput, new tests and application size all vary.
+These runs motivated two further changes.
+
+- Test cold source identities and compile the native archive in separate
+  jobs. Keep the checkout and archive identity assertions on both backends.
+- Split native build, installation and packaging from integration. The second
+  runner downloads a seven-day artifact from the same run. It compares
+  the saved identity and the binary with the expected revision before the
+  tests. The tar file preserves the executable bits. It contains the tested
+  CLI, JS reference and SQLite tools. This adds a runner handoff to the
+  critical path. No later workflow or release consumes these files.
+
+With 22 suites, four source groups now run independently. Each gets the
+same limit of four parallel suites. Long-running terminal and contention
+tests start early within each group. On the shared local host, the split
+native steps took 40.9 s and 19.4 s, including the SQLite build in the
+first step. Scheduling, artifact transfer and machine load affect the
+end-to-end time. A slow runner still has to finish every test.

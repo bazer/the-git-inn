@@ -11,11 +11,16 @@ sed -i 's/^SUITES :=.*/SUITES := one two three four added/' Makefile
 for suite in one two three four added; do
     echo 'basename "$0" .sh >> executed' >"tests/$suite.sh"
 done
-for index in 0 1 2; do bash "$runner" "$index" 3; done
 make -s list-suites | sort >expected
-sort executed | cmp expected -
+for count in 3 4; do
+    : >executed
+    for ((index = 0; index < count; index++)); do
+        bash "$runner" "$index" "$count"
+    done
+    sort executed | cmp expected -
+done
 echo 'exit 1' >> tests/added.sh
-if bash "$runner" 1 3 >log 2>&1; then
+if bash "$runner" 0 4 >log 2>&1; then
     echo 'A failing new suite passed' >&2
     exit 1
 fi

@@ -25,21 +25,22 @@ archive() {
     make --no-print-directory build
     check ./bin/git-inn unknown
 }
-if [[ ${2:-} == ci ]]; then
-    # Two real source launchers plus the archive build. The native job
-    # checks the checkout binary before staging it.
+if [[ ${2:-} == source ]]; then
     check "$root/git-inn" "$revision" & checkout_pid=$!
     check ./git-inn unknown & source_pid=$!
-    archive & archive_pid=$!
     result=0
-    for pid in "$checkout_pid" "$source_pid" "$archive_pid"; do
+    for pid in "$checkout_pid" "$source_pid"; do
         wait "$pid" || result=1
     done
     (( result == 0 ))
+    echo 'PASS source identities in checkout and archive'
+elif [[ ${2:-} == archive ]]; then
+    archive
+    echo 'PASS native archive identity'
 else
     check "$root/git-inn" "$revision"
     check "$root/bin/git-inn" "$revision"
     check ./git-inn unknown
     archive
+    echo 'PASS source and native identities in checkout and archive'
 fi
-echo 'PASS source and native identities in checkout and archive'

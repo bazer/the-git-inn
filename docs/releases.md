@@ -17,6 +17,14 @@ clones. The session workflow adds `book`, `resume`, `room`, `leave` and
 `retry`. Setup defaults to `on-claim` for offline returns. Low-level
 `repo add` still defaults to `ff-only`, which fetches on both operations.
 
+Existing pools can [change synchronization](guide.md#fast-forward-synchronization)
+in place with `repo set-sync`. The [maintenance preview](guide.md#maintenance-preview)
+reports stalled operations and local branch evidence without deleting anything.
+Session commands now print short results in a terminal. Scripts that allocate a
+pseudo-terminal should pass `--json`. Redirected output and `room --json` retain
+their structured format. The [T3 example](t3.md) verifies a worker's checkout
+and documents manual selection for PR actions.
+
 **Breaking storage change.** [Back up first](#back-up-and-restore-a-pool).
 Opening schema 4 with a normal command such as `status` automatically
 migrates to schema 5 in a transaction. The new schema permits `both` and
