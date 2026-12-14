@@ -1,7 +1,7 @@
 # Read completed arguments only, NUL-separated on stdin. Never put the
 # command line (which may contain a token) in another process's argv.
 # Only literals from the vocabulary below can become candidates.
-flags='--json --show-tokens --help -h --version --details --include-heartbeats --watch --table --fast --sandbox --probe-remote --dry-run --legacy-stopped'
+flags='--json --path --apply --show-tokens --help -h --version --details --include-heartbeats --watch --table --fast --sandbox --probe-remote --dry-run --legacy-stopped'
 values='--rooms --source --pool --name --base-branch --remote --sync --repo --owner --task --session --prefer --token --action --limit --stale-minutes --before --root --interval --width --color --time-zone'
 used=' '
 pending=
@@ -39,6 +39,7 @@ while IFS= read -r -d '' word; do
     used+="$word "
 done
 if has --help || has -h || has --version; then
+    has --path && exit 0
     if has --version && ! has --details; then echo --details; fi
     exit 0
 fi
@@ -55,6 +56,8 @@ exclusive() {
         fi
     done
 }
+exclusive --path --json
+exclusive --apply --dry-run
 exclusive --json --watch --table
 exclusive --dry-run --legacy-stopped
 exclusive --show-tokens --fast
@@ -78,7 +81,13 @@ offer() {
         [[ $part == : || $part == "${args[i]}" ]] || return 0
         ((++i))
     done
-    (( i == ${#args[@]} )) || return 0
+    # Removal accepts any number of complete CHECKOUT REF TIP triples.
+    # Stay silent while the caller is typing a private selection.
+    if [[ $pattern == 'maintenance remove' && $i == 2 ]]; then
+        (( ${#args[@]} > 2 && (${#args[@]} - 2) % 3 == 0 )) || return 0
+    else
+        (( i == ${#args[@]} )) || return 0
+    fi
     if [[ $pending ]]; then
         fixed_values "$pending"
         return 0
@@ -87,6 +96,7 @@ offer() {
     for option in $options; do
         [[ $excluded == *" $option "* ]] && continue
         case $option in
+            --apply|--dry-run) [[ $pattern != 'maintenance remove' || $i == 2 ]] || continue ;;
             --interval) has --watch || continue ;;
             --show-tokens) has --json || continue ;;
             --probe-remote) has --sandbox || continue ;;
@@ -97,7 +107,7 @@ offer() {
 }
 
 vocabulary() {
-    if (( ! ${#args[@]} )) && [[ ! $pending ]]; then
+    if (( ! ${#args[@]} )) && [[ ! $pending ]] && ! has --path; then
         echo '-h --help --version'
     fi
     offer init '--name --time-zone'
@@ -105,6 +115,7 @@ vocabulary() {
     offer expand '--rooms --repo --source --table'
     offer doctor '--sandbox --session --probe-remote'
     offer maintenance '--repo'
+    offer 'maintenance remove' '--dry-run --apply'
     offer instructions '--repo'
     offer 'import :' '--root --repo --dry-run --legacy-stopped'
     offer 'repo add :' '--base-branch --remote --sync'
@@ -113,7 +124,8 @@ vocabulary() {
     offer 'checkout add : :' '--name'
     offer 'checkout list'
     offer 'book :' '--repo --session'
-    for command in resume leave retry room; do offer "$command" '--repo --session'; done
+    offer room '--repo --session --path'
+    for command in resume leave retry; do offer "$command" '--repo --session'; done
     offer 'claim auto' '--task --repo --owner --prefer'
     if [[ ${args[1]} != auto ]]; then offer 'claim :' '--task --repo --owner --token'; fi
     offer 'heartbeat :' '--token --owner'

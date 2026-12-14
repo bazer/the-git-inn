@@ -32,10 +32,37 @@ commands = set(re.findall(r"^  ([a-z][-a-z]*)\b", help_text, flags=re.M))
 commands.update(re.findall(r" \| ([a-z][-a-z]*)\b", help_text))
 assert positional() == commands, positional() ^ commands
 available = candidates() | candidates("doctor", "--sandbox") | candidates("status", "--watch") | candidates("status", "--json")
+selection = ("demo", "refs/heads/topic", "a" * 40)
+remove = ("maintenance", "remove")
+available |= candidates(*remove, *selection)
 assert options(help_text) <= available, options(help_text) - available
-for group in ("repo", "checkout"):
-    subcommands = set(re.findall(rf"\b{group} ([a-z-]+)", help_text.split("Pool:")[0]))
+for group in ("repo", "checkout", "maintenance"):
+    subcommands = set(re.findall(rf"(?:^  | \| ){group} ([a-z-]+)", help_text, flags=re.M))
     assert positional(group) == subcommands, group
+
+assert candidates("maintenance") == {"remove", "--repo", "--pool", "--json"}
+assert candidates("maintenance", "--repo", "private") == {"--pool", "--json"}
+assert not candidates(*remove, "--repo", "private", *selection)
+assert positional("--apply") == {"maintenance"}
+assert positional("maintenance", "--dry-run") == {"remove"}
+assert not candidates(*remove)
+for prefix in (remove, (*remove, "other", "refs/heads/test", "b" * 64)):
+    for count in (1, 2):
+        assert not candidates(*prefix, *selection[:count])
+    words = (*prefix, *selection)
+    assert candidates(*words) == {"--pool", "--json", "--dry-run", "--apply"}
+    for mode in ("--dry-run", "--apply"):
+        assert candidates(*words, mode) == {"--pool", "--json"}
+        assert candidates(*prefix, mode, *selection, "--json") == {"--pool"}
+    assert not candidates(*words, "--dry-run", "--apply")
+
+assert positional("--path") == {"room"}
+assert not candidates("--path").intersection({"-h", "--help", "--version"})
+assert not candidates("--path", "--version")
+assert candidates("room") == {"--pool", "--repo", "--session", "--json", "--path"}
+for mode in ("--path", "--json"):
+    assert candidates("room", mode) == {"--pool", "--repo", "--session"}
+assert not candidates("room", "--json", "--path")
 
 policies = {"both", "none", "on-claim", "ff-only"}
 assert positional("repo", "--pool", "a b", "set-sync", "demo") == policies

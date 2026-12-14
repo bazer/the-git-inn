@@ -79,7 +79,10 @@ or, in Fish, add a rule specific to `git inn`. Git keeps its other
 completions. All three pass completed words over a pipe to a static
 helper requiring Bash 4 or newer at `/bin/bash`. The helper never runs
 Git or Git Inn, reads a pool or contacts a remote. Type your own paths,
-session names, tokens and other free text. The shell's own history and
+session names, tokens and other free text. For `maintenance remove`, type
+each checkout, full ref and tip yourself. After each complete triple, Tab
+offers `--dry-run` and `--apply` until you choose one. For `room`, choosing
+`--path` hides `--json` and vice versa. The shell's own history and
 autosuggestions are separate. Use `git inn -h` for help.
 
 To update, copy the files again and start a fresh shell. To remove them,

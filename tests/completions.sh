@@ -12,6 +12,8 @@ python3 "$root/tests/completions.py" "$root"
 expect_error 2 usage book demo --session a --session b
 expect_error 2 usage book demo --session=a
 expect_error 2 usage book demo --session
+expect_error 2 usage room --path
+expect_error 2 usage maintenance remove --dry-run --apply
 
 # Load stock Git completion and use a real Tab. Stub the submitted lines,
 # allowing Git's own command-name lookup. Catch accidental CLI invocations.
@@ -22,6 +24,7 @@ printf '#!/bin/sh\ntouch "$HOME/invoked"\nexit 1\n' >bin/git-inn
 chmod +x bin/git-inn
 export PATH="$tmp/bin:$PATH"
 touch private-session
+export removal="maintenance remove demo refs/heads/topic $(printf '%040d' 1)"
 cat >capture <<'SHELL'
 git-inn() { echo "DIRECT $*"; }
 git() {
@@ -51,6 +54,14 @@ ZSH
     {
         printf 'source ./init\n'
         for form in git-inn 'git inn'; do
+            printf '%s room --pa\t\n' "$form"
+            printf '%s room --json --pa\t\n' "$form"
+            printf '%s room --path --js\t\n' "$form"
+            printf '%s maintenance rem\t\n' "$form"
+            printf '%s maintenance remove priv\t\n' "$form"
+            printf '%s %s --ap\t\n' "$form" "$removal"
+            printf '%s %s --dry\t\n' "$form" "$removal"
+            printf '%s %s --dry-run --ap\t\n' "$form" "$removal"
             printf '%s bo\t\n' "$form"
             printf '%s repo set\t\n' "$form"
             printf '%s --pool "missing pool" repo set-sync demo on\t\n' "$form"
@@ -64,6 +75,14 @@ ZSH
     tr -d '\r' <session >lines
     check_line() { grep -Fxq -- "$1" lines || { cat lines; fail "$shell expected $1"; }; }
     for prefix in DIRECT 'GIT inn'; do
+        check_line "$prefix room --path"
+        check_line "$prefix room --json --pa"
+        check_line "$prefix room --path --js"
+        check_line "$prefix maintenance remove"
+        check_line "$prefix maintenance remove priv"
+        check_line "$prefix $removal --apply"
+        check_line "$prefix $removal --dry-run"
+        check_line "$prefix $removal --dry-run --ap"
         check_line "$prefix book"
         check_line "$prefix repo set-sync"
         check_line "$prefix --pool missing pool repo set-sync demo on-claim"
@@ -78,12 +97,16 @@ done
 fish --no-config -c '
     source "$adapters/git-inn.fish"
     for form in git-inn "git inn"
+        for line in "room --pa" "room --json --pa" "room --path --js" "maintenance rem" "maintenance remove priv" "$removal --ap" "$removal --dry" "$removal --dry-run --ap"
+            complete -C "$form $line"
+        end
         for line in bo "repo set" "--pool \"missing pool\" repo set-sync demo on" "book \"my task\" --ses" "recover demo --token=synthetic --action rel" "book --session priv" "status --fast --json --sho"
             complete -C "$form $line"
         end
     end
     complete -C "git statu"
 ' | cut -f1 >fish-results
-printf '%s\n' book set-sync on-claim --session release book set-sync on-claim --session release status | cmp - fish-results
+expected=(--path remove --apply --dry-run book set-sync on-claim --session release)
+printf '%s\n' "${expected[@]}" "${expected[@]}" status | cmp - fish-results
 [[ ! -e $REPO_POOL && ! -e invoked ]]
 echo 'PASS Bash, Zsh and Fish completion'
