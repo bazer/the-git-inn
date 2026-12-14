@@ -38,15 +38,22 @@ case ${1:-} in
         compile_runtime native
         bash tests/install.sh
         make check-package ;;
-    native)
+    native|experiments)
         # Test the exact binary that passed packaging, including on reruns.
         sh scripts/identity.sh .tools/bin/bend | cmp bin/identity -
         [[ $(bin/git-inn --version --details) == "$(cat bin/identity)
 schema 5" ]]
-        export INN_TEST_REFERENCE="$PWD/tests/git-inn"
-        make -j4 -Otarget integration-cli CLI=./bin/git-inn ;;
+        if [[ $1 == experiments ]]; then
+            # Keep both experimental builds outside the installation and
+            # reuse the packaged CLI for MCP fixture setup and recovery.
+            CCC_OVERRIDE_OPTIONS='#O0' make -j2 -Otarget check-cli-probe build-mcp
+            python3 tests/mcp.py
+        else
+            export INN_TEST_REFERENCE="$PWD/tests/git-inn"
+            make -j4 -Otarget integration-cli CLI=./bin/git-inn
+        fi ;;
     source)
         compile_runtime source
         bash scripts/ci-shard.sh "$2" "$3" ;;
-    *) echo 'Expected proofs, identity, archive, native-build, native or source INDEX COUNT' >&2; exit 2 ;;
+    *) echo 'Expected proofs, identity, archive, native-build, native, experiments or source INDEX COUNT' >&2; exit 2 ;;
 esac

@@ -1,4 +1,4 @@
-"""Interrupt the native reader alone. Reap its probes even on a failed assertion."""
+"""Interrupt only the reader. Reap its probes even on a failed assertion."""
 import ctypes
 import os
 from pathlib import Path
@@ -12,17 +12,22 @@ PR_SET_CHILD_SUBREAPER = 36
 if ctypes.CDLL(None).prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0):
     raise RuntimeError("could not become a child subreaper")
 
+expected = int(sys.argv[2])
 reader = subprocess.Popen([sys.argv[1], "status", "--repo", "demo", "--json"],
                           start_new_session=True, stdout=subprocess.DEVNULL)
 try:
-    deadline = time.monotonic() + 10
-    files = [Path(f"c{i}.pid") for i in range(1, 5)]
-    while not all(path.exists() and path.stat().st_size for path in files):
+    # The source launcher may compile first. Its runtime blocks on one Git
+    # process at a time, and the first probe can belong to any of the rooms.
+    deadline = time.monotonic() + 60
+    while True:
+        files = [p for p in Path(".").glob("c?.pid") if p.stat().st_size]
+        if len(files) >= expected:
+            break
         if reader.poll() is not None or time.monotonic() >= deadline:
-            raise AssertionError("four concurrent status probes did not start")
+            raise AssertionError(f"expected {expected} concurrent status probes")
         time.sleep(.02)
     probes = {int(path.read_text()) for path in files}
-    if len(probes) != 4 or any(os.getpgid(pid) != reader.pid for pid in probes):
+    if len(probes) != expected or any(os.getpgid(pid) != reader.pid for pid in probes):
         raise AssertionError("unexpected probe PIDs")
     # Wait for the exec, so an early shell exit cannot satisfy the check.
     while any(Path(f"/proc/{pid}/comm").read_text().strip() != "sleep" for pid in probes):

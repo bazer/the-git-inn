@@ -78,27 +78,31 @@ git -C c3 update-ref refs/heads/main HEAD^
 git -C c3 update-ref refs/remotes/origin/main HEAD
 
 unset REPO_POOL_INSPECTION_WORKERS
-if [[ $cli == */bin/git-inn ]]; then
+direct=$(realpath "$suite/../git-inn")
+if [[ $cli == "$direct" || $cli == "$suite/git-inn" ]]; then
+    expected=1
+else
+    expected=4
     mkdir minimal
-    for tool in env git test stat find realpath sha256sum; do
+    for tool in env git test stat find realpath; do
         ln -s "$(type -P "$tool")" "minimal/$tool"
     done
     PATH="$tmp/minimal" "$cli" status --json >fallback
     "$cli" status --json | cmp fallback -
-    MODE=interrupt PATH="$tmp/probes:$PATH" python3 "$suite/inspection-interrupt.py" "$cli"
-    sql "BEGIN IMMEDIATE; ROLLBACK"
-    for room in c{1..4}; do
-        sqlite3 -batch -bail "$room/.git/repo-pool-bend.db" "BEGIN EXCLUSIVE; ROLLBACK"
-        flock -n "$room/.git/repo-pool-bend.db" true
-    done
-    echo 'PASS interrupted reader leaves no live probes or locks'
 fi
+MODE=interrupt PATH="$tmp/probes:$PATH" python3 "$suite/inspection-interrupt.py" "$cli" "$expected"
+sql "BEGIN IMMEDIATE; ROLLBACK"
+for room in c{1..4}; do
+    sqlite3 -batch -bail "$room/.git/repo-pool-bend.db" "BEGIN EXCLUSIVE; ROLLBACK"
+    flock -n "$room/.git/repo-pool-bend.db" true
+done
+echo 'PASS interrupted reader leaves no live probes or locks'
 
 # Stop one read after gate validation. Booking and returning even that same
 # checkout must still work while the read is pending. With the direct source
 # launcher, compile the two writers ahead of the 15-second Git deadline.
 writer=("$cli")
-if [[ $cli == "$(realpath "$suite/../git-inn")" ]]; then
+if [[ $cli == "$direct" ]]; then
     bend="$suite/../.tools/bin/bend"
     if [[ ! -x $bend ]]; then bend=$(command -v bend); fi
     "$bend" "$suite/../src/main.bend" -o "$tmp/writer.js"
@@ -117,7 +121,7 @@ await_file() {
 await_file waiting
 sql "BEGIN IMMEDIATE; ROLLBACK"
 sqlite3 -batch -bail c1/.git/repo-pool-bend.db "BEGIN EXCLUSIVE; ROLLBACK"
-if [[ $cli == */bin/git-inn ]]; then await_file sibling; fi
+if (( expected > 1 )); then await_file sibling; fi
 "${writer[@]}" book concurrent --repo demo | jq -e '.checkout=="c1"' >/dev/null
 "${writer[@]}" leave | jq -e '.status=="free"' >/dev/null
 [[ ! -s paused ]]
