@@ -12,6 +12,8 @@ if bash scripts/package.sh "$tag" deadbeef "$1"; then
     exit 1
 fi
 bash scripts/package.sh "$tag" "$revision" "$1"
+# Exercise the packaged copy against existing history outside the source tree.
+bash tests/migrations.sh "bin/$tag/git-inn-$tag-linux-x86_64"
 cd "bin/$tag"
 sha256sum --check SHA256SUMS
 cmp ../git-inn "git-inn-$tag-linux-x86_64"

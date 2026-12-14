@@ -23,12 +23,22 @@ install -Dm755 bin/git-inn "$tmp/dist/$asset"
     install -Dm755 "$asset" "$tmp/prefix/bin/git-inn"
     cd "$tmp"
     unset REPO_POOL
+    for variable in "${!GIT_@}"; do unset "$variable"; done
+    export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_ALLOW_PROTOCOL=file
     export PATH="$tmp/prefix/bin:/usr/bin:/bin"
     [[ $(command -v git-inn) == "$tmp/prefix/bin/git-inn" ]]
     [[ $(git inn --version) == "git-inn $version" ]]
     git inn init --name packaged >/dev/null
     git inn doctor --json | jq -e '.healthy' >/dev/null
     git inn status --json | jq -e '. == []' >/dev/null
+    git init -q -b main seed
+    git -C seed -c user.name=Pilot -c user.email=pilot@example.invalid commit -qm initial --allow-empty
+    git inn --pool "$tmp/trial" setup "$tmp/seed" --rooms 1 >/dev/null
+    cd "$tmp/trial"
+    git inn book smoke --session package | jq -e '.state=="claimed"' >/dev/null
+    git inn resume --session package | jq -e '.state=="claimed" and .branch=="main"' >/dev/null
+    git inn leave --session package | jq -e '.status=="free"' >/dev/null
+    cd "$tmp"
     schema=$("$sqlite" "$tmp/.repo-pool-bend/pool.db" 'PRAGMA user_version')
     expected="git-inn $version
 commit $revision
