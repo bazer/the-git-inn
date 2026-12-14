@@ -2,6 +2,7 @@ import Base
 import ./common.bend as C
 import ../storage/db.bend as D
 import ../storage/registry.bend as R
+import ../storage/schema.bend as Schema
 import ../terminal/display.bend as F
 
 # Quote the path as one POSIX shell word. Use a longer Markdown delimiter
@@ -26,4 +27,5 @@ def run(+db: U32, selection: String) -> C.TaskIO(String):
     R.repo_exists(db, repo)
     +root : String <- D.scalar(db, "SELECT root FROM settings", [])
     C.usage(String.eq(F.safe(root), root), "Cannot print a pool path with control characters.")
+    Schema.ensure(db)
     return guide(root, repo)
