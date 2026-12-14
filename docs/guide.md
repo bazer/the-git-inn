@@ -422,6 +422,19 @@ The client never stashes, resets, cleans, commits, pushes or deletes branches.
 Changes, untracked files and ignored files that a switch would overwrite can
 block a release.
 
+When a top-level Git lock such as `.git/index.lock` is the only obstacle,
+`leave` and `release` check again at 20 ms intervals. One 500 ms window
+starts at the first return inspection and covers all stages, including
+checks after a branch switch or fetch. Git commands and process startup
+can take longer. The client keeps the checkout gate, leaves the pool
+writer available and never removes locks or repeats a Git mutation.
+
+If the lock clears, the client checks the reservation, checkout identity
+and Git readiness again. An unfinished merge or rebase blocks immediately.
+A persistent lock reports `git_in_progress`. If the return blocks or stops
+midway, keep the reservation and follow [recovery](#recovery) with the
+original session (`retry`) or owner and token (`recover --action release`).
+
 ## Fast-forward synchronization
 
 Choose a policy with `repo add REPO --sync POLICY` when creating a repository.
@@ -812,6 +825,17 @@ clone. The first update must stop before moving the base branch. Other suites
 cover [upgrades](../tests/migrations.sh), [import](../tests/import.sh), [tables](../tests/views.sh),
 [discovery](../tests/discovery.sh), [time zones and pagination](../tests/zones.sh)
 and [terminal interaction](../tests/watch.py).
+
+Run `make check-return-locks CLI=./bin/git-inn` after `make build` to
+[measure returns](../tests/return-locks.sh) in two disposable clones with
+`--sync none`. One Linux run measured 22 ms for an uncontended `leave`,
+73 ms when the fixture cleared the lock at the first recheck and 511 ms
+when it persisted. For `release` the same cases took 21, 67 and 495 ms.
+With the CI JavaScript launcher (`CLI=./tests/git-inn` after emitting
+`bin/source.js`), they took 174, 269 and 703 ms for `leave` and 215, 253
+and 632 ms for `release`. These samples include startup and the test
+barrier. The 500 ms window limits polling, so it leaves time for a brief
+lock to clear without adding a fixed delay to clean returns.
 
 The [24 reservation laws](../proofs/LAWS.bend) describe pure functions. For example,
 `lease_lifetime` says the ID, owner, token, task and start time survive until

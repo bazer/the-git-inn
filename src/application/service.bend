@@ -9,6 +9,7 @@ import ../storage/sessions.bend as B
 import ./common.bend as C
 import ./recovery.bend as Recovery
 import ../git/sync.bend as Sync
+import ./return.bend as Return
 
 type Job is Data:
   New{id: String, task: String}
@@ -85,11 +86,12 @@ def report(op: P.Operation, reason: G.Check, json: String) -> C.TaskIO(String):
 
 # The checkout gate remains locked, but the pool writer lock is free while
 # Git runs. Reload the persisted lease before applying the internal result.
-def finish(+db: U32, +name: String, +id: String, +key: P.Credentials, +op: P.Operation, result: G.Outcome) -> C.TaskIO(String):
+def finish(probe: Return.Probe, +db: U32, +name: String, +id: String, +key: P.Credentials, +op: P.Operation, result: G.Outcome) -> C.TaskIO(String):
   G.Outcome{+reason, +head} = result
   do C.TaskIO<String>:
     +success : Bool = G.ok(reason)
     D.exec(db, "BEGIN IMMEDIATE")
+    Return.confirm(probe)
     +before : P.State <- L.read(db, name)
     +at : Nat <- D.now(db)
     +outcome : P.ResultOfSync = Bool.pick(P.ResultOfSync, success, P.Success{}, P.Failure{})
@@ -99,11 +101,13 @@ def finish(+db: U32, +name: String, +id: String, +key: P.Credentials, +op: P.Ope
     D.exec(db, "COMMIT")
     report(op, reason, out)
 
-def complete(+db: U32, +name: String, id: String, path: String, config: G.Config, key: P.Credentials, +op: P.Operation) -> C.TaskIO(String):
+def complete(+db: U32, +name: String, +id: String, +path: String, +config: G.Config, +key: P.Credentials, +op: P.Operation) -> C.TaskIO(String):
   do C.TaskIO<String>:
-    policy : String <- D.scalar(db, "SELECT sync_mode FROM repositories r JOIN checkouts c ON c.repository=r.name WHERE c.name=?", [name])
-    result : G.Outcome <- Sync.run(path, config, is_release(op), is_release(op) && String.eq(policy, "on-claim"))
-    finish(db, name, id, key, op, result)
+    +policy : String <- D.scalar(db, "SELECT sync_mode FROM repositories r JOIN checkouts c ON c.repository=r.name WHERE c.name=?", [name])
+    +probe : Return.Probe <- Return.prepare(db, name, id, path, config, key, policy, is_release(op))
+    result : G.Outcome <- Sync.run(~Return.Probe, ~(context => Return.probe(context)), probe,
+      path, config, is_release(op), is_release(op) && String.eq(policy, "on-claim"))
+    finish(probe, db, name, id, key, op, result)
 
 def committed(db: U32, name: String, id: String, path: String, config: G.Config, key: P.Credentials, job: Job) -> C.TaskIO(String):
   match job:
