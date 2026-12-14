@@ -107,28 +107,30 @@ def change(+path: String, +s: G.Snapshot, +config: G.Config, +item: Item, apply:
 def version(db: U32) -> C.TaskIO(String):
   D.scalar(db, "SELECT CAST(data_version AS TEXT) FROM pragma_data_version", [])
 
-def unrelated(probe: Result<&1, &1, U32 & String, U32 & (String & String)>, ref: String) -> Bool:
-  match probe:
-    case Done{(1, _)}:
-      True{}
-    case Done{(0, (target, _))}:
-      Bool.not(String.eq(target, ref ++ "\n"))
+# Git accepts custom root aliases such as REVIEW even when for-each-ref
+# --include-root-refs omits them. Other uppercase files (COMMIT_EDITMSG)
+# need not be refs. Check only the prefix, then let Git resolve the chain.
+def root_alias(path: String, ref: String, name: String, prefix: String) -> C.TaskIO(Unit):
+  match prefix:
+    case "ref:":
+      do C.TaskIO<Unit>:
+        +target : Git.Output <- Git.git(path, ["symbolic-ref", "--quiet", name])
+        C.require(Git.ok(target) && Bool.not(String.eq(Git.text(target), ref ++ "\n")),
+          4, "symbolic", "Cannot rule out root aliases.")
     case _:
-      False{}
+      C.TaskIO.pure(Unit, Unit{})
 
-# The files backend also admits symbolic refs outside refs/. Enumerate
-# root names without reading their contents, even on Git versions without
-# for-each-ref --include-root-refs. Ask Git to resolve any alias chain.
 def roots(+path: String, +ref: String, names: +List<String>) -> C.TaskIO(Unit):
   match names:
     case Nil{}:
       C.TaskIO.pure(Unit, Unit{})
-    case name <> rest:
+    case +record <> rest:
       do C.TaskIO<Unit>:
-        args : List<String> = Git.git_args(path, ["symbolic-ref", "--quiet", name], [])
-        probe : Result<&1, &1, U32 & String, U32 & (String & String)> <-
-          C.lift(Result<&1, &1, U32 & String, U32 & (String & String)>, Process.run("env", args, "", 1048576, 15000))
-        C.require(unrelated(probe, ref), 4, "symbolic", "Cannot rule out root aliases.")
+        C.require(String.starts_with(record, "f"), 4, "symbolic", "Unexpected root ref type.")
+        +name : String = String.drop(record, 1n)
+        +prefix : Git.Output <- Git.run("head", ["-c", "4", "--", path ++ "/.git/" ++ name])
+        C.require(Git.ok(prefix), 4, "symbolic", "Cannot inspect root ref.")
+        root_alias(path, ref, name, Git.text(prefix))
         roots(path, ref, rest)
 
 # Require one independent worktree with a direct HEAD. Do not leave a
@@ -141,7 +143,7 @@ def worktree(+path: String, +ref: String, s: G.Snapshot) -> C.TaskIO(Unit):
     +aliases : Git.Output <- Git.git(path, ["for-each-ref", "--format=%(symref)"])
     C.require(Git.ok(aliases) && Bool.not(C.contains(R.names(Git.line(aliases)), ref)), 4, "symbolic", "Cannot rule out aliases.")
     +files : Git.Output <- Git.run("find", [path ++ "/.git", "-maxdepth", "1", "-regextype", "posix-extended",
-      "-regex", ".*/([A-Z_]*_HEAD|HEAD|AUTO_MERGE|BISECT_EXPECTED_REV|NOTES_MERGE_PARTIAL|NOTES_MERGE_REF|MERGE_AUTOSTASH)", "-printf", "%f\n"])
+      "-regex", ".*/[A-Z_]+", "-printf", "%y%f\n"])
     C.require(Git.ok(files), 4, "symbolic", "Cannot enumerate root refs.")
     roots(path, ref, R.names(Git.line(files)))
     direct : Git.Output <- Git.git(path, ["symbolic-ref", "--no-recurse", "HEAD"])

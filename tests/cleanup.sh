@@ -46,13 +46,15 @@ remove --apply repo-0 refs/heads/main "$base" repo-0 refs/heads/private "$privat
 git -C "$a" symbolic-ref refs/heads/alias "$ref"
 protected
 git -C "$a" symbolic-ref --delete refs/heads/alias
-git -C "$a" symbolic-ref ORIG_HEAD "$ref"
-for mode in --dry-run --apply; do
-    remove "$mode" "${item[@]}" | jq -e '.skipped[0].reason=="symbolic"' >/dev/null
-    [[ $(git -C "$a" symbolic-ref ORIG_HEAD) == "$ref" ]]
-    [[ $(git -C "$a" rev-parse "$ref") == "$tip" ]]
+for alias in ORIG_HEAD REVIEW; do
+    git -C "$a" symbolic-ref "$alias" "$ref"
+    for mode in --dry-run --apply; do
+        remove "$mode" "${item[@]}" | jq -e '.skipped[0].reason=="symbolic"' >/dev/null
+        [[ $(git -C "$a" symbolic-ref "$alias") == "$ref" ]]
+        [[ $(git -C "$a" rev-parse "$ref") == "$tip" ]]
+    done
+    git -C "$a" symbolic-ref --delete "$alias"
 done
-git -C "$a" symbolic-ref --delete ORIG_HEAD
 git -C "$a" worktree add -q "$tmp/linked" topic/nested
 protected
 git -C "$a" worktree remove "$tmp/linked"
