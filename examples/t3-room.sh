@@ -12,14 +12,21 @@ pool=$1 session=$2 repo=$3 repository=$4 path=$5 branch=$6
 
 # Keep Git in the selected clone even when called from a Git subprocess.
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
-      GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE CODEX_THREAD_ID
+      GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE CODEX_THREAD_ID \
+      GIT_PREFIX GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
+export GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1 GIT_NO_REPLACE_OBJECTS=1
 room=$(git-inn --pool "$pool" room --json --session "$session" --repo "$repo")
 jq -e -s --arg path "$path" --arg repository "$repository" --arg branch "$branch" '
     length == 1 and (.[0] | .state == "claimed" and .path == $path and
     .repository == $repository and .branch == $branch and .base != $branch)
 ' <<<"$room" >/dev/null
 
-[[ $(git -C "$path" rev-parse --show-toplevel) == "$path" ]]
-[[ $(git -C "$path" symbolic-ref -q HEAD) == "refs/heads/$branch" ]]
-head=$(git -C "$path" rev-parse --verify 'HEAD^{commit}')
+# Keep raw Git diagnostics private and reject a switch during inspection.
+ref="refs/heads/$branch"
+{
+    [[ $(git -C "$path" rev-parse --show-toplevel) == "$path" ]]
+    [[ $(git -C "$path" symbolic-ref -q HEAD) == "$ref" ]]
+    head=$(git -C "$path" rev-parse --verify "$ref^{commit}")
+    [[ $(git -C "$path" symbolic-ref -q HEAD) == "$ref" ]]
+} 2>/dev/null
 jq -c --arg head "$head" '{checkout,path,repository,branch,base,head:$head}' <<<"$room"
