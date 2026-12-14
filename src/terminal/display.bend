@@ -18,6 +18,7 @@ def json(row: Row) -> String:
 def safe_char(+c: Char) -> Char:
   +n = Char.to_u32(c)
   control = U32.is_lt(n, 32) || (U32.is_ge(n, 127) && U32.is_le(n, 159))
+    || U32.is_eq(n, 1564) || U32.is_eq(n, 8206) || U32.is_eq(n, 8207)
     || (U32.is_ge(n, 8232) && U32.is_le(n, 8238)) || (U32.is_ge(n, 8294) && U32.is_le(n, 8297))
   Bool.pick(Char, control, ' ', c)
 

@@ -136,8 +136,8 @@ Pipes and file redirection also select JSON. Errors go to stderr in the selected
 format. This script checks the working directory and return status.
 
 ```sh
-booking=$(git inn book "Implement history pagination" --json) || exit 1
-workdir=$(printf '%s' "$booking" | jq -er 'select(.state == "claimed") | .path') || exit 1
+git inn book "Implement history pagination" --json >/dev/null || exit 1
+workdir=$(git inn room --path) || exit 1
 git -C "$workdir" status --short --branch
 git inn leave | jq -e '.status == "free"'
 ```
@@ -294,11 +294,26 @@ The report omits paths, session values, URLs and raw Git diagnostics.
 
 For multiple clones of one upstream, see the [T3 Code example](t3.md).
 
-Run `git inn room --json` from the pool root or a registered checkout.
+Run `git inn room` from the pool root or a registered checkout.
 The command uses `--session NAME` or `CODEX_THREAD_ID`, even when the
 current directory belongs to another session. An optional `--repo` must
 match the local repository name. The lookup never books, updates a heartbeat,
 migrates the database or fetches.
+
+To change directories only after a successful lookup, use the quoted path.
+
+```sh
+dir=$(git inn room --path) && cd -- "$dir"
+```
+
+`--path` prints the verified absolute path followed by one newline, preserving
+spaces and Unicode. Paths with terminal controls, Unicode line or paragraph
+separators or bidirectional formatting controls give `unsafe_path` (exit 4).
+Use `room --json` for the exact value. Combining `--path` and `--json` gives
+`usage` (exit 2).
+
+For branch and repository information, `room` and `room --json` both produce
+the same JSON object.
 
 ```json
 {
@@ -326,12 +341,13 @@ remote and still returns its pool name. A missing checkout, noncanonical
 path, missing marker or marker belonging to another pool gives
 `binding_invalid` (exit 4). These failures return no working directory.
 
-Use the path only on success. For example, an integration can run Git in
-the selected directory without changing the caller's working directory.
+Use the path only on success. Shell command substitution strips trailing
+newlines, so use the single-line form when passing a path to Git in a shell.
+For paths rejected by this mode, use a JSON parser that passes the exact
+string directly to the child process.
 
 ```sh
-room=$(git inn room --json) || exit 1
-workdir=$(printf '%s' "$room" | jq -er 'select(.state == "claimed") | .path') || exit 1
+workdir=$(git inn room --path) || exit 1
 git -C "$workdir" status --short --branch
 ```
 

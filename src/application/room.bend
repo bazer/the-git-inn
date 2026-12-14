@@ -1,4 +1,5 @@
 import Base
+import ../terminal/display.bend as F
 import ./common.bend as C
 import ../domain/pool.bend as P
 import ../storage/db.bend as D
@@ -43,7 +44,16 @@ def checkout(+db: U32, +path: String, name: String) -> C.TaskIO(Unit):
     gate : R.Gate <- R.gate(path, pool, name, False{})
     marker(gate, root)
 
-def inspect(+db: U32, +session: String, +repo: String, binding: B.Binding) -> C.TaskIO(String):
+def output(path_only: Bool, +path: String, report: String) -> C.TaskIO(String):
+  match path_only:
+    case False{}:
+      C.TaskIO.pure(String, report)
+    case True{}:
+      do C.TaskIO<String>:
+        C.require(String.eq(path, F.safe(path)), 4, "unsafe_path", "Path contains controls. Use room --json for the exact path.")
+        return path
+
+def inspect(+db: U32, +session: String, +repo: String, binding: B.Binding, path_only: Bool) -> C.TaskIO(String):
   match binding:
     case B.Missing{}:
       C.fail(String, 3, "no_session", "No booking for this session. Check the pool and --session.")
@@ -71,11 +81,14 @@ def inspect(+db: U32, +session: String, +repo: String, binding: B.Binding) -> C.
           ++ "ON c.repository=r.name WHERE c.name=? AND c.path=? AND r.name=? AND r.remote=? AND r.remote_identity=?",
           [repository, branch, name, path, saved, remote, expected])
         C.require(Bool.not(String.is_empty(out)), 3, "session_changed", "Checkout changed during lookup.")
-        return out
+        output(path_only, path, out)
 
-def run(+db: U32, +session: String, repo: String) -> C.TaskIO(String):
+def lookup(+db: U32, +session: String, repo: String, path_only: Bool) -> C.TaskIO(String):
   do C.TaskIO<String>:
     D.exec(db, "PRAGMA query_only=ON")
     D.exec(db, "BEGIN")
     binding : B.Binding <- B.lookup(db, session)
-    inspect(db, session, repo, binding)
+    inspect(db, session, repo, binding, path_only)
+
+def run(db: U32, session: String, repo: String) -> C.TaskIO(String):
+  lookup(db, session, repo, False{})
