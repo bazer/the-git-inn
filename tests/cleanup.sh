@@ -94,6 +94,18 @@ if [[ ${RACE:-} == probe && $3 == for-each-ref && -f $2/.git/HEAD.lock ]]; then
 fi
 if [[ " $* " == *" update-ref --stdin "* ]]; then
     case ${RACE:-} in
+        noisy) head -c 262144 /dev/zero >&2 ;;
+        broken) printf 'start: ok\nprepare: ok\n'; exit 0 ;;
+        bad-ack) printf 'start: ok\nprepare: no\n'; cat >"$BARRIER/rest"; exit 0 ;;
+        failed-exit)
+            printf 'start: ok\nprepare: ok\n'
+            cat >/dev/null
+            printf 'commit: ok\n'
+            exit 1 ;;
+        stuck)
+            touch "$BARRIER/stalled"
+            trap '' TERM
+            exec sleep 60 ;;
         move) "$REAL_GIT" -C "$2" update-ref "$TOPIC" "$BASE" ;;
         base) "$REAL_GIT" -C "$2" update-ref refs/heads/main "$TIP" ;;
         tracking) "$REAL_GIT" -C "$2" update-ref refs/remotes/origin/main "$TIP" ;;
@@ -104,23 +116,42 @@ if [[ " $* " == *" update-ref --stdin "* ]]; then
         alias) "$REAL_GIT" -C "$2" symbolic-ref "$TOPIC" refs/heads/keep ;;
         pause)
             touch "$BARRIER/ready"
-            for i in {1..250}; do
+            for i in {1..1200}; do
+                [[ -d $BARRIER ]] || exit 1
                 [[ ! -e $BARRIER/go ]] || break
                 sleep 0.05
-            done ;;
+            done
+            [[ -e $BARRIER/go ]] || exit 1 ;;
     esac
 fi
 exec "$REAL_GIT" "$@"
 GIT
-chmod +x shim/git
+# Keep the real supervisor and kill escalation. Shorten the stall fixture
+# and allow a cold compiler to start the competing book in the pause case.
+export REAL_TIMEOUT=$(command -v timeout)
+cat >shim/timeout <<'TIMEOUT'
+#!/usr/bin/env bash
+set -eu
+if [[ ${RACE:-} == stuck && $1 == --kill-after=1s && $2 == 15s ]]; then
+    shift 2
+    exec "$REAL_TIMEOUT" --kill-after=1s 1s "$@"
+fi
+if [[ ${RACE:-} == pause && $1 == --kill-after=1s && $2 == 15s ]]; then
+    shift 2
+    exec "$REAL_TIMEOUT" --kill-after=1s 90s "$@"
+fi
+exec "$REAL_TIMEOUT" "$@"
+TIMEOUT
+chmod +x shim/git shim/timeout
 export PATH="$tmp/shim:$PATH"
 git -C "$a" branch same main
 git -C "$a" branch other main
-for race in move base tracking switch switch-base alias probe; do
+for race in move base tracking switch switch-base alias probe broken bad-ack failed-exit stuck; do
     target=("${item[@]}")
     if [[ $race == switch || $race == switch-base ]]; then target=(repo-0 refs/heads/same "$base"); fi
     rc=0
-    RACE=$race remove --apply "${target[@]}" >result || rc=$?
+    RACE=$race "$REAL_TIMEOUT" -k 2s 45s "$cli" maintenance remove --apply "${target[@]}" --json >result || rc=$?
+    flock -w 2 "$marker" true || fail "marker still held after $race"
     [[ $rc == 4 ]] && jq -e '.failed|length==1' result >/dev/null || fail "unguarded $race"
     if [[ $race == switch-base ]]; then
         [[ $(git -C "$a" branch --show-current) == other ]]
@@ -140,17 +171,20 @@ for race in move base tracking switch switch-base alias probe; do
     git -C "$a" update-ref refs/heads/main "$base"
     git -C "$a" update-ref refs/remotes/origin/main "$base"
 done
+[[ -f stalled ]] || fail "stalled transaction never started"
+[[ -f rest ]] || fail "missing invalid acknowledgement fixture"
+if grep -qx commit rest; then fail 'committed after invalid acknowledgement'; fi
 [[ -f probed ]] || fail 'missing probe under HEAD lock'
 literal='refs/heads/quoted-$(false);$USER'
 git -C "$a" update-ref "$literal" "$base"
-remove --apply repo-0 "$literal" "$base" | jq -e --arg ref "$literal" '.removed[0].ref==$ref' >/dev/null
+RACE=noisy remove --apply repo-0 "$literal" "$base" | jq -e --arg ref "$literal" '.removed[0].ref==$ref' >/dev/null
 [[ $(git -C "$a" symbolic-ref HEAD) == refs/heads/main ]]
 echo 'PASS Git transaction refuses moved tip, base, tracking ref and same-tip switches or aliases'
 
 # The checkout gate excludes booking while Git runs. Kill only the CLI.
 RACE=pause "$cli" maintenance remove --apply "${item[@]}" >paused &
 worker=$!
-for i in {1..600}; do [[ ! -e ready ]] || break; sleep 0.05; done
+for i in {1..1200}; do [[ ! -e ready ]] || break; sleep 0.05; done
 [[ -e ready ]] || fail 'transaction never started'
 "$cli" book parallel | jq -e '.checkout=="repo-1"' >/dev/null
 kill -KILL "$worker"

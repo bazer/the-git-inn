@@ -690,8 +690,12 @@ symbolic aliases to the selected ref, including root refs such as
 `ORIG_HEAD`, prevent removal. The files backend and GNU `find` are required.
 No fetch occurs.
 
-Application also requires Bash with `coproc`, util-linux `setpriv --pdeathsig`
-and `flock`, and Git with interactive `update-ref --stdin` transactions.
+Application also requires GNU `timeout` and `cat`, Bash with `pipefail`,
+util-linux `setpriv --pdeathsig` and `flock`, and Git with interactive
+`update-ref --stdin` transactions. Bend drives the transaction over pipes.
+The supervisor sends TERM after 15 seconds and KILL one second later if
+needed. If a timeout or interruption occurs, check the ref again before
+retrying. Git may have committed before its final reply reached the CLI.
 Git verifies HEAD, the local base, the tracking tip and the selected tip.
 While Git holds the prepared transaction locks, the CLI checks that HEAD
 still points directly to the expected branch and all participating branch

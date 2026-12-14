@@ -1,4 +1,5 @@
 import Base
+import ../git/transaction.bend as Tx
 import ./common.bend as C
 import ./maintenance.bend as M
 import ./room.bend as Room
@@ -51,47 +52,34 @@ def transaction(s: G.Snapshot, config: G.Config, item: Item) -> String:
     ++ "option no-deref\nverify " ++ upstream ++ " " ++ tip ++ "\n"
     ++ "option no-deref\ndelete " ++ ref ++ " " ++ expected ++ "\nprepare\n"
 
-# Process.run has no duplex pipes. This fixed Bash adapter drives one Git
-# process, with all repository data in literal positional arguments. Only
-# send commit after Git has locked the refs and confirmed their old OIDs.
-# Require a positive direct-ref record for every participant. Close the
-# writer after the final command so Git can exit before we release flock.
-def driver() -> String:
-  String.join([
-    "set -eu",
-    "coproc TX { exec setpriv --pdeathsig TERM -- git -C \"$1\" -c core.hooksPath=/dev/null -c hook.reference-transaction.enabled=false update-ref --stdin; }",
-    "pid=$TX_PID",
-    "writer=${TX[1]}",
-    "exec 3<&\"${TX[0]}\"",
-    "printf '%s' \"$2\" >&\"$writer\"",
-    "ack() { IFS= read -r line <&3 && [[ $line == \"$1: ok\" ]]; }",
-    "ack start",
-    "ack prepare",
-    "guard() {",
-    "  local actual expected",
-    "  actual=$(git -C \"$1\" symbolic-ref --no-recurse HEAD) || return 1",
-    "  [[ $actual == \"${3%%:*}\" ]] || return 1",
-    "  for expected in \"$3\" \"$4\" \"$5\" \"$6\"; do",
-    "    actual=$(git -C \"$1\" for-each-ref '--format=%(refname):%(objectname):%(symref)' -- \"${expected%%:*}\") || return 1",
-    "    [[ $actual == \"$expected:\" ]] || return 1",
-    "  done",
-    "}",
-    "if guard \"$@\"; then action=commit; else action=abort; fi",
-    "printf '%s\\n' \"$action\" >&\"$writer\"",
-    "exec {writer}>&-",
-    "ack \"$action\"",
-    "wait \"$pid\"",
-    "[[ $action == commit ]]"], "\n")
+# All five probes share one budget. Never send commit on a failed or late
+# probe, even if the supervisor has not yet delivered its timeout signal.
+def confirm(path: String, args: List<String>, expected: String, +deadline: Nat) -> C.TaskIO(Unit):
+  do C.TaskIO<Unit>:
+    +now : Nat <- C.lift(Nat, IO.now())
+    C.require(Nat.is_lt(now, deadline), 4, "expired", "Transaction expired.")
+    r : Git.Output <- Git.process("setpriv", "--pdeathsig" <> "KILL" <> "--" <> "env" <> Git.git_args(path, args, []),
+      "", U32.from_nat(Nat.sub(deadline, now)))
+    C.require(String.eq(Git.text(r), expected ++ "\n"), 4, "changed", "Cannot verify a prepared ref.")
 
-# A colon cannot occur in a ref. Include both OIDs even when HEAD and
-# the base share a lock, since inspection read them in separate commands.
-def command(path: String, s: G.Snapshot, config: G.Config, item: Item, input: String) -> List<String>:
-  G.Snapshot{G.Info{current, _, head, base_tip}, G.Tracking{_, upstream, tip, _, _}} = s
+# Check the complete record, including the empty symref field. HEAD and
+# the base may share a lock but were inspected separately.
+def direct(path: String, +ref: String, tip: String, deadline: Nat) -> C.TaskIO(Unit):
+  confirm(path, ["for-each-ref", "--format=%(refname):%(objectname):%(symref)", "--", ref],
+    ref ++ ":" ++ tip ++ ":", deadline)
+
+def guard(+path: String, s: G.Snapshot, config: G.Config, item: Item, +deadline: Nat) -> C.TaskIO(Bool):
+  G.Snapshot{G.Info{+current, _, head, base_tip}, G.Tracking{_, upstream, tip, _, _}} = s
   G.Config{base, _, _} = config
   Item{_, ref, expected} = item
-  Git.environment(["bash", "-p", "-c", driver(), "cleanup", path, input,
-    "refs/heads/" ++ current ++ ":" ++ head, "refs/heads/" ++ base ++ ":" ++ base_tip,
-    upstream ++ ":" ++ tip, ref ++ ":" ++ expected])
+  do C.TaskIO<Bool>:
+    confirm(path, ["symbolic-ref", "--no-recurse", "HEAD"], "refs/heads/" ++ current, deadline)
+    direct(path, "refs/heads/" ++ current, head, deadline)
+    direct(path, "refs/heads/" ++ base, base_tip, deadline)
+    direct(path, upstream, tip, deadline)
+    direct(path, ref, expected, deadline)
+    now : Nat <- C.lift(Nat, IO.now())
+    return Nat.is_lt(now, deadline)
 
 def change(+path: String, +s: G.Snapshot, +config: G.Config, +item: Item, apply: Bool) -> C.TaskIO(String):
   match apply:
@@ -99,10 +87,9 @@ def change(+path: String, +s: G.Snapshot, +config: G.Config, +item: Item, apply:
       C.TaskIO.pure(String, "planned")
     case True{}:
       do C.TaskIO<String>:
-        args : List<String> = command(path, s, config, item, transaction(s, config, item))
-        result : Git.Output <- Git.process("setpriv", "--pdeathsig" <> "KILL" <> "--" <> "flock" <> "-n" <> "-F"
-          <> R.marker(path) <> "env" <> args, "", 15000)
-        return Bool.pick(String, Git.ok(result), "removed", "failed")
+        now : Nat <- C.lift(Nat, IO.now())
+        ok : Bool <- Tx.run(path, transaction(s, config, item), guard(path, s, config, item, Nat.add(now, 15000n)))
+        return Bool.pick(String, ok, "removed", "failed")
 
 def version(db: U32) -> C.TaskIO(String):
   D.scalar(db, "SELECT CAST(data_version AS TEXT) FROM pragma_data_version", [])
