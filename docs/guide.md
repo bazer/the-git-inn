@@ -488,6 +488,52 @@ In JSON mode, errors include `error.code` and `error.message` on standard error.
 | 4 | Git, recovery or health check failure |
 | 130 | Interrupted terminal view |
 
+## Maintenance preview
+
+```sh
+git inn maintenance
+git inn maintenance --repo backend --json
+```
+
+The preview runs locally without fetching, upgrading the schema, claiming
+rooms or performing cleanup. Text is the default even in a pipe. JSON has
+a `rooms` array ordered by checkout and a pool-wide `locks` summary. The
+repository filter applies to rooms. Lock names cannot reliably identify
+a repository. Counts include persistent session files and the subset last
+modified at least 60 minutes ago. A null count means inspection failed.
+Never unlink these files, even if a lock appears idle. Another process can
+still hold the original inode.
+
+Each room shows its state, operation, last update in UTC, stale flag and
+suggested next step. A heartbeat older than 60 minutes warrants contacting
+the owner. It proves neither abandonment nor permission to reuse a room.
+Reserved rooms skip branch inspection, including blocked operations and
+claims or returns that may still have a running Git process. Confirm the
+owner and all previous processes have stopped before following
+[recovery](#recovery). Preserve unsaved files and unpublished commits.
+
+For a clean, available room with verified tracking, `git.comparison_ref`
+and `git.base_tip` identify the **local base** used for reachability.
+`upstream` and `upstream_tip` identify the last local tracking snapshot.
+The server may have moved. Each branch includes its full ref, tip, reason
+and a boolean `candidate`. Only a fully merged tip outside the base and
+checked-out branches qualifies for review. A changed remote, unpublished
+base commits, local-only sync, incomplete history or uncertain checks leave
+the comparison null and the branch list empty. Inspect `git.reason`.
+
+The preview also withholds candidates if it detects pending ref updates,
+a change of current branch, ambiguous names or terminal controls. It skips
+rooms with filters, filesystem monitors, submodules or other helper settings
+that could run external commands during inspection. These cases can appear
+as `unavailable_or_changed`. Use trusted clones and configuration, and avoid
+changing Git settings during the preview.
+
+Repeat the preview after `pool_changed` (exit 3). Even a successful preview
+can go stale immediately. Before any manual maintenance, coordinate with
+owners, stop concurrent use, preserve the work and recheck reservations,
+refs and upstream independently. This command has no cleanup mode. Schema
+1 lacks tracking metadata and is rejected without migration.
+
 ## Recovery
 
 With an interactive terminal, session commands explain the failure on

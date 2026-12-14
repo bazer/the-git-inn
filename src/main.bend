@@ -20,6 +20,7 @@ import ./application/rooms.bend as Rooms
 import ./application/expand.bend as Expand
 import ./application/views.bend as V
 import ./application/sandbox.bend as Sandbox
+import ./application/maintenance.bend as Maintenance
 
 def help() -> String:
   "The Git Inn — A Bend & Breakfast for Git clones.\n\ngit inn [--pool PATH] COMMAND [--json]\n"
@@ -28,6 +29,7 @@ def help() -> String:
   ++ "  setup SOURCE --rooms N [--repo NAME] [--base-branch main] [--remote origin] [--sync on-claim|both|none]\n"
   ++ "  expand --rooms N [--repo NAME] [--source SOURCE] [--table|--json]\n"
   ++ "  doctor [--sandbox [--session NAME] [--probe-remote]]\n"
+  ++ "  maintenance [--repo REPO] [--json] (read-only)\n"
   ++ "  instructions [--repo REPO]\n"
   ++ "  import FILE --root DIR --repo REPO (--dry-run | --legacy-stopped)\n"
   ++ "  repo add REPO [--base-branch main] [--remote origin] [--sync both|on-claim|none|ff-only] | repo list\n"
@@ -253,6 +255,13 @@ def dispatch(+a: A.Args, path: String, words: +List<String>, show_help: Bool, ve
         R.init(C.nonempty(path, "."), A.get(a, "--name"), A.get(a, "--time-zone"))
     case "doctor" <> Nil{} _ _:
       doctor(a, path, A.has(a, "--sandbox"))
+    case "maintenance" <> Nil{} _ _:
+      do C.TaskIO<String>:
+        A.only(a, ["--repo"])
+        +db : U32 <- Discovery.locate(path, R.open)
+        C.finally(String, Maintenance.run(db, A.get(a, "--repo"), A.has(a, "--json")), D.close(db))
+    case "maintenance" <> _ _ _:
+      C.fail(String, 2, "usage", "Unexpected maintenance arguments.")
     case "room" <> Nil{} _ _:
       do C.TaskIO<String>:
         A.only(a, ["--session", "--repo"])
