@@ -14,6 +14,9 @@ fi
 bash scripts/package.sh "$tag" "$revision" "$1"
 # Exercise the packaged copy against existing history outside the source tree.
 bash tests/migrations.sh "bin/$tag/git-inn-$tag-linux-x86_64"
+if [[ -n ${INN_TEST_060:-} ]]; then
+    bash tests/upgrade-060.sh "bin/$tag/git-inn-$tag-linux-x86_64" "$INN_TEST_060"
+fi
 cd "bin/$tag"
 sha256sum --check SHA256SUMS
 cmp ../git-inn "git-inn-$tag-linux-x86_64"

@@ -118,6 +118,21 @@ and SQLite schema. The staged executable also books, resumes and returns
 a room outside the checkout. The rehearsal runs migrations and a cold
 restore against the packaged copy.
 
+For the 0.7.0 rehearsal, also supply the original Linux x86-64 executable
+from [0.6.0](https://github.com/bazer/the-git-inn/releases/tag/v0.6.0).
+Use an absolute path to the downloaded file. A build from a newer commit
+can report the same version but has different bytes.
+
+```sh
+INN_TEST_060=/path/to/git-inn-v0.6.0-linux-x86_64 make check-package
+```
+
+The [offline upgrade test](../tests/upgrade-060.sh) checks the published
+digest before running that binary. It switches a temporary installation
+between the two builds with a room still booked. It checks the reservation,
+history and an unpublished topic commit through a binary rollback, then
+restores a stopped pool to its original path and upgrades it again.
+
 Before tagging, confirm all of the following.
 
 - Review the combined changes and candidate notes. Confirm the version,
