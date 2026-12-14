@@ -7,9 +7,10 @@ are unchanged.
 
 ## Run the experiment
 
-From the repository root with the [build requirements](guide.md#requirements)
-and Python 3, run `make check-mcp`. This builds the native CLI for setup and
-recovery, builds the server separately and runs [the fixture](../tests/mcp.py).
+Install the [build requirements](guide.md#requirements), Python 3 and the
+SQLite CLI. Run `make check-mcp` from the repository root. This builds the
+native CLI for setup and recovery, builds the server separately and runs
+[the fixture](../tests/mcp.py).
 For the server alone, run `make build-mcp`. Start one child per worker with
 private stdin and stdout pipes. For example, a launcher that independently
 assigned session `red` in the canonical pool below could run
@@ -78,6 +79,7 @@ privately through the CLI.
 | Tool | Result |
 | --- | --- |
 | `current_room` | The exact [room snapshot](guide.md#finding-the-active-checkout), including the verified path. |
+| `checkout_target` | Stage 10D [topic target](t3.md#private-worker-handoff) with the room fields and local commit ID in `head`. |
 | `pool_status` | Checkout name, claimed state and branch from that same validation. |
 | `pool_maintenance` | A verified claimed checkout is reserved and has no cleanup candidates. |
 | `book_room` | Book or repeat the launcher's task. Returns only claimed state. |

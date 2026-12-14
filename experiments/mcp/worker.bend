@@ -1,4 +1,5 @@
 import Base
+import ./target.bend as Target
 import ../../src/application/common.bend as C
 import ../../src/application/room.bend as Room
 import ../../src/application/sessions.bend as Sessions
@@ -66,6 +67,8 @@ def action(db: U32, session: String, repo: String, task: String, name: String) -
 
 def dispatch(+db: U32, +session: String, +repo: String, +task: String, +name: String) -> C.TaskIO(String):
   match name:
+    case "checkout_target":
+      Target.run(db, session, repo)
     case "current_room":
       Room.run(db, session, repo)
     case "pool_status":
