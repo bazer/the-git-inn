@@ -1,154 +1,129 @@
-# The Git Inn — Stage 8 plan
+# The Git Inn — Stage 9 plan
 
-Make existing pools easier to operate and prepare the first verified Linux
-release. Start by letting a team with six working clones return rooms
-offline without rebuilding the pool.
+Use Bend libraries to test more reservation histories, simplify the CLI and
+reduce the work needed to inspect a pool. Keep the [0.6.0 release](docs/releases/v0.6.0.md)
+as the compatibility baseline for both launchers, schema 5 and existing pools.
 
 ## Work items
 
-Each row links to an issue with acceptance criteria. The
-[user guide](docs/guide.md) describes the 0.6.0 candidate. See the
-[two-worker pilot](docs/pilot.md), [T3 example](docs/t3.md) and
-[CI measurements](docs/ci.md) for verification details. Publication
-requires separate approval of the release commit.
+The six issues can proceed in separate clones. Prioritize 9A so the other
+changes can use its regression tests.
 
-| Issue | Deliverable | When to start |
+| Issue | Deliverable | First step |
 | --- | --- | --- |
-| [#34](https://github.com/bazer/the-git-inn/issues/34) | 8A — Change synchronization policy in place | First priority |
-| [#35](https://github.com/bazer/the-git-inn/issues/35) | 8B — Select the booked clone in T3 Code | In parallel with 8A |
-| [#36](https://github.com/bazer/the-git-inn/issues/36) | 8C — Make session output easier to read | In parallel with 8A |
-| [#37](https://github.com/bazer/the-git-inn/issues/37) | 8D — Reduce Linux CI time and memory use | Measure the Stage 7 baseline first |
-| [#38](https://github.com/bazer/the-git-inn/issues/38) | 8E — Preview pool maintenance and cleanup | In parallel with 8A |
-| [#39](https://github.com/bazer/the-git-inn/issues/39) | 8F — Verify and publish the first Linux release | Start the pilot early. Publish after 8A–8E and review. |
+| [#48](https://github.com/bazer/the-git-inn/issues/48) | 9A — Generate reproducible reservation tests | Reproduce a known defect with a fixed seed |
+| [#49](https://github.com/bazer/the-git-inn/issues/49) | 9B — Evaluate generated CLI help and completion | Compare one session command and one nested command |
+| [#50](https://github.com/bazer/the-git-inn/issues/50) | 9C — Reduce external filesystem and hash commands | Trace child processes in a disposable pool |
+| [#51](https://github.com/bazer/the-git-inn/issues/51) | 9D — Inspect clones concurrently | Measure serial status and diagnostics |
+| [#52](https://github.com/bazer/the-git-inn/issues/52) | 9E — Prototype a session-bound MCP server | Demonstrate isolation between two workers |
+| [#53](https://github.com/bazer/the-git-inn/issues/53) | 9F — Upgrade and verify pinned dependencies | Inventory direct and transitive dependencies |
 
-## Pilot on another project
+Start 9F's inventory alongside 9A and share proposed pins early. Work on
+9B–9E can proceed against 0.6.0 while that review runs. Coordinate CLI
+registration between 9B and 9E, and filesystem and process interfaces
+between 9C, 9D and 9F. Retest the combined changes before adopting shared
+dependency updates.
 
-Before finalizing the designs, try the [Stage 7 workflow](docs/guide.md#session-commands)
-on a second real project in a separate pool of independent clones. Use
-two workers with distinct sessions. Repeat a booking after a lost response,
-resume in a new shell and verify the selected checkout from the pool root.
-Block a return with an unsaved file, save it on a branch and retry offline
-under `on-claim`. Verify both branches and the final pool state.
+## 9A — Generate reproducible reservation tests
 
-Record the build, environment, timings, confusing steps and reproducible
-failures in #39. Omit private names, paths, URLs and credentials. Adjust
-the relevant issues from this evidence. Repeat the trial with the release
-candidate before publishing.
+Use [bend-kit-property](https://github.com/paymog/bend-kit/tree/main/property)
+to generate sequences for the pure [reservation](src/domain/pool.bend)
+and [session](src/domain/session.bend) models. Include duplicate requests,
+conflicting owners, interruptions, stale completions and retries. Check
+that a repeated booking keeps one room and a failed return retains the
+binding until the owner completes the return.
 
-## 8A — Change the synchronization policy in place
+Run bounded, deterministic cases in CI. Print the seed, trial, reduced
+sequence and replay command on failure. Demonstrate replay with a deliberate
+[mutation](tests/mutation.sh) in a disposable copy. Keep the generator out
+of production builds and retain the BendTT proofs and real-process tests.
 
-An existing `ff-only` repository fetches on both booking and return.
-Use [the policy command](docs/guide.md#fast-forward-synchronization)
-to switch an existing repository to offline returns.
+## 9B — Evaluate generated CLI help and completion
 
-```sh
-git inn repo set-sync backend on-claim --dry-run
-git inn repo set-sync backend on-claim
-```
+Try the pure parser from [cli](https://github.com/viridale/bend-cli) as a
+single source for [argument handling](src/cli/args.bend) and [help](src/main.bend).
+Prototype `book`, `repo set-sync` and global options. Test suggestions and
+Bash completion for both `git-inn` and `git inn`. Check Zsh and Fish support
+and document how Git handles `--help`. Completion must work outside a pool.
 
-- Show the current and proposed policy. Keep repeated requests harmless
-  and preserve the existing defaults and the `ff-only` alias for `both`.
-- Check the registered remote, base and upstream before enabling sync.
-  Refuse changes while a room in the selected repository has an active,
-  blocked or interrupted reservation. A concurrent operation must never
-  start under one policy and finish under another.
-- Preserve paths, markers, credentials, history and local work. Test races
-  with booking and expansion, failed validation and switching back to
-  `both`. Under `on-claim`, an offline return must succeed after local
-  checks. The next booking must still synchronize before work starts.
+Compare both launchers with 0.6.0 for duplicate flags, missing values,
+session precedence, secret redaction, exit codes, terminal text and JSON.
+Invalid commands must leave the database untouched. Record build time and
+binary size, then migrate compatible commands or explain the remaining gaps.
 
-## 8B — Select the booked clone in T3 Code
+## 9C — Reduce external filesystem and hash commands
 
-Several independent clones can share one remote. Use
-[`git inn room --json`](docs/guide.md#finding-the-active-checkout) to
-resolve the current session's canonical path and branch. Verify the target
-again before an operation that changes Git or opens a PR.
+Measure child processes, latency and required permissions for setup,
+booking, resume, return and [sandbox diagnostics](docs/sandbox.md). Try Bend
+Base and [bend-kit-files](https://github.com/paymog/bend-kit/tree/main/files)
+for routine filesystem probes. Test [hhefesto-sha2](https://hub.bend-lang.com/n/hhefesto-sha2)
+against `sha256sum` for [session locks](src/application/sessions.bend),
+[remote identities](src/git/remote.bend) and [imports](src/application/legacy.bend).
+Check exact bytes, Unicode, block boundaries and large files.
 
-1. Reproduce the problem with two sessions on different branches of the
-   same repository. Check local Git commands, T3's repository picker and
-   the built-in PR tools separately.
-2. Start with agent instructions and a working example. Evaluate a
-   [project action](https://github.com/pingdotgg/t3code/blob/main/docs/user/t3-json.md)
-   or a [project-scoped MCP tool](https://github.com/pingdotgg/t3code/blob/main/docs/user/tools.md)
-   if it simplifies lookup. Verify how the calling session is identified.
-   Never assume a shared server inherits the correct thread identity.
-3. Document exactly which operations can target a path. An agent finding a
-   room does not establish that T3's PR tools use it. Where a built-in tool
-   cannot select the room, show the [manual repository choice](https://github.com/pingdotgg/t3code/blob/main/docs/user/multi-repo-projects.md#review-commit-and-open-pull-requests)
-   and describe the smallest upstream change needed for automation.
+Reopen a 0.6.0 pool to verify lock names, bindings and import history.
+Preserve canonical paths, private permissions, stable locks, symlink checks
+and exclusive publication during concurrent expansion. Keep helpers where
+equivalence is uncertain. Update `doctor --sandbox` and the installation
+guide when requirements change. Keep the current batched time conversion
+in [zone.bend](src/terminal/zone.bend). The standalone timezone prototype
+was slower than GNU `date` for a batch of 256 timestamps.
 
-Keep lookup read-only. Missing, stale, ambiguous, blocked or mismatched
-bindings must yield no target. Avoid changing the project root for other
-threads. T3's [custom worktree layout](https://github.com/pingdotgg/t3code/blob/main/docs/user/multi-repo-projects.md#custom-worktree-layout)
-requires linked worktrees, which cannot replace the inn's independent clones.
+## 9D — Inspect clones concurrently
 
-## 8C — Make session output easier to read
+Evaluate bounded workers from Bend Base or
+[bend-kit-concurrency](https://github.com/paymog/bend-kit/tree/main/concurrency) for
+read-only Git probes in [full status and diagnostics](src/application/views.bend).
+Preserve row order, filters, redaction and individual failures. Keep database
+handles and checkout gates under explicit ownership. Leave `status --fast`
+free of per-room Git probes and preserve the existing booking and return rules.
 
-Show the room and absolute path after `book`, the branch and state after
-`resume`, and the room and `free` after `leave`. Make it clear which
-operation `retry` completed. Keep actionable recovery guidance on stderr.
+Repeat the [status measurements](docs/fast-status.md) for 10, 50 and 100
+clones. Include a small pool, a slow clone, changing refs, concurrent
+reservations and interrupted workers. Compare serial and bounded runs for
+latency, peak memory, child count and maximum simultaneous probes. Use the
+results to select a limit and identify paths that should remain serial.
 
-Preserve redirected output, explicit `--json`, exit codes, low-level commands
-and the 8B lookup contract. Test both launchers in a terminal and through
-pipes, including narrow windows, spaces, Unicode, detached HEAD and errors.
-Keep the [agent example](AGENTS.example.md) accurate and free of secrets.
+## 9E — Prototype a session-bound MCP server
 
-## 8D — Reduce Linux CI time and memory use
+Build an opt-in [ezmcp](https://github.com/Emerging-Patterns/ezmcp) prototype
+over local stdio. Start with a trusted launcher that binds a worker to one
+pool and session. A zero-argument `current_room` must reuse the
+[room lookup](docs/guide.md#finding-the-active-checkout) and reject
+missing, ambiguous or mismatched context. Callers must never
+select another worker's session.
 
-The [Linux workflow](.github/workflows/ci.yml) runs eight native claims
-together and batches hosted source claims in pairs. A Stage 7 runner shut
-down during the eight-process source test. One local source invocation
-peaked near 2.4 GiB. The runner's shutdown cause was never confirmed.
+Evaluate scoped `pool_status` and `pool_maintenance`. Enable experimental
+`book_room`, `resume_room` and `leave_room` only with verified ownership
+and explicit permission. Keep recovery explicit and credentials private.
+Test two workers, lost replies, reconnection and blocked returns. Document
+the [T3 routing limits](docs/t3.md) and manual fallback. Keep normal CLI
+startup independent of MCP and leave live editor settings unchanged.
 
-Measure elapsed time, peak memory and runner minutes for setup, proofs,
-native and source tests. Compare bounded concurrency, independent test
-groups and reuse of verified tools on comparable runners. Record the
-trade-offs and before-and-after results with links to the runs.
+## 9F — Upgrade and verify pinned dependencies
 
-Keep real source invocations, all existing suites, native contention,
-mutation tests, staged installation and package checks. Show that newly
-registered suites run and failures propagate. Keep PR jobs read-only and
-[release publication](.github/workflows/release.yml) separate.
+Inventory the [current dependencies](docs/guide.md#requirements), transitive
+imports, licenses, content hashes, native effects and runtime requirements.
+Review process, TTY, Unicode and SQLite against Bend 2.0.41. Check the TTY
+split between pure text functions and OS operations. Pin compatible updates
+by hash in separate commits and explain deferrals and rollback steps.
 
-## 8E — Preview pool maintenance and cleanup
-
-Provide a local, read-only report for stale sessions, interrupted operations,
-old lock files and branches already merged into the verified base. Include
-the comparison ref, evidence, uncertainty and next steps. Offer JSON and
-a repository filter.
-
-A stale heartbeat never transfers ownership. Persistent lock files prevent
-different processes from locking different files under the same name.
-Age alone cannot establish that they are safe to remove. Protect active
-rooms, unpublished work, checked-out branches and uncertain results.
-
-Test that a preview leaves the pool, Git refs and working trees unchanged.
-Any cleanup action needs explicit selection and a fresh check under the
-appropriate lock. If the branch or reservation changed, stop. Keep cases
-without a safe procedure advisory.
-
-## 8F — Verify and publish the first Linux release
-
-Use the [release checklist](docs/releases.md) and existing manual workflow.
-The approved candidate [version](VERSION) is `0.6.0`. Record
-compatibility, dependencies, backup and restore
-steps, including the schema 4 to 5 upgrade and older client limitations.
-
-- Resolve pilot blockers and review the combined 8A–8E changes. Run all
-  Linux checks and rehearse `make check-package` on a clean candidate.
-- After release approval, tag the exact reviewed commit and explicitly
-  dispatch the release workflow. Ordinary pushes and PRs cannot publish.
-- Download the published Linux x86-64 binary and checksums. Verify the
-  digest and build identity, then book, resume and return a room outside
-  the source tree. Record the release URL and results in #39.
+Test fresh downloads and an offline rebuild with a populated cache. Check
+terminal width, watch signals, subprocess failures, migration and restore.
+Compare build cost, memory, binary size and runtime dependencies. Update
+the guide and rerun affected checks after integrating the other work.
 
 ## Verification for each change
 
 Keep application logic in Bend and proofs independent of SQLite and Git.
-Use disposable pools and local remotes for regression tests. Keep network
-calls outside pool write transactions. Review each change, fix findings
-and repeat the relevant checks. Before release, run the full suite including
-the [isolated sandbox trial](docs/sandbox.md).
+Use disposable pools and local remotes. Keep network calls outside pool
+write transactions. Review each change, fix findings and repeat the
+relevant checks. Record the tested revision and results in its issue or PR.
+
+Keep [Linux CI](docs/ci.md) coverage and the target of at most one minute
+per regular job, preferably under 30 seconds. Before release, run the full
+suite including the [isolated sandbox trial](docs/sandbox.md). Follow the
+[release checklist](docs/releases.md#prepare-a-release) for separate approval.
 
 ```sh
 make test verify demo mutation
@@ -160,5 +135,5 @@ make sandbox
 
 ## Previous work
 
-[Stage 7 plan](docs/stage-7-plan.md) · [Sandbox results](docs/sandbox.md#trial-results) ·
-[Status measurements](docs/fast-status.md) · [Stage 6 plan](docs/stage-6-plan.md)
+[Stage 8 plan](docs/stage-8-plan.md) · [Two-worker pilot](docs/pilot.md) ·
+[Stage 7 plan](docs/stage-7-plan.md) · [Stage 6 plan](docs/stage-6-plan.md)
