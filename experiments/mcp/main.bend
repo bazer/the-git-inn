@@ -16,6 +16,7 @@ def server(write: Bool) -> MCP.Server:
     tool("resume_room", "Refresh this session's heartbeat."),
     tool("leave_room", "Return this session's room. May switch branches.")], [])
   MCP.Server{"git-inn-mcp", "0.1.0", "", tool("current_room", "Verify and locate this session's claimed checkout.")
+    <> tool("checkout_target", "Recheck this session's topic checkout and include its local commit ID.")
     <> tool("pool_status", "Show this room's state and branch.")
     <> tool("pool_maintenance", "Check maintenance eligibility for this room.") <> actions}
 
@@ -26,7 +27,7 @@ def diagnostic(code: Maybe<&2, String>) -> Rpc.Out:
   match code:
     case Some{+value}:
       allowed : +List<String> = ["no_session", "session_ambiguous", "session_changed", "session_conflict", "session_stale",
-        "session_pending", "binding_invalid", "remote_changed", "branch_unavailable", "busy", "no_checkout",
+        "session_pending", "binding_invalid", "remote_changed", "branch_unavailable", "target_changed", "busy", "no_checkout",
         "claim_blocked", "release_blocked"]
       failure(Bool.pick(String, C.contains(allowed, value), value, "operation_failed"))
     case None{}:

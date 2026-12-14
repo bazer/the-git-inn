@@ -58,6 +58,11 @@ reject red demo demo "$red" topic/red extra
 echo 'PASS explicit sessions and manual path selection across clones of one upstream'
 
 red_pick=(red demo demo "$red" topic/red)
+reviewed=$(git -C "$red" rev-parse HEAD)
+pick "${red_pick[@]}" "$reviewed"
+git -C "$red" commit -q --allow-empty -m moved
+reject "${red_pick[@]}" "$reviewed"
+check_pick red "$red"
 git -C "$red" switch -qc topic/blue
 reject "${red_pick[@]}"
 reject red demo demo "$blue" topic/blue

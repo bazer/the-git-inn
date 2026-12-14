@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import select
+import shutil
 import sqlite3
 import subprocess as sp
 import tempfile
@@ -15,7 +16,7 @@ BLUE = "worker-secret-blue"
 TASK = "private task α"
 INIT = dict(protocolVersion="2025-11-25", capabilities={}, clientInfo=dict(name="fixture", version="1"))
 INITIALIZED = dict(jsonrpc="2.0", method="notifications/initialized")
-READ = {"current_room", "pool_status", "pool_maintenance"}
+READ = {"current_room", "checkout_target", "pool_status", "pool_maintenance"}
 WRITE = {"book_room", "resume_room", "leave_room"}
 
 
@@ -151,6 +152,76 @@ def lifecycle():
     assert snapshot() == before
 
 
+def targets():
+    # Simulate the host retaining a reviewed selection outside the worker.
+    path, other = rooms
+    branch = "topic/red"
+    run("git", "-C", other, "switch", "-qc", branch, "main")
+    run("git", "-C", path, "switch", "-q", "main")
+    with worker(RED) as red, worker(BLUE) as blue:
+        red.call("checkout_target", "target_changed")
+        run("git", "-C", path, "switch", "-q", branch)
+        tip = run("git", "-C", path, "rev-parse", "HEAD")
+        common = run("git", "-C", path, "rev-parse", "main")
+        run("git", "-C", path, "update-ref", "refs/heads/" + branch, common)
+        before = snapshot()
+        reviewed = dict(path=str(path), checkout=path.name, repository="backend",
+                        branch=branch, head=common, base="main", state="claimed")
+        peer = dict(reviewed, path=str(other), checkout=other.name)
+        assert blue.call("checkout_target") == peer
+        assert red.call("checkout_target") == reviewed
+    with worker(RED) as reconnect:
+        result = reconnect.request("tools/call", dict(name="checkout_target",
+                                   _meta={"session": BLUE, "path": str(other)}))["result"]
+        assert result["structuredContent"] == reviewed
+        assert snapshot() == before
+        run("git", "-C", path, "update-ref", "refs/heads/" + branch, tip)
+        assert reconnect.call("checkout_target") == dict(reviewed, head=tip)
+        run("git", "-C", path, "switch", "-q", "--detach")
+        reconnect.call("checkout_target", "target_changed")
+        run("git", "-C", path, "switch", "-q", branch)
+        run("git", "-C", path, "remote", "set-url", "origin", "https://SECRET@github.com/other/demo")
+        reconnect.call("checkout_target", "remote_changed")
+        run("git", "-C", path, "remote", "set-url", "origin", root / "server.git")
+        run("git", "-C", other, "switch", "-q", "topic/blue")
+
+    # Advance the same ref just after Git has printed the old object ID.
+    shim = root / "git"
+    shim.write_text("""#!/bin/sh
+set -eu
+"$REAL_GIT" "$@"
+if [ "${5:-}" = 'refs/heads/topic/red^{commit}' ]; then
+    if [ -e "$RACE_DB" ]; then
+        sqlite3 "$RACE_DB" "PRAGMA defer_foreign_keys=ON; BEGIN;
+            UPDATE leases SET reservation_id='replacement' WHERE checkout='repo-0';
+            UPDATE sessions SET reservation_id='replacement' WHERE checkout='repo-0';
+            COMMIT;"
+    else
+        "$REAL_GIT" -C "$2" update-ref refs/heads/topic/red refs/heads/main
+    fi
+fi
+""")
+    shim.chmod(0o755)
+    original = os.environ["PATH"]
+    database = pool / ".repo-pool-bend/pool.db"
+    os.environ.update(REAL_GIT=shutil.which("git"), PATH=str(root) + os.pathsep + original)
+    os.environ["RACE_DB"] = ""
+    try:
+        with worker(RED) as racing:
+            racing.call("checkout_target", "target_changed")
+        # Simulate a replacement claim with identical public room fields.
+        os.environ["RACE_DB"] = str(database)
+        secrets.append("replacement")
+        with worker(RED) as racing:
+            racing.call("checkout_target", "session_changed")
+    finally:
+        os.environ["PATH"] = original
+        del os.environ["RACE_DB"]
+    assert run("git", "-C", path, "rev-parse", "HEAD") == common
+    with worker(RED) as red:
+        assert red.call("checkout_target") == reviewed
+
+
 def exercise():
     for args in ([SERVER], [SERVER, "--pool", "pool", "--repo", "backend", "--session", RED], launch(""), launch(RED, repo="wrong"),
                  launch(RED) + ["--session", BLUE], launch(RED, True) + ["extra"]):
@@ -198,6 +269,10 @@ def exercise():
             assert client.call("current_room") == dict(status, path=str(path), repository="backend", base="main")
             assert client.call("pool_status") == status
             assert client.call("pool_maintenance") == dict(checkout=path.name, reason="reserved", candidates=[])
+        assert snapshot() == before
+    targets()
+    with worker(RED, True) as red, worker(BLUE, True) as blue:
+        before = snapshot()
         for token in [42, "progress", 1.5]:
             meta = {"progressToken": token, "example.org/context": {"session": BLUE}, "session": BLUE}
             result = red.request("tools/call", dict(name="current_room", arguments={}, _meta=meta))["result"]
@@ -206,7 +281,7 @@ def exercise():
             assert red.request("tools/call", dict(name="leave_room", _meta=meta))["error"]["code"] == -32602
         assert red.request("tools/call", dict(name="leave_room", arguments={"_meta": {}}))["error"]["code"] == -32602
         for name in READ | WRITE:
-            for key in ["session", "pool", "repo", "owner", "token", "task", "checkout"]:
+            for key in ["session", "pool", "repo", "owner", "token", "task", "checkout", "path", "branch", "head", "repository"]:
                 for params in [dict(name=name, arguments={key: BLUE}), {"name": name, key: BLUE}]:
                     assert red.request("tools/call", params)["error"]["code"] == -32602
         red.p.stdin.write(b'{"jsonrpc":"2.0","id":0,"method":"tools/call","params":'
@@ -249,15 +324,18 @@ def exercise():
         dirty.write_text("preserve")
         red.call("leave_room", "release_blocked")
         red.call("current_room", "session_pending")
+        red.call("checkout_target", "session_pending")
         assert dirty.read_text() == "preserve"
         assert blue.call("current_room")["path"] == str(rooms[1])
         dirty.unlink()
         assert blue.call("leave_room") == {"state": "free"}
     with worker(RED, True) as red:
         red.call("current_room", "session_pending")
+        red.call("checkout_target", "session_pending")
         assert db.execute("SELECT state,operation FROM leases").fetchall() == [("blocked", "release")]
         run(CLI, "--pool", pool, "retry", "--session", RED)
         red.call("current_room", "no_session")
+        red.call("checkout_target", "no_session")
         assert not db.execute("SELECT * FROM leases").fetchall()
 
 
@@ -265,7 +343,7 @@ with tempfile.TemporaryDirectory(prefix="git inn mcp ") as tmp:
     root = Path(tmp).resolve()
     pool = root / "pool"
     rooms = [pool / "repo-0", pool / "repo-1"]
-    secrets = [RED, BLUE, TASK, "private-file", "server.git"]
+    secrets = [RED, BLUE, TASK, "SECRET", "private-file", "server.git"]
     for key in list(os.environ):
         if key.startswith("GIT_"):
             del os.environ[key]
