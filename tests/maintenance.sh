@@ -3,7 +3,9 @@ set -euo pipefail
 source "$(dirname "$0")/fixture.sh"
 
 repository seed
-git -C seed commit -qm second --allow-empty
+echo tracked >seed/data
+git -C seed add data
+git -C seed commit -qm second
 "$cli" setup "$tmp/seed" --rooms 2 --repo backend >/dev/null
 "$cli" repo add other >/dev/null
 a=pool/repo-0
@@ -39,6 +41,84 @@ expect_error 2 usage maintenance --show-tokens
 [[ $(sql 'PRAGMA user_version') == 4 ]]
 echo 'PASS repeated local preview preserves schema, refs, markers, index and working trees'
 
+protected() {
+    "$cli" maintenance --json >protected.json 2>diagnostics
+    jq -e '.rooms[0].git | .comparison_ref==null and .branches==[]' protected.json >/dev/null
+    ! grep -q SECRET protected.json diagnostics || fail 'private output'
+}
+
+# A byte sequence that is not UTF-8 can decode to the very same text
+# as a different, valid branch containing a replacement character.
+bad=$'alias-\xff'
+valid=$'alias-\xef\xbf\xbd'
+git -C "$a" branch "$valid" private
+git -C "$a" branch "$bad" main
+protected
+git -C "$a" update-ref -d "refs/heads/$bad"
+git -C "$a" update-ref -d "refs/heads/$valid"
+for unsafe in $'bidi-\xe2\x80\xae' $'control-\xc2\x9b'; do
+    git -C "$a" branch "$unsafe" main
+done
+"$cli" maintenance >human
+! grep -Eq 'bidi-|control-' human || fail 'terminal control in preview'
+git -C "$a" update-ref -d $'refs/heads/bidi-\xe2\x80\xae'
+git -C "$a" update-ref -d $'refs/heads/control-\xc2\x9b'
+echo 'PASS ambiguous UTF-8 and terminal controls suppress branch output'
+
+# Leave an actual transaction prepared across inspection. Compare all
+# metadata before the writer itself aborts, including its lock files.
+git -C "$a" branch nested/topic private
+coproc WRITER { git -C "$a" update-ref --stdin; }
+writer=$WRITER_PID
+printf 'start\nupdate refs/heads/merged private\nupdate refs/heads/nested/topic main\nprepare\n' >&"${WRITER[1]}"
+read -r start <&"${WRITER[0]}"
+read -r prepared <&"${WRITER[0]}"
+[[ $start == 'start: ok' && $prepared == 'prepare: ok' ]]
+[[ -f $a/.git/refs/heads/merged.lock && -f $a/.git/refs/heads/nested/topic.lock ]]
+snapshot >before
+protected
+snapshot >after
+diff -u before after
+printf 'abort\n' >&"${WRITER[1]}"
+input=${WRITER[1]}
+exec {input}>&-
+wait "$writer"
+echo 'PASS prepared loose ref updates stay protected'
+
+# The commands create a sentinel outside the clone if Git runs them.
+export SENTINEL="$tmp/SECRET-helper-ran"
+echo 'data filter=convert' >"$a/.git/info/attributes"
+echo unsaved >"$a/data"
+touch -d '2 days ago' "$a/data"
+git -C "$a" config filter.convert.clean 'touch "$SENTINEL"; cat'
+snapshot >before
+protected
+GIT_CONFIG=/dev/null protected
+snapshot >after
+diff -u before after
+[[ ! -e $SENTINEL ]]
+# Positive controls prove that ordinary Git status would run each helper.
+git -C "$a" status --porcelain >/dev/null
+[[ -e $SENTINEL ]]
+rm "$SENTINEL"
+git -C "$a" config --unset filter.convert.clean
+rm "$a/.git/info/attributes"
+cp seed/data "$a/data"
+cat >monitor <<'SH'
+#!/bin/sh
+touch "$SENTINEL"
+SH
+chmod +x monitor
+export MONITOR="$tmp/monitor"
+git -C "$a" config core.fsmonitor 'sh "$MONITOR"'
+protected
+[[ ! -e $SENTINEL ]]
+git -C "$a" status --porcelain >/dev/null 2>&1
+[[ -e $SENTINEL ]]
+rm "$SENTINEL"
+git -C "$a" config --unset core.fsmonitor
+echo 'PASS external filters and filesystem monitors never run'
+
 git -C "$a" branch -f merged private
 git -C "$b" remote set-url origin https://SECRET@example.invalid/path
 "$cli" maintenance --json >changed 2>diagnostics
@@ -60,6 +140,16 @@ export BARRIER="$tmp" REAL_GIT=$(command -v git)
 mkdir shim
 cat >shim/git <<'SH'
 #!/bin/bash
+if [[ " $* " == *" --no-color "* && $2 == "$BARRIER/pool/repo-0" && -e "$BARRIER/final" ]]; then
+    if [[ -e "$BARRIER/seen" ]]; then
+        if [[ -e "$BARRIER/switch" ]]; then
+            "$REAL_GIT" -C "$2" switch -q merged
+        else
+            touch "$2/.git/refs/heads/nested/topic.lock"
+        fi
+    fi
+    touch "$BARRIER/seen"
+fi
 if [[ " $* " == *" --merged="* ]]; then
     if [[ -e "$BARRIER/move" ]]; then
         "$REAL_GIT" -C "$BARRIER/pool/repo-0" branch -f merged main
@@ -97,6 +187,15 @@ export PATH="$tmp/shim:$PATH" CODEX_THREAD_ID=SECRETworker
 touch move
 "$cli" maintenance --json | jq -e '.rooms[0].git | .reason=="unavailable_or_changed" and .branches==[]' >/dev/null
 rm move
+touch final switch
+protected
+[[ $(git -C "$a" branch --show-current) == merged ]]
+git -C "$a" switch -q main
+rm switch seen
+protected
+[[ -f $a/.git/refs/heads/nested/topic.lock ]]
+rm final seen "$a/.git/refs/heads/nested/topic.lock"
+echo 'PASS final walk detects same-tip HEAD switches and newly locked nested refs'
 # Leave Git running after killing only its CLI, as in sessions.sh.
 "$cli" book SECRETtask --repo backend >pending 2>pending.err &
 worker=$!

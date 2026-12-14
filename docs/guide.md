@@ -497,6 +497,13 @@ checked-out branches qualifies for review. A changed remote, unpublished
 base commits, local-only sync, incomplete history or uncertain checks leave
 the comparison null and the branch list empty. Inspect `git.reason`.
 
+The preview also withholds candidates if it detects pending ref updates,
+a change of current branch, ambiguous names or terminal controls. It skips
+rooms with filters, filesystem monitors, submodules or other helper settings
+that could run external commands during inspection. These cases can appear
+as `unavailable_or_changed`. Use trusted clones and configuration, and avoid
+changing Git settings during the preview.
+
 Repeat the preview after `pool_changed` (exit 3). Even a successful preview
 can go stale immediately. Before any manual maintenance, coordinate with
 owners, stop concurrent use, preserve the work and recheck reservations,
