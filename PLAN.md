@@ -1,235 +1,162 @@
-# The Git Inn — Stage 7 plan
+# The Git Inn — Stage 8 plan
 
-An agent should be able to book a room, resume work in a fresh shell and
-return the room with three commands. The target is a seven-line project
-guide with no caller-managed token, JSON parsing, temporary file or script.
+Make existing pools easier to operate and prepare the first verified Linux
+release. Start by letting a team with six working clones return rooms
+offline without rebuilding the pool.
 
-The [user guide](docs/guide.md#session-commands) describes the Stage 7
-commands. See the [isolated trial](docs/sandbox.md) for the tested workflow
-and [status measurements](docs/fast-status.md) for the performance comparison.
+## Work items
 
-```sh
-git inn book "Implement history pagination"
-git inn resume
-git inn leave
-```
+Each row links to one issue with acceptance criteria. The commands proposed
+below are design examples. The [user guide](docs/guide.md) describes the
+installed interface.
 
-A successful booking prints the checkout and its absolute path. Work in
-that directory on a task branch. `resume` verifies ownership, records a
-heartbeat and reports the path, branch and state. After saving the work,
-`leave` returns the room. If synchronization fails, keep the reservation,
-resolve the cause, confirm that the previous operation has stopped and run
-`git inn retry`.
-
-## Parallel work
-
-Each row maps a work item to its issue. **Needs** lists the dependencies
-for final integration. The integrated build uses the `src/` layout, shares
-the session model with the proofs and migrates older pools to schema 5.
-
-| Issue | Work item | Priority | Needs |
-| --- | --- | --- | --- |
-| [#2](https://github.com/bazer/the-git-inn/issues/2) | 7A — Move the Bend application into `src/` | High | Ready to start |
-| [#3](https://github.com/bazer/the-git-inn/issues/3) | 7B.1 — Persist private session bindings across independent processes | Very high | Ready to start |
-| [#4](https://github.com/bazer/the-git-inn/issues/4) | 7B.2 — Book one room per session with an idempotent `book` command | Very high | [#3](https://github.com/bazer/the-git-inn/issues/3) |
-| [#5](https://github.com/bazer/the-git-inn/issues/5) | 7B.3 — Resume the current room and refresh its heartbeat | Very high | [#3](https://github.com/bazer/the-git-inn/issues/3) |
-| [#6](https://github.com/bazer/the-git-inn/issues/6) | 7B.4 — Return the current room with `leave` | Very high | [#3](https://github.com/bazer/the-git-inn/issues/3) |
-| [#7](https://github.com/bazer/the-git-inn/issues/7) | 7B.5 — Retry the recorded operation for an interrupted session | Very high | [#3](https://github.com/bazer/the-git-inn/issues/3) |
-| [#8](https://github.com/bazer/the-git-inn/issues/8) | 7B.6 — Prove session idempotence, recovery and ownership in BendTT | Very high | Ready to start |
-| [#9](https://github.com/bazer/the-git-inn/issues/9) | 7C.1 — Verify the complete booking workflow in a restricted sandbox | Very high | [#4](https://github.com/bazer/the-git-inn/issues/4), [#5](https://github.com/bazer/the-git-inn/issues/5), [#6](https://github.com/bazer/the-git-inn/issues/6), [#7](https://github.com/bazer/the-git-inn/issues/7) |
-| [#10](https://github.com/bazer/the-git-inn/issues/10) | 7C.2 — Diagnose sandbox access with `doctor --sandbox` | Very high | Ready to start |
-| [#11](https://github.com/bazer/the-git-inn/issues/11) | 7D — Support `both`, `on-claim` and `none` synchronization policies | High | Ready to start |
-| [#12](https://github.com/bazer/the-git-inn/issues/12) | 7E.1 — Create a pool and independent clones with `setup` | High | [#11](https://github.com/bazer/the-git-inn/issues/11) |
-| [#13](https://github.com/bazer/the-git-inn/issues/13) | 7E.2 — Generate concise project instructions with `git inn instructions` | High | [#4](https://github.com/bazer/the-git-inn/issues/4), [#5](https://github.com/bazer/the-git-inn/issues/5), [#6](https://github.com/bazer/the-git-inn/issues/6), [#7](https://github.com/bazer/the-git-inn/issues/7) |
-| [#21](https://github.com/bazer/the-git-inn/issues/21) | 7E.3 — Expand an existing pool to a target room count with `git inn expand` | High | [#12](https://github.com/bazer/the-git-inn/issues/12) |
-| [#14](https://github.com/bazer/the-git-inn/issues/14) | 7F — Explain blocked operations and give a safe next command | High | Ready to start |
-| [#15](https://github.com/bazer/the-git-inn/issues/15) | 7G.1 — Report the release, commit, schema and Bend versions | High | Ready to start |
-| [#16](https://github.com/bazer/the-git-inn/issues/16) | 7G.2 — Run the model, proofs and integration suites on GitHub Actions | High | Ready to start |
-| [#17](https://github.com/bazer/the-git-inn/issues/17) | 7G.3 — Publish verified Linux binaries through GitHub Releases | High | [#15](https://github.com/bazer/the-git-inn/issues/15), [#16](https://github.com/bazer/the-git-inn/issues/16) |
-| [#18](https://github.com/bazer/the-git-inn/issues/18) | 7H.1 — Add a lightweight SQLite-only `status --fast` view | Medium | Ready to start |
-| [#19](https://github.com/bazer/the-git-inn/issues/19) | 7H.2 — Expose the active checkout to integrations with `room --json` | Medium | [#3](https://github.com/bazer/the-git-inn/issues/3) |
-
-## 7A — Source layout
-
-Move the application into `src/` in a behavior-preserving PR.
-
-```text
-src/
-  main.bend
-  application/
-  cli/
-  domain/
-  git/
-  storage/
-  terminal/
-proofs/
-tests/
-docs/
-```
-
-Keep the launcher and Makefile at the root. Update imports, documentation,
-mutation fixtures, build dependencies and installation tests. Verify that
-touching a nested runtime file triggers a rebuild and that the source
-launcher and installed CLI still work outside the project directory.
-
-## 7B — Sessions and reservations
-
-- Discover the pool and repository when unambiguous. Keep explicit
-  selection for multiple repositories and conflicting environments.
-  Use a stable session identity such as `CODEX_THREAD_ID` and provide an
-  explicit alternative for clients without it.
-- Store the binding privately under the pool data directory. Validate the
-  pool, session, repository, checkout, reservation ID, owner and token.
-  A session name alone cannot authorize release. Keep credentials out of
-  the new commands' arguments, results, errors and logs.
-- Bind a session to at most one active booking in a pool. Repeating
-  `book` for the same task must return the same room even after a lost
-  response. A different task or repository must leave the booking intact
-  and explain the conflict. Concurrent calls must not reserve two rooms.
-- `resume` refreshes an existing claim. `leave` clears the binding only
-  after a successful return. `retry` infers the saved claim or release
-  operation and targets that same reservation. A blocked or interrupted
-  operation remains recoverable. A delayed command must never affect a
-  room that has since been assigned to a different session.
-- Keep `claim`, `heartbeat`, `release` and `recover` available for scripts.
-  Preserve their JSON responses and exit codes.
-
-Extend the pure Bend model and BendTT proofs to cover repeat booking,
-preservation of a saved reservation across interruption and rejection of
-cross-session releases. Verify actual process death, locking, concurrent
-requests and database commits separately in integration tests.
-
-## 7C — Sandbox support
-
-Support direct invocations of the installed binary with a stable command
-prefix. Each line must work as a separate process with the same session
-identity, including when the path contains spaces.
-
-```sh
-git-inn book "Implement history pagination"
-git-inn status
-git-inn resume
-git-inn leave
-```
-
-A blocked operation uses `git-inn retry`. The caller should need no shell
-wrapper, command substitution, `jq`, token export or interactive prompt.
-Keep the executable focused on room operations. Do not expose a general
-command runner.
-
-Document the filesystem, Git and network permissions required by each
-operation. Allowing an executable does not grant those resources.
-`git inn doctor --sandbox` should report discovery, database and marker
-access, session identity, Git availability and local Git operations.
-Distinguish a denied capability from an untested one. Require explicit
-opt-in for a bounded remote probe. Diagnosis must preserve refs, schema
-and reservations.
-
-## 7D — Synchronization
-
-| Policy | On claim | On release |
+| Issue | Deliverable | When to start |
 | --- | --- | --- |
-| `both` | Fetch and fast-forward | Fetch and fast-forward |
-| `on-claim` | Fetch and fast-forward | Local checks and return to base |
-| `none` | Local checks | Local checks and return to base |
+| [#34](https://github.com/bazer/the-git-inn/issues/34) | 8A — Change synchronization policy in place | First priority |
+| [#35](https://github.com/bazer/the-git-inn/issues/35) | 8B — Select the booked clone in T3 Code | In parallel with 8A |
+| [#36](https://github.com/bazer/the-git-inn/issues/36) | 8C — Make session output easier to read | In parallel with 8A |
+| [#37](https://github.com/bazer/the-git-inn/issues/37) | 8D — Reduce Linux CI time and memory use | Measure the Stage 7 baseline first |
+| [#38](https://github.com/bazer/the-git-inn/issues/38) | 8E — Preview pool maintenance and cleanup | In parallel with 8A |
+| [#39](https://github.com/bazer/the-git-inn/issues/39) | 8F — Verify and publish the first Linux release | Start the pilot early. Publish after 8A–8E and review. |
 
-Recommend `on-claim` for new agent pools. Preserve the behavior of existing
-`ff-only` and `none` configurations, including active reservations and
-recovery. An offline return under `on-claim` must protect local work. The
-next claim must synchronize before declaring the room ready. No policy
-may silently weaken its checks when the network is unavailable.
+## Pilot on another project
 
-## 7E — Setup, expansion and agent instructions
+Before finalizing the designs, try the [Stage 7 workflow](docs/guide.md#session-commands)
+on a second real project in a separate pool of independent clones. Use
+two workers with distinct sessions. Repeat a booking after a lost response,
+resume in a new shell and verify the selected checkout from the pool root.
+Block a return with an unsaved file, save it on a branch and retry offline
+under `on-claim`. Verify both branches and the final pool state.
+
+Record the build, environment, timings, confusing steps and reproducible
+failures in #39. Omit private names, paths, URLs and credentials. Adjust
+the relevant issues from this evidence. Repeat the trial with the release
+candidate before publishing.
+
+## 8A — Change the synchronization policy in place
+
+An existing `ff-only` repository fetches on both booking and return.
+Today the [sync guide](docs/guide.md#fast-forward-synchronization) requires
+a separate repository with fresh clones to change this behavior.
 
 ```sh
-git inn setup https://github.com/bazer/the-git-inn.git --rooms 3
-git inn expand --rooms 6
-git inn instructions
+git inn repo set-sync backend on-claim --dry-run
+git inn repo set-sync backend on-claim
 ```
 
-Create a pool, clone independent rooms, register them and check their
-health. Report the resulting paths and settings. A retry after partial
-setup must preserve existing files, branches, reservations and bindings.
+- Show the current and proposed policy. Keep repeated requests harmless
+  and preserve the existing defaults and the `ff-only` alias for `both`.
+- Check the registered remote, base and upstream before enabling sync.
+  Refuse changes while a room in the selected repository has an active,
+  blocked or interrupted reservation. A concurrent operation must never
+  start under one policy and finish under another.
+- Preserve paths, markers, credentials, history and local work. Test races
+  with booking and expansion, failed validation and switching back to
+  `both`. Under `on-claim`, an offline return must succeed after local
+  checks. The next booking must still synchronize before work starts.
 
-`expand` takes the desired total for the selected repository, including
-occupied rooms. Growing from three rooms to six adds three independent
-clones using the existing remote, base branch and sync policy. Register and
-verify each addition. Repeating the target adds nothing. A smaller target
-never deletes rooms. Concurrent or interrupted runs must preserve existing
-work and completed additions without exceeding the target.
+## 8B — Select the booked clone in T3 Code
 
-Print concise, project-specific English Markdown to stdout. Cover booking,
-the returned path, heartbeat, task branches, return, recovery and respect
-for other sessions. Update [the example](AGENTS.example.md), the quick
-start and the guide. Never overwrite local instructions automatically.
+Several independent clones can share one remote. Use
+[`git inn room --json`](docs/guide.md#finding-the-active-checkout) to
+resolve the current session's canonical path and branch. Verify the target
+again before an operation that changes Git or opens a PR.
 
-## 7F — Recovery messages
+1. Reproduce the problem with two sessions on different branches of the
+   same repository. Check local Git commands, T3's repository picker and
+   the built-in PR tools separately.
+2. Start with agent instructions and a working example. Evaluate a
+   [project action](https://github.com/pingdotgg/t3code/blob/main/docs/user/t3-json.md)
+   or a [project-scoped MCP tool](https://github.com/pingdotgg/t3code/blob/main/docs/user/tools.md)
+   if it simplifies lookup. Verify how the calling session is identified.
+   Never assume a shared server inherits the correct thread identity.
+3. Document exactly which operations can target a path. An agent finding a
+   room does not establish that T3's PR tools use it. Where a built-in tool
+   cannot select the room, show the [manual repository choice](https://github.com/pingdotgg/t3code/blob/main/docs/user/multi-repo-projects.md#review-commit-and-open-pull-requests)
+   and describe the smallest upstream change needed for automation.
 
-Identify the checkout, the cause, whether the reservation remains active
-and the next safe action. For a blocked release, show relevant changed
-files and explain how to save work before retrying. Distinguish an operation
-that is still running from one ready to retry. Preserve diagnostic codes,
-output streams and exit statuses. Sanitize terminal text and keep raw Git
-diagnostics and credentials private.
+Keep lookup read-only. Missing, stale, ambiguous, blocked or mismatched
+bindings must yield no target. Avoid changing the project root for other
+threads. T3's [custom worktree layout](https://github.com/pingdotgg/t3code/blob/main/docs/user/multi-repo-projects.md#custom-worktree-layout)
+requires linked worktrees, which cannot replace the inn's independent clones.
 
-## 7G — Builds and releases
+## 8C — Make session output easier to read
 
-1. Report release version, build commit, supported schema and Bend version.
-   Keep a stable short version for scripts. Installed binaries must report
-   their build identity even when run inside a different repository.
-2. Run model tests, BendTT verification, mutation checks, compilation, both
-   integration suites and staged installation on Linux in GitHub Actions
-   for pull requests and updates to `main`. Keep the .NET reference optional.
-3. Produce verified Linux binaries, checksums and installation instructions
-   for GitHub Releases. Match the tag to the build. Test the packaged
-   executable outside the source tree. Separate publication from PR checks
-   and require a deliberate release action.
+Show the room and absolute path after `book`, the branch and state after
+`resume`, and the room and `free` after `leave`. Make it clear which
+operation `retry` completed. Keep actionable recovery guidance on stderr.
 
-## 7H — Status and integrations
+Preserve redirected output, explicit `--json`, exit codes, low-level commands
+and the 8B lookup contract. Test both launchers in a terminal and through
+pipes, including narrow windows, spaces, Unicode, detached HEAD and errors.
+Keep the [agent example](AGENTS.example.md) accurate and free of secrets.
 
-The [Stage 6 measurements](docs/stage-6.md#measurements) recorded 2,105
-child processes for full status with 100 clones. Add `git inn status --fast`
-to read reservations from SQLite without inspecting each clone. Mark Git
-readiness as unchecked. Retain the full checks for booking and diagnosis.
-Measure latency, peak memory and subprocesses on 10, 50 and 100 clones.
+## 8D — Reduce Linux CI time and memory use
 
-Expose the current session's checkout to tools that open a pool directory
-containing multiple repositories. A `git inn room --json` response
-looks like this.
+The [Linux workflow](.github/workflows/ci.yml) runs eight native claims
+together and batches hosted source claims in pairs. A Stage 7 runner shut
+down during the eight-process source test. One local source invocation
+peaked near 2.4 GiB. The runner's shutdown cause was never confirmed.
 
-```json
-{
-  "checkout": "repo-0",
-  "path": "/work/the-git-inn/repo-0",
-  "repository": "bazer/the-git-inn",
-  "branch": "stage-7",
-  "base": "main",
-  "state": "claimed"
-}
+Measure elapsed time, peak memory and runner minutes for setup, proofs,
+native and source tests. Compare bounded concurrency, independent test
+groups and reuse of verified tools on comparable runners. Record the
+trade-offs and before-and-after results with links to the runs.
+
+Keep real source invocations, all existing suites, native contention,
+mutation tests, staged installation and package checks. Show that newly
+registered suites run and failures propagate. Keep PR jobs read-only and
+[release publication](.github/workflows/release.yml) separate.
+
+## 8E — Preview pool maintenance and cleanup
+
+Provide a local, read-only report for stale sessions, interrupted operations,
+old lock files and branches already merged into the verified base. Include
+the comparison ref, evidence, uncertainty and next steps. Offer JSON and
+a repository filter.
+
+A stale heartbeat never transfers ownership. Persistent lock files prevent
+different processes from locking different files under the same name.
+Age alone cannot establish that they are safe to remove. Protect active
+rooms, unpublished work, checked-out branches and uncertain results.
+
+Test that a preview leaves the pool, Git refs and working trees unchanged.
+Any cleanup action needs explicit selection and a fresh check under the
+appropriate lock. If the branch or reservation changed, stop. Keep cases
+without a safe procedure advisory.
+
+## 8F — Verify and publish the first Linux release
+
+Use the [release checklist](docs/releases.md) and existing manual workflow.
+The proposed tag is `v0.6.0`. Confirm the version before changing
+[VERSION](VERSION). Record compatibility, dependencies, backup and restore
+steps, including the schema 4 to 5 upgrade and older client limitations.
+
+- Resolve pilot blockers and review the combined 8A–8E changes. Run all
+  Linux checks and rehearse `make check-package` on a clean candidate.
+- After release approval, tag the exact reviewed commit and explicitly
+  dispatch the release workflow. Ordinary pushes and PRs cannot publish.
+- Download the published Linux x86-64 binary and checksums. Verify the
+  digest and build identity, then book, resume and return a room outside
+  the source tree. Record the release URL and results in #39.
+
+## Verification for each change
+
+Keep application logic in Bend and proofs independent of SQLite and Git.
+Use disposable pools and local remotes for regression tests. Keep network
+calls outside pool write transactions. Review each change, fix findings
+and repeat the relevant checks. Before release, run the full suite including
+the [isolated sandbox trial](docs/sandbox.md).
+
+```sh
+make test verify demo mutation
+make integration-native
+make integration
+make check-version check-package
+make sandbox
 ```
-
-Define the fallback for local repositories and the result when no unique
-binding exists. This lookup must be read-only and omit private credentials.
-Consumers such as T3 can use the path to select a repository. Changes to
-those consumers are outside this plan.
-
-## Completion checks
-
-- Keep application logic in Bend and the model independent of Git and SQLite.
-  Preserve checkout locks across Git operations, keep network calls outside
-  pool write transactions and commit lease changes with their history events.
-  A stale heartbeat never transfers ownership.
-- For each item, add regression coverage, review the change, fix findings
-  and repeat the relevant checks. Use disposable pools, separate clones,
-  local test remotes and synthetic credentials.
-- Run `make test verify demo mutation`, `make integration-native` and
-  `make integration`. Retain the 27 core laws and the Stage 6 regression
-  cases. Check schema upgrades and failed import rollback with active leases.
-- Trial the installed binary in a restricted environment with two sessions,
-  separate shells, a lost response, an offline return and a blocked retry.
-  Verify that both work branches survive and that the seven-line guide
-  suffices. Record the tested commit, permissions, results and remaining limits.
 
 ## Previous work
 
-[Stage 6 checklist](docs/stage-6-plan.md) · [Verification and benchmarks](docs/stage-6.md)
+[Stage 7 plan](docs/stage-7-plan.md) · [Sandbox results](docs/sandbox.md#trial-results) ·
+[Status measurements](docs/fast-status.md) · [Stage 6 plan](docs/stage-6-plan.md)
