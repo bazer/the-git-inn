@@ -1,5 +1,5 @@
 import Base
-import 0xd916b8d7dbe2b6ec06b01bff3ac75f31/text.bend as T
+import 0x8d5f1a30a3a3ca63c64b43b43f3bed41/text.bend as T
 import 0x6c784a08486e2e02415e89c5249e9e8a/unicode.bend as U
 
 type Row is Data:
