@@ -50,6 +50,42 @@ Add the installation directory to `PATH` to use `git inn`. Run `git inn -h` or
 `git-inn --help` for built-in help. Git handles `git inn --help` itself and may
 look for a manual page.
 
+## Shell completions
+
+From a trusted checkout matching your installed version, copy the four
+[completion files](../completions) together. This step is optional and
+independent of `make install`.
+
+```sh
+mkdir -p "$HOME/.local/share/git-inn/completions"
+cp completions/* "$HOME/.local/share/git-inn/completions/"
+```
+
+Run the line for your shell in the current session. For future sessions
+you can add it to your own shell startup file.
+
+- **Bash** — Load Git's Bash completion first, for example with
+  `source /usr/share/bash-completion/completions/git`. Then run
+  `source "$HOME/.local/share/git-inn/completions/git-inn.bash"`.
+- **Zsh** — Initialize the standard completion system with
+  `autoload -Uz compinit && compinit` if needed. Then run
+  `source "$HOME/.local/share/git-inn/completions/git-inn.zsh"`.
+- **Fish** — Run
+  `source "$HOME/.local/share/git-inn/completions/git-inn.fish"`.
+
+Try Tab after `git inn --pool "my pool" repo set-sync demo on` or
+`git-inn book "my task" --ses`. The adapters use Git's subcommand hooks
+or, in Fish, add a rule specific to `git inn`. Git keeps its other
+completions. All three pass completed words over a pipe to a static
+helper requiring Bash 4 or newer at `/bin/bash`. The helper never runs
+Git or Git Inn, reads a pool or contacts a remote. Type your own paths,
+session names, tokens and other free text. The shell's own history and
+autosuggestions are separate. Use `git inn -h` for help.
+
+To update, copy the files again and start a fresh shell. To remove them,
+delete any source line you added, remove the four copied files and start
+a fresh shell. Leave Git's own completion enabled.
+
 ## Identify a build
 
 `git inn --version` prints one line, `git-inn X.Y.Z`, using [VERSION](../VERSION).
@@ -730,6 +766,12 @@ make integration-native
   Both suites need Bash, `sha256sum`, `jq`, `sqlite3` and Python 3.
   The interruption test also needs working `setpriv --pdeathsig`
   and permission to adopt orphaned test processes on Linux.
+- `make check-completions` requires Bash, Git's Bash completion (override
+  `GIT_COMPLETION` for a nonstandard path), Zsh with standard functions,
+  Fish 3.5 or newer, util-linux `script`, Python 3 and jq. Use
+  `make check-completions CLI=./bin/git-inn` after a native build.
+  The normal CLI integration suite also compares the vocabulary with
+  help and the parser without requiring Zsh or Fish.
 - `make check-cli-probe` exercises [help and completion](stage-9-cli.md).
   `make check-mcp` tests [two isolated MCP workers](stage-9-mcp.md).
   These optional experiments stay outside the installed CLI.

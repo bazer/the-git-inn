@@ -124,3 +124,7 @@ bin/mcp.js: $(wildcard experiments/mcp/*.bend) $(RUNTIME)
 check-mcp: build
 	$(MAKE) build-mcp
 	python3 tests/mcp.py
+
+.PHONY: check-completions
+check-completions:
+	bash tests/completions.sh "$(CLI)"
