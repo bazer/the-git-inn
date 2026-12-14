@@ -36,19 +36,59 @@ sql "ALTER TABLE repositories RENAME COLUMN sync_mode TO saved;
 git -C "$b" switch -qc topic
 echo preserve >"$b/work"
 preserved >before
+registry() {
+    sql "PRAGMA user_version; SELECT sql FROM sqlite_schema WHERE name='repositories';
+         SELECT * FROM repositories ORDER BY name;"
+}
+registry >v4
+reject_policy() {
+    local status=$1 code=$2
+    shift 2
+    expect_error "$status" "$code" repo set-sync "$@"
+    registry | cmp v4 -
+}
+reject_policy 2 usage
+reject_policy 2 usage backend
+reject_policy 2 usage backend both extra
+reject_policy 2 usage backend both --table
+reject_policy 2 usage backend --sync on-claim
+reject_policy 2 usage backend invalid
+reject_policy 2 repo_not_found unknown both
+reject_policy 3 repo_busy local both
+
+# Ignore the policy write after migration, leaving the v4 data copy alone.
+sql "CREATE TRIGGER ignore_policy BEFORE UPDATE ON repositories
+     WHEN (SELECT sql FROM sqlite_schema WHERE name='repositories') NOT LIKE '%previous_mode%'
+     BEGIN SELECT RAISE(IGNORE); END"
+reject_policy 1 policy_not_saved backend on-claim
+sql 'DROP TRIGGER ignore_policy'
+# A deferred failure at COMMIT must roll back the upgrade and the write.
+sql "CREATE TABLE deferred_check(repo TEXT REFERENCES repositories(name) DEFERRABLE INITIALLY DEFERRED);
+     CREATE TRIGGER reject_commit AFTER UPDATE ON repositories
+     BEGIN INSERT INTO deferred_check VALUES('absent'); END"
+reject_policy 1 sqlite_error backend on-claim
+sql 'DROP TRIGGER reject_commit; DROP TABLE deferred_check'
+preserved | cmp before -
+echo 'PASS malformed requests, ignored writes and failed commits preserve schema 4'
 policy on-claim --dry-run | jq -e '.dry_run and (.changed|not) and .old_sync=="ff-only" and .new_sync=="on-claim"' >/dev/null
 [[ $(mode) == ff-only && $(sql 'PRAGMA user_version') == 4 ]]
 policy both | jq -e '(.changed|not) and .new_sync=="ff-only"' >/dev/null
 git -C "$b" remote set-url origin "$tmp/seed"
-expect_error 4 remote_changed repo set-sync backend on-claim
+reject_policy 4 remote_changed backend on-claim
 git -C "$b" remote set-url origin "$tmp/server.git"
 git -C "$b" branch --unset-upstream main
-expect_error 4 upstream_invalid repo set-sync backend on-claim
+reject_policy 4 upstream_invalid backend on-claim
 git -C "$b" branch -q --set-upstream-to=origin/main main
 [[ $(mode) == ff-only && $(sql 'PRAGMA user_version') == 4 ]]
 policy on-claim | jq -e '.changed and .old_sync=="ff-only" and .new_sync=="on-claim"' >/dev/null
 policy on-claim | jq -e '(.changed|not)' >/dev/null
 [[ $(mode) == on-claim && $(sql 'PRAGMA user_version') == 5 && $(cat "$b/work") == preserve ]]
+# An AFTER trigger can replace the result even when changes() is one.
+sql "CREATE TRIGGER replace_policy AFTER UPDATE ON repositories WHEN NEW.sync_mode='both'
+     BEGIN UPDATE repositories SET sync_mode='none' WHERE name=NEW.name; END"
+expect_error 1 policy_not_saved repo set-sync backend both
+sql 'DROP TRIGGER replace_policy'
+[[ $(mode) == on-claim ]]
 preserved | cmp before -
 echo 'PASS preview, upgrade, alias, failed validation and unrelated repository preservation'
 

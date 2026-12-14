@@ -26,7 +26,7 @@ def snapshot(+db: U32, repo: String) -> C.TaskIO(String):
     D.scalar(db, "SELECT json_array(" ++ fields ++ ",base_branch,(SELECT json_group_array(json_array(name,path)) FROM "
       ++ "(SELECT name,path FROM checkouts WHERE repository=?1 ORDER BY name))) FROM repositories WHERE name=?1", [repo])
 
-def save(+db: U32, +repo: String, before: String, mode: String, +dry: Bool, report: String) -> C.TaskIO(String):
+def save(+db: U32, +repo: String, before: String, +mode: String, +dry: Bool, report: String) -> C.TaskIO(String):
   do C.TaskIO<String>:
     D.exec(db, Bool.pick(String, dry, "BEGIN", "BEGIN IMMEDIATE"))
     current : String <- snapshot(db, repo)
@@ -36,6 +36,9 @@ def save(+db: U32, +repo: String, before: String, mode: String, +dry: Bool, repo
       v : String <- Schema.version(db)
       Schema.upgrade(db, v)
       D.execute(db, "UPDATE repositories SET sync_mode=? WHERE name=?", [mode, repo])
+      # A trigger can ignore the write or replace its result without a SQL error.
+      saved : String <- D.scalar(db, "SELECT 'yes' FROM repositories WHERE name=? AND sync_mode=? AND changes()=1", [repo, mode])
+      C.require(String.eq(saved, "yes"), 1, "policy_not_saved", "Could not verify the new policy. Inspect repo list before retrying.")
     ))
     D.exec(db, "COMMIT")
     return report

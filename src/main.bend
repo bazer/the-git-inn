@@ -267,6 +267,8 @@ def dispatch(+a: A.Args, path: String, words: +List<String>, show_help: Bool, ve
         A.only(a, ["--dry-run"])
         +db : U32 <- Discovery.locate(path, R.open)
         C.finally(String, Policy.set_sync(db, repo, mode, A.has(a, "--dry-run")), D.close(db))
+    case "repo" <> "set-sync" <> _ _ _:
+      C.fail(String, 2, "usage", "Expected repo set-sync REPO POLICY [--dry-run].")
     case "import" <> file <> Nil{} _ _:
       do C.TaskIO<String>:
         +db : U32 <- Discovery.locate(path, R.open)
