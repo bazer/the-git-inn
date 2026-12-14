@@ -112,7 +112,23 @@ expect_error 2 invalid_import import invalid.json --repo empty --root empty --le
 snapshot | cmp old -
 booking_rows | cmp booked -
 
+# All clients have exited. Save the private pool and external clone together.
+mkdir -m 700 backup
+cp -a -- "$REPO_POOL" guest backup/
 "$cli" status --json | jq -e '.[0].status=="claimed" and .[0].git.sync_mode=="ff-only"' >/dev/null
+[[ $(sql 'PRAGMA user_version') == 5 && -z $(sql 'PRAGMA foreign_key_check') ]]
+snapshot | cmp fresh -
+booking_rows | cmp booked -
+
+# Restore at the original absolute paths, never overlaying a newer WAL.
+mv "$REPO_POOL" upgraded
+mv guest upgraded-guest
+cp -a -- backup/session-pool "$REPO_POOL"
+cp -a -- backup/guest guest
+[[ $(sql 'PRAGMA user_version; PRAGMA integrity_check; PRAGMA foreign_key_check') == $'4\nok' ]]
+snapshot | cmp old -
+booking_rows | cmp booked -
+"$cli" doctor --json | jq -e '.healthy' >/dev/null
 [[ $(sql 'PRAGMA user_version') == 5 && -z $(sql 'PRAGMA foreign_key_check') ]]
 snapshot | cmp fresh -
 booking_rows | cmp booked -
@@ -123,4 +139,4 @@ git -C seed push -q "$tmp/server.git" main
 "$cli" leave | jq -e '.checkout=="guest" and .status=="free"' >/dev/null
 [[ $(git -C guest rev-parse HEAD) == "$(git -C seed rev-parse HEAD)" ]]
 [[ $(sql 'SELECT count(*) FROM sessions') == 0 && $(sql 'SELECT count(*) FROM leases') == 0 ]]
-echo 'PASS v4 import rollback, status upgrade, session continuity and ff-only return'
+echo 'PASS v4 import rollback, status upgrade, cold restore, session continuity and ff-only return'
