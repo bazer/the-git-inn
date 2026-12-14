@@ -17,7 +17,12 @@ On the first run or build, Bend downloads packages for
 [SQLite](https://github.com/paymog/bend-kit/tree/main/sqlite),
 [terminal text](https://github.com/paymog/bend-kit/tree/main/tty), Unicode
 and [processes](https://github.com/paymog/bend-kit/tree/main/process).
-The imports in the Bend source pin their content hashes.
+Direct imports pin content hashes. Bend also resolves versioned imports
+inside those packages. Keep the populated `~/.bend/lib` directory for
+offline builds with the same compiler and dependencies. See the
+[package inventory and offline build check](stage-9-dependencies.md).
+The installed executable needs neither that cache nor network access to
+download packages.
 
 Run the following commands from the repository root.
 
