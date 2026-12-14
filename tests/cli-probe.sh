@@ -39,6 +39,18 @@ probe 2 'Invalid arguments' --session a book task
 probe 0 '#compdef git-inn' completions zsh
 probe 0 'complete -c' completions fish
 probe 0 'complete -F' completions bash
+if command -v zsh >/dev/null; then
+    "$cli" completions zsh >git-inn.zsh
+    zsh -fn git-inn.zsh
+fi
+if command -v fish >/dev/null; then
+    "$cli" completions fish >git-inn.fish
+    fish --no-config -c 'source ./git-inn.fish
+        for line in "git-inn bo" "git-inn repo set" "git-inn repo set-sync demo on" "git-inn book --ses"
+            complete -C "$line"
+        end' | cut -f1 >fish-results
+    printf '%s\n' book set-sync on-claim --session | cmp - fish-results
+fi
 bash "$root/experiments/cli/bash.sh" "$cli" >completion
 export GIT_COMPLETION=${GIT_COMPLETION:-/usr/share/bash-completion/completions/git}
 source "$GIT_COMPLETION"

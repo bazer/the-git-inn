@@ -58,8 +58,11 @@ Readline Tab input through a pseudo-terminal outside any pool (Bash 5.3.20,
 Git 2.56.1). They check empty private-value completions and synthetic secrets.
 `bin/cli-probe completions zsh` emits a `#compdef git-inn` script and
 `completions fish` registers `complete -c git-inn`. Neither supplies a
-two-word Git adapter. Generation was tested, but neither shell was installed
-for interactive testing. Git itself routes `git inn --help` to its manual
+two-word Git adapter. In Zsh 5.9, Tab completed `book`, `repo set-sync`
+and `on-claim` after loading `compinit` and sourcing the generated script.
+Fish 4.8.1 returned the same candidates and `--session` with `complete -C`.
+The probe checks Zsh syntax and Fish candidates when those shells are
+available. Git itself routes `git inn --help` to its manual
 viewer (verified with a stub that received `git-inn`). Use `git inn -h`
 or `git-inn --help` for the executable's help.
 
@@ -108,7 +111,8 @@ One deliberate fix applies to the shipped CLI. On a real schema 4 fixture,
 Ordinary commands now validate their arguments before calling
 `Schema.ensure`. New ordinary commands must do likewise before using v5
 tables. Import and set-sync retain their own transaction rules. Rejected
-requests are checked against the original version and complete SQL dump,
+requests, including an invalid repository name for `instructions`, are
+checked against the original version and complete SQL dump,
 then a valid booking must upgrade to version 5. This guarantee concerns
 invalid arguments, not operational failures after a valid request.
 

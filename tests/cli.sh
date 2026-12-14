@@ -43,6 +43,7 @@ reject status --json --table
 reject release room
 reject repo add test --sync invalid
 reject expand --rooms zero
+reject instructions --repo 'invalid/name'
 
 # Check precedence and option placement with a real booking on the old pool.
 "$cli" --session explicit --pool "$REPO_POOL" book --repo demo task --json >lease

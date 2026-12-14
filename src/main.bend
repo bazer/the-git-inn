@@ -160,7 +160,6 @@ def command(+db: U32, +a: A.Args, words: +List<String>) -> C.TaskIO(String):
       do C.TaskIO<String>:
         A.only(a, ["--repo"])
         C.usage(Bool.not(A.has(a, "--json")), "Instructions are Markdown. Omit --json.")
-        Schema.ensure(db)
         Instructions.run(db, A.get(a, "--repo"))
     case "repo" <> "add" <> name <> Nil{}:
       do C.TaskIO<String>:
