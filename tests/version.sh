@@ -11,8 +11,10 @@ check() {
 commit $2
 $compiler
 schema 5"
-    [[ $("$1" --version) == "git-inn $release" ]]
-    [[ $("$1" --version --details) == "$expected" ]]
+    local short details
+    short=$("$1" --version)
+    details=$("$1" --version --details)
+    [[ $short == "git-inn $release" && $details == "$expected" ]]
 }
 # Put the archive below an unrelated repository to catch parent discovery.
 git init -q -b main "$tmp"

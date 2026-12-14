@@ -23,8 +23,10 @@ on a working project. Never register the same clone with two pool managers.
 
 ## Install
 
-See [Linux binaries](docs/releases.md) to verify and install a release without
-a local compiler. To build from source, follow the steps below.
+On Linux x86-64, install a published release [with mise](docs/releases.md#install-with-mise)
+or [manually](docs/releases.md#install-or-upgrade). Both methods use the
+same binary. Follow the steps below to build from source, including from
+`main` between releases.
 
 Start with [Bend 2.0.41](https://github.com/bendlang/bend/releases/tag/v2.0.41),
 Git, GNU Make, Clang 14 or newer, C development files and SQLite 3.46 or newer
@@ -44,6 +46,8 @@ git inn -h
 
 Git finds the installed `git-inn` executable on your `PATH`. You can also run
 `git-inn --help` directly. The compiled executable runs without Bend.
+[Optional shell completions](docs/guide.md#shell-completions) support both
+forms in Bash, Zsh and Fish.
 
 ## Set up a pool
 
@@ -98,7 +102,9 @@ In a sandbox, allow the installed `git-inn` executable and run
 `git-inn doctor --sandbox` to check local access. You can invoke
 `git-inn book "Fix the checkout flow"`, `git-inn resume` and `git-inn leave`
 directly. See the [required permissions](docs/sandbox.md#host-permissions).
-Use `git inn room --json` to locate the active checkout from another tool.
+To run Git in the booked clone from a fresh shell, use
+`dir=$(git inn room --path) && git -C "$dir" status --short --branch`.
+Use `git inn room --json` for the exact path and structured metadata.
 
 ### Low-level example for scripts
 
@@ -172,6 +178,10 @@ claims, crashes and the terminal.
   how to run the proofs and integration suites.
 - [Maintenance preview](docs/guide.md#maintenance-preview) explains how to
   inspect stalled operations and merged branches without changing a pool.
+- [Branch removal](docs/guide.md#remove-reviewed-local-branches) covers
+  explicit selection, dry runs and the limits of concurrent manual edits.
+- [0.7.0 release notes](docs/releases/v0.7.0.md) cover changes since 0.6.0
+  and how to upgrade a pool.
 - [T3 Code](docs/t3.md) shows how to verify the booked clone before Git or PR actions.
 - [Stage 10](PLAN.md) covers pool maintenance, room returns, shell and T3
   integration, user upgrades and preparation for 0.7.0.

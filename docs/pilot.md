@@ -9,8 +9,9 @@ step. Skip it if you already have a copy.
 sample=$(mktemp -d)
 git clone --bare https://github.com/octocat/Hello-World.git "$sample/public.git"
 git -C "$sample/public.git" rev-parse refs/heads/master
+tag="v$(cat VERSION)"
 python3 tests/pilot.py "$sample/public.git" master \
-  --cli bin/v0.6.0/git-inn-v0.6.0-linux-x86_64
+  --cli "bin/$tag/git-inn-$tag-linux-x86_64"
 ```
 
 The [Python 3 harness](../tests/pilot.py) defaults to `bin/git-inn`. It
@@ -65,9 +66,9 @@ and history comparison. A second upgrade, book, resume and leave passed.
 The [migration suite](../tests/migrations.sh) also checks a reconstructed
 schema 4 snapshot with a live session across restore and upgrade.
 
-Repeat with the reviewed combined build before release. Record the exact
-revision, dependency versions, digest, sanitized timings, any confusing
-steps and failures in [#39](https://github.com/bazer/the-git-inn/issues/39).
+For each release, record the exact revision, dependency versions, digest,
+sanitized timings, any confusing steps and failures in the release issue
+listed in the [current plan](../PLAN.md#work-items).
 
 ## Combined rehearsal on 2026-12-14
 

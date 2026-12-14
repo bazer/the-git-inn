@@ -27,7 +27,8 @@ install -Dm755 bin/git-inn "$tmp/dist/$asset"
     export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_ALLOW_PROTOCOL=file
     export PATH="$tmp/prefix/bin:/usr/bin:/bin"
     [[ $(command -v git-inn) == "$tmp/prefix/bin/git-inn" ]]
-    [[ $(git inn --version) == "git-inn $version" ]]
+    short=$(git inn --version)
+    [[ $short == "git-inn $version" ]]
     git inn init --name packaged >/dev/null
     git inn doctor --json | jq -e '.healthy' >/dev/null
     git inn status --json | jq -e '. == []' >/dev/null

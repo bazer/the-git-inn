@@ -7,20 +7,20 @@ Git lock can leave a clean room blocked until its owner retries.
 
 ## Work items
 
-Each issue contains acceptance criteria and tests. The six implementation
-tasks can start in parallel, one per clone. Coordinate changes to the Git
-checks in 10A and 10B, and share new command definitions with 10E. Keep
-the [0.6.0 release](docs/releases/v0.6.0.md) as the compatibility baseline.
+The six implementation branches started from the same commit, one per
+clone. The integration branch combines them, updates the shell vocabulary
+and prepares the [0.7.0 notes](docs/releases/v0.7.0.md). The published
+[0.6.0 release](docs/releases/v0.6.0.md) is the compatibility baseline.
 
-| Issue | Deliverable | Coordination |
+| Issue | Review | Decision |
 | --- | --- | --- |
-| [#62](https://github.com/bazer/the-git-inn/issues/62) | 10A — Review and remove merged local branches | First priority, alongside 10B |
-| [#63](https://github.com/bazer/the-git-inn/issues/63) | 10B — Handle short-lived Git locks on return | First priority, alongside 10A |
-| [#64](https://github.com/bazer/the-git-inn/issues/64) | 10C — Print the active checkout path | Independent of the T3 integration |
-| [#65](https://github.com/bazer/the-git-inn/issues/65) | 10D — Connect T3 workers to booked clones | Use the existing JSON lookup |
-| [#66](https://github.com/bazer/the-git-inn/issues/66) | 10E — Ship Bash, Zsh and Fish completions | Add new flags as 10A and 10C settle |
-| [#67](https://github.com/bazer/the-git-inn/issues/67) | 10F — Support installation and upgrades through mise | Test 0.6.0 now and coordinate release checks with 10G |
-| [#68](https://github.com/bazer/the-git-inn/issues/68) | 10G — Prepare version 0.7.0 | Rehearse early, verify after 10A–10F |
+| [#62](https://github.com/bazer/the-git-inn/issues/62) | [10A](https://github.com/bazer/the-git-inn/pull/75) | [Remove reviewed branches](docs/guide.md#remove-reviewed-local-branches) with an exact tip and an explicit dry run or application. |
+| [#63](https://github.com/bazer/the-git-inn/issues/63) | [10B](https://github.com/bazer/the-git-inn/pull/74) | Allow one 500 ms polling budget per return. Retain the original checkout identity across lock waits. |
+| [#64](https://github.com/bazer/the-git-inn/issues/64) | [10C](https://github.com/bazer/the-git-inn/pull/71) | Print one verified path with `room --path`. Keep JSON for exact paths containing display controls. |
+| [#65](https://github.com/bazer/the-git-inn/issues/65) | [10D](https://github.com/bazer/the-git-inn/pull/72) | Verify a private worker's checkout and revision. Keep [manual T3 selection](docs/t3.md) until the host can route a specific worker. |
+| [#66](https://github.com/bazer/the-git-inn/issues/66) | [10E](https://github.com/bazer/the-git-inn/pull/73) | Offer [offline completions](docs/guide.md#shell-completions) for Bash, Zsh and Fish. Keep the existing parser. |
+| [#67](https://github.com/bazer/the-git-inn/issues/67) | [10F](https://github.com/bazer/the-git-inn/pull/70) | Use the [mise GitHub backend](docs/releases.md#install-with-mise) and retain manual installation. |
+| [#68](https://github.com/bazer/the-git-inn/issues/68) | 10G | Verify the combined candidate. Approval of the exact tag and commit precedes publication and the two-version mise trial. |
 
 ## 10A — Remove reviewed local branches
 

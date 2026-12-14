@@ -10,8 +10,9 @@ cmp bin/git-inn "$executable"
 release=$(cat VERSION)
 expected="$(cat bin/identity)
 schema 5"
-[[ $(bin/git-inn --version) == "git-inn $release" ]]
-[[ $(bin/git-inn --version --details) == "$expected" ]]
+short=$(bin/git-inn --version)
+details=$(bin/git-inn --version --details)
+[[ $short == "git-inn $release" && $details == "$expected" ]]
 cd "$tmp"
 for variable in "${!GIT_@}"; do unset "$variable"; done
 export PATH="$tmp/stage/test path/bin:/usr/bin:/bin"
@@ -20,11 +21,14 @@ unset REPO_POOL
 git init -q -b main
 git -c user.name=Tester -c user.email=test@example.invalid commit -qm unrelated --allow-empty
 export GIT_INN_BUILD=unrelated
-[[ $(git inn --version --details) == "$expected" ]]
 [[ $(command -v git-inn) == "$executable" ]]
-[[ $(git-inn --version) == "git-inn $release" ]]
-[[ $(git inn --version) == "$(git-inn --version)" ]]
-[[ $(git inn -h) == "$(git-inn --help)" ]]
+installed=$(git-inn --version)
+via_git=$(git inn --version)
+details=$(git inn --version --details)
+[[ $installed == "$short" && $via_git == "$short" && $details == "$expected" ]]
+direct_help=$(git-inn --help)
+via_git_help=$(git inn -h)
+[[ -n $direct_help && $via_git_help == "$direct_help" ]]
 git inn init --name installed >/dev/null
 mkdir sub
 (cd sub && git inn doctor --json) | jq -e '.healthy' >/dev/null

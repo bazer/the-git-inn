@@ -75,13 +75,16 @@ def canonical(path: String) -> C.TaskIO(String):
 def basename(path: String) -> String:
   List.foldl(~&2, ~String, ~String, ~(a => b => b), String.split(path, '/'), "")
 
-def git_args(path: String, args: List<String>, extra: List<String>) -> List<String>:
+def environment(command: List<String>) -> List<String>:
   List.append(&1, String,
     ["-u", "GIT_DIR", "-u", "GIT_WORK_TREE", "-u", "GIT_COMMON_DIR", "-u", "GIT_INDEX_FILE",
      "-u", "GIT_PREFIX", "-u", "GIT_CONFIG_PARAMETERS", "-u", "GIT_CONFIG_COUNT",
      "-u", "GIT_OBJECT_DIRECTORY", "-u", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "-u", "GIT_NAMESPACE",
      "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1",
-     "GIT_NO_REPLACE_OBJECTS=1"], List.append(&1, String, extra, "git" <> "-C" <> path <> args))
+     "GIT_NO_REPLACE_OBJECTS=1"], command)
+
+def git_args(path: String, args: List<String>, extra: List<String>) -> List<String>:
+  environment(List.append(&1, String, extra, "git" <> "-C" <> path <> args))
 
 def git_env(path: String, args: List<String>, extra: List<String>, timeout: U32) -> C.TaskIO(Output):
   process("env", git_args(path, args, extra), "", timeout)
@@ -135,13 +138,32 @@ def independent_read(+reader: Reader) -> C.TaskIO(Bool):
 def independent(path: String) -> C.TaskIO(Bool):
   independent_read(Reader{path, False{}})
 
-def quiet(+path: String) -> C.TaskIO(Bool):
-  do C.TaskIO<Bool>:
+# Emit only fixed tags. An operation wins even if a lock was found first.
+type Activity is Data:
+  Idle{}
+  Locked{}
+  InProgress{}
+
+def activity(path: String) -> C.TaskIO(Activity):
+  do C.TaskIO<Activity>:
     +r : Output <- run("find", [path ++ "/.git", "-maxdepth", "1", "(",
       "-name", "MERGE_HEAD", "-o", "-name", "CHERRY_PICK_HEAD", "-o", "-name", "REVERT_HEAD",
       "-o", "-name", "BISECT_START", "-o", "-name", "rebase-merge", "-o", "-name", "rebase-apply",
-      "-o", "-name", "sequencer", "-o", "-name", "*.lock", ")", "-print", "-quit"])
-    return ok(r) && String.is_empty(text(r))
+      "-o", "-name", "sequencer", ")", "-printf", "O", "-quit", "-o", "-name", "*.lock", "-printf", "L"])
+    return Bool.pick(Activity, ok(r) && Bool.not(String.contains(text(r), "O")),
+      Bool.pick(Activity, String.is_empty(text(r)), Idle{}, Locked{}), InProgress{})
+
+def idle(state: Activity) -> Bool:
+  match state:
+    case Idle{}:
+      True{}
+    case _:
+      False{}
+
+def quiet(path: String) -> C.TaskIO(Bool):
+  do C.TaskIO<Bool>:
+    state : Activity <- activity(path)
+    return idle(state)
 
 def assess(idle: Bool, attached: Bool, commits: Bool, +status: Output) -> G.Check:
   match idle attached commits:
@@ -154,14 +176,12 @@ def assess(idle: Bool, attached: Bool, commits: Bool, +status: Output) -> G.Chec
     case True{} True{} True{}:
       Bool.pick(G.Check, ok(status), Bool.pick(G.Check, String.is_empty(text(status)), G.Eligible{}, G.Ineligible{G.DirtyCheckout{}}), G.Ineligible{G.GitFailed{}})
 
-def inspect(+reader: Reader, base: String) -> C.TaskIO(G.Info):
-  Reader{path, _} = reader
+def inspect(+reader: Reader, base: String, quiet_now: Bool) -> C.TaskIO(G.Info):
   do C.TaskIO<G.Info>:
-    idle : Bool <- quiet(path)
     ref : Output <- read(reader, ["symbolic-ref", "--quiet", "HEAD"])
     +target : String = line(ref)
     +head : Output <- read(reader, ["rev-parse", "--verify", "HEAD^{commit}"])
     +first : Output <- read(reader, ["rev-parse", "--verify", "refs/heads/" ++ base ++ "^{commit}"])
     files : Output <- read(reader, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none"])
-    return G.Info{String.drop(target, 11n), assess(idle, String.starts_with(target, "refs/heads/"),
+    return G.Info{String.drop(target, 11n), assess(quiet_now, String.starts_with(target, "refs/heads/"),
       ok(head) && ok(first), files), line(head), line(first)}

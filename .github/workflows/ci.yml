@@ -40,7 +40,7 @@ jobs:
           kernel: compiler-only
       - run: /usr/bin/time -f 'checks %e s, max RSS %M KiB' bash scripts/ci.sh native-build
       - name: Save tested inputs with executable permissions
-        run: tar -cf native.tar bin/git-inn bin/identity bin/source.js .tools/bin/sqlite3 .tools/libsqlite3.so.0
+        run: tar -cf native.tar bin/git-inn bin/identity .tools/bin/sqlite3 .tools/libsqlite3.so.0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: native-tests

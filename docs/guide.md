@@ -50,6 +50,45 @@ Add the installation directory to `PATH` to use `git inn`. Run `git inn -h` or
 `git-inn --help` for built-in help. Git handles `git inn --help` itself and may
 look for a manual page.
 
+## Shell completions
+
+From a trusted checkout matching your installed version, copy the four
+[completion files](../completions) together. This step is optional and
+independent of `make install`.
+
+```sh
+mkdir -p "$HOME/.local/share/git-inn/completions"
+cp completions/* "$HOME/.local/share/git-inn/completions/"
+```
+
+Run the line for your shell in the current session. For future sessions
+you can add it to your own shell startup file.
+
+- **Bash** — Load Git's Bash completion first, for example with
+  `source /usr/share/bash-completion/completions/git`. Then run
+  `source "$HOME/.local/share/git-inn/completions/git-inn.bash"`.
+- **Zsh** — Initialize the standard completion system with
+  `autoload -Uz compinit && compinit` if needed. Then run
+  `source "$HOME/.local/share/git-inn/completions/git-inn.zsh"`.
+- **Fish** — Run
+  `source "$HOME/.local/share/git-inn/completions/git-inn.fish"`.
+
+Try Tab after `git inn --pool "my pool" repo set-sync demo on` or
+`git-inn book "my task" --ses`. The adapters use Git's subcommand hooks
+or, in Fish, add a rule specific to `git inn`. Git keeps its other
+completions. All three pass completed words over a pipe to a static
+helper requiring Bash 4 or newer at `/bin/bash`. The helper never runs
+Git or Git Inn, reads a pool or contacts a remote. Type your own paths,
+session names, tokens and other free text. For `maintenance remove`, type
+each checkout, full ref and tip yourself. After each complete triple, Tab
+offers `--dry-run` and `--apply` until you choose one. For `room`, choosing
+`--path` hides `--json` and vice versa. The shell's own history and
+autosuggestions are separate. Use `git inn -h` for help.
+
+To update, copy the files again and start a fresh shell. To remove them,
+delete any source line you added, remove the four copied files and start
+a fresh shell. Leave Git's own completion enabled.
+
 ## Identify a build
 
 `git inn --version` prints one line, `git-inn X.Y.Z`, using [VERSION](../VERSION).
@@ -136,8 +175,8 @@ Pipes and file redirection also select JSON. Errors go to stderr in the selected
 format. This script checks the working directory and return status.
 
 ```sh
-booking=$(git inn book "Implement history pagination" --json) || exit 1
-workdir=$(printf '%s' "$booking" | jq -er 'select(.state == "claimed") | .path') || exit 1
+git inn book "Implement history pagination" --json >/dev/null || exit 1
+workdir=$(git inn room --path) || exit 1
 git -C "$workdir" status --short --branch
 git inn leave | jq -e '.status == "free"'
 ```
@@ -294,11 +333,26 @@ The report omits paths, session values, URLs and raw Git diagnostics.
 
 For multiple clones of one upstream, see the [T3 Code example](t3.md).
 
-Run `git inn room --json` from the pool root or a registered checkout.
+Run `git inn room` from the pool root or a registered checkout.
 The command uses `--session NAME` or `CODEX_THREAD_ID`, even when the
 current directory belongs to another session. An optional `--repo` must
 match the local repository name. The lookup never books, updates a heartbeat,
 migrates the database or fetches.
+
+To change directories only after a successful lookup, use the quoted path.
+
+```sh
+dir=$(git inn room --path) && cd -- "$dir"
+```
+
+`--path` prints the verified absolute path followed by one newline, preserving
+spaces and Unicode. Paths with terminal controls, Unicode line or paragraph
+separators or bidirectional formatting controls give `unsafe_path` (exit 4).
+Use `room --json` for the exact value. Combining `--path` and `--json` gives
+`usage` (exit 2).
+
+For branch and repository information, `room` and `room --json` both produce
+the same JSON object.
 
 ```json
 {
@@ -326,12 +380,13 @@ remote and still returns its pool name. A missing checkout, noncanonical
 path, missing marker or marker belonging to another pool gives
 `binding_invalid` (exit 4). These failures return no working directory.
 
-Use the path only on success. For example, an integration can run Git in
-the selected directory without changing the caller's working directory.
+Use the path only on success. Shell command substitution strips trailing
+newlines, so use the single-line form when passing a path to Git in a shell.
+For paths rejected by this mode, use a JSON parser that passes the exact
+string directly to the child process.
 
 ```sh
-room=$(git inn room --json) || exit 1
-workdir=$(printf '%s' "$room" | jq -er 'select(.state == "claimed") | .path') || exit 1
+workdir=$(git inn room --path) || exit 1
 git -C "$workdir" status --short --branch
 ```
 
@@ -366,9 +421,22 @@ snapshot. Repeat the lookup when the booking changes.
 A claim requires a clean checkout on the local base branch with no Git
 operation in progress. A release checks the working tree and may switch back
 to the base branch. Work branches and their commits remain available.
-The client never stashes, resets, cleans, commits, pushes or deletes branches.
+Reservation commands never stash, reset, clean, commit, push or delete branches.
 Changes, untracked files and ignored files that a switch would overwrite can
 block a release.
+
+When a top-level Git lock such as `.git/index.lock` is the only obstacle,
+`leave` and `release` check again at 20 ms intervals. One 500 ms window
+starts at the first return inspection and covers all stages, including
+checks after a branch switch or fetch. Git commands and process startup
+can take longer. The client keeps the checkout gate, leaves the pool
+writer available and never removes locks or repeats a Git mutation.
+
+If the lock clears, the client checks the reservation, checkout identity
+and Git readiness again. An unfinished merge or rebase blocks immediately.
+A persistent lock reports `git_in_progress`. If the return blocks or stops
+midway, keep the reservation and follow [recovery](#recovery) with the
+original session (`retry`) or owner and token (`recover --action release`).
 
 ## Fast-forward synchronization
 
@@ -584,8 +652,64 @@ changing Git settings during the preview.
 Repeat the preview after `pool_changed` (exit 3). Even a successful preview
 can go stale immediately. Before any manual maintenance, coordinate with
 owners, stop concurrent use, preserve the work and recheck reservations,
-refs and upstream independently. This command has no cleanup mode. Schema
-1 lacks tracking metadata and is rejected without migration.
+refs and upstream independently. Schema 1 lacks tracking metadata and is
+rejected without migration.
+
+### Remove reviewed local branches
+
+Copy the checkout name, full local ref and full lowercase commit ID from
+the preview. Keep that ID fixed through review and application. For example,
+after reviewing the tip of `refs/heads/topic` in `repo-0`, set `tip` to that
+ID and check the plan.
+
+```sh
+git inn maintenance remove repo-0 refs/heads/topic "$tip" --dry-run
+```
+
+If the plan matches the work you intend to remove, run the same selection
+with explicit approval.
+
+```sh
+git inn maintenance remove repo-0 refs/heads/topic "$tip" --apply
+```
+
+Repeat the three arguments for each additional branch. Supply each checkout
+and ref pair once. The command validates the entire argument list first.
+It always prints JSON, with or without `--json`. Review the `planned`,
+`removed`, `skipped` and `failed` arrays. A skip includes a reason such as
+`reserved`, `tip_changed`, `unmerged` or `missing`. Skips alone exit 0.
+A failed transaction or internal item failure exits 4. Each item runs
+independently. Earlier removals survive a later failure or interruption.
+After confirming the CLI and Git processes have stopped, inspect the
+preview again. Repeat only reviewed selections with their original tips.
+A previously removed branch will be skipped as missing. Preserve any locks.
+
+Both modes take the checkout gate, check the marker and reservations,
+and repeat the local preview checks for each item. Linked worktrees and
+symbolic aliases to the selected ref, including root refs such as
+`ORIG_HEAD`, prevent removal. The files backend and GNU `find` are required.
+No fetch occurs.
+
+Application also requires GNU `timeout` and `cat`, Bash with `pipefail`,
+util-linux `setpriv --pdeathsig` and `flock`, and Git with interactive
+`update-ref --stdin` transactions. Bend drives the transaction over pipes.
+The supervisor sends TERM after 15 seconds and KILL one second later if
+needed. If a timeout or interruption occurs, check the ref again before
+retrying. Git may have committed before its final reply reached the CLI.
+Git verifies HEAD, the local base, the tracking tip and the selected tip.
+While Git holds the prepared transaction locks, the CLI checks that HEAD
+still points directly to the expected branch and all participating branch
+and tracking refs are direct. A mismatch aborts the transaction. Git removes
+only the selected local ref and its reflog. Branch configuration remains.
+Reference transaction hooks are disabled for this operation. Use trusted
+clones where this is appropriate.
+
+Stop manual Git operations and editor background updates before cleanup.
+They bypass the gate. Git cannot atomically verify the worktree contents,
+configuration, linked worktree list or pool marker alongside the ref update.
+Other refs can become aliases after inspection. A ref changed and restored
+to the same value before Git takes its locks can escape detection. A dry
+run reserves nothing after it returns.
 
 ## Recovery
 
@@ -730,6 +854,12 @@ make integration-native
   Both suites need Bash, `sha256sum`, `jq`, `sqlite3` and Python 3.
   The interruption test also needs working `setpriv --pdeathsig`
   and permission to adopt orphaned test processes on Linux.
+- `make check-completions` requires Bash, Git's Bash completion (override
+  `GIT_COMPLETION` for a nonstandard path), Zsh with standard functions,
+  Fish 3.5 or newer, util-linux `script`, Python 3 and jq. Use
+  `make check-completions CLI=./bin/git-inn` after a native build.
+  The normal CLI integration suite also compares the vocabulary with
+  help and the parser without requiring Zsh or Fish.
 - `make check-cli-probe` exercises [help and completion](stage-9-cli.md).
   `make check-mcp` tests [two isolated MCP workers](stage-9-mcp.md).
   These optional experiments stay outside the installed CLI.
@@ -754,6 +884,17 @@ clone. The first update must stop before moving the base branch. Other suites
 cover [upgrades](../tests/migrations.sh), [import](../tests/import.sh), [tables](../tests/views.sh),
 [discovery](../tests/discovery.sh), [time zones and pagination](../tests/zones.sh)
 and [terminal interaction](../tests/watch.py).
+
+Run `make check-return-locks CLI=./bin/git-inn` after `make build` to
+[measure returns](../tests/return-locks.sh) in two disposable clones with
+`--sync none`. One Linux run measured 22 ms for an uncontended `leave`,
+73 ms when the fixture cleared the lock at the first recheck and 511 ms
+when it persisted. For `release` the same cases took 21, 67 and 495 ms.
+With the CI JavaScript launcher (`CLI=./tests/git-inn` after emitting
+`bin/source.js`), they took 174, 269 and 703 ms for `leave` and 215, 253
+and 632 ms for `release`. These samples include startup and the test
+barrier. The 500 ms window limits polling, so it leaves time for a brief
+lock to clear without adding a fixed delay to clean returns.
 
 The [24 reservation laws](../proofs/LAWS.bend) describe pure functions. For example,
 `lease_lifetime` says the ID, owner, token, task and start time survive until
@@ -845,7 +986,9 @@ use local remotes and disposable pools.
 
 Run `native-build` before `native` and `experiments`. On GitHub both jobs
 download the tested executable from that build and verify its revision.
-The native job runs all integration suites. The experiments job builds the
+The native job runs all integration suites and builds its JavaScript
+reference in parallel with the first tests. Only the cross-runtime view
+comparison waits for that reference. The experiments job builds the
 CLI and MCP prototypes separately and runs their fixtures. It needs Git's
 Bash completion script and util-linux `script`.
 The source jobs emit JavaScript once per runner and start a fresh copy of

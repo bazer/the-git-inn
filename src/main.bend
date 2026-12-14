@@ -22,6 +22,7 @@ import ./application/expand.bend as Expand
 import ./application/views.bend as V
 import ./application/sandbox.bend as Sandbox
 import ./application/maintenance.bend as Maintenance
+import ./application/cleanup.bend as Cleanup
 
 def help() -> String:
   "The Git Inn — A Bend & Breakfast for Git clones.\n\ngit inn [--pool PATH] COMMAND [--json]\n"
@@ -31,6 +32,7 @@ def help() -> String:
   ++ "  expand --rooms N [--repo NAME] [--source SOURCE] [--table|--json]\n"
   ++ "  doctor [--sandbox [--session NAME] [--probe-remote]]\n"
   ++ "  maintenance [--repo REPO] [--json] (read-only)\n"
+  ++ "  maintenance remove CHECKOUT REF TIP [CHECKOUT REF TIP ...] (--dry-run | --apply) [--json]\n"
   ++ "  instructions [--repo REPO]\n"
   ++ "  import FILE --root DIR --repo REPO (--dry-run | --legacy-stopped)\n"
   ++ "  repo set-sync REPO both|on-claim|none|ff-only [--dry-run] (return all rooms first)\n"
@@ -39,7 +41,8 @@ def help() -> String:
   ++ "  book TASK [--session NAME] [--repo REPO] (session defaults to CODEX_THREAD_ID)\n"
   ++ "  resume | leave | retry [--session NAME] [--repo REPO]\n"
   ++ "  These four session commands print text in a terminal and JSON with --json or redirected stdout.\n"
-  ++ "  room [--session NAME] [--repo REPO] [--json] (read-only)\n"
+  ++ "  room [--session NAME] [--repo REPO] [--path|--json] (read-only)\n"
+  ++ "  --path prints only the verified checkout path. In a shell, run dir=$(git inn room --path) && cd -- \"$dir\"\n"
   ++ "  claim NAME|auto --task TASK [--repo REPO] [--prefer NAME] [--owner ID] [--token TOKEN]\n"
   ++ "  heartbeat NAME --token TOKEN [--owner ID]\n"
   ++ "  release NAME --token TOKEN [--owner ID]\n"
@@ -273,14 +276,24 @@ def dispatch(+a: A.Args, path: String, words: +List<String>, show_help: Bool, ve
         A.only(a, ["--repo"])
         +db : U32 <- Discovery.locate(path, R.open)
         C.finally(String, Maintenance.run(db, A.get(a, "--repo"), A.has(a, "--json")), D.close(db))
+    case "maintenance" <> "remove" <> items _ _:
+      do C.TaskIO<String>:
+        A.only(a, ["--dry-run", "--apply"])
+        +apply : Bool = A.has(a, "--apply")
+        +dry : Bool = A.has(a, "--dry-run")
+        C.usage((apply || dry) && Bool.not(apply && dry), "Choose exactly one of --dry-run or --apply.")
+        selections : +List<Cleanup.Item> <- Cleanup.select(items, [])
+        +db : U32 <- Discovery.locate(path, R.open)
+        C.finally(String, Cleanup.run(db, selections, apply), D.close(db))
     case "maintenance" <> _ _ _:
       C.fail(String, 2, "usage", "Unexpected maintenance arguments.")
     case "room" <> Nil{} _ _:
       do C.TaskIO<String>:
-        A.only(a, ["--session", "--repo"])
+        A.only(a, ["--session", "--repo", "--path"])
+        C.usage(Bool.not(A.has(a, "--path") && A.has(a, "--json")), "Choose either --path or --json.")
         session : String <- A.session(a)
         +db : U32 <- Discovery.locate(path, R.open)
-        C.finally(String, Room.run(db, session, A.get(a, "--repo")), D.close(db))
+        C.finally(String, Room.lookup(db, session, A.get(a, "--repo"), A.has(a, "--path")), D.close(db))
     case "room" <> _ _ _:
       C.fail(String, 2, "usage", "Unexpected room arguments.")
     case "repo" <> "set-sync" <> repo <> mode <> Nil{} _ _:
@@ -301,12 +314,24 @@ def dispatch(+a: A.Args, path: String, words: +List<String>, show_help: Bool, ve
         +db : U32 <- Discovery.locate(path, R.open)
         C.finally(String, Recovery.display(db, args, A.has(a, "--json"), command(db, a, args)), D.close(db))
 
+def room_command(words: +List<String>) -> Bool:
+  match words:
+    case "room" <> Nil{}:
+      True{}
+    case _:
+      False{}
+
 def execute() -> C.TaskIO(String):
   do C.TaskIO<String>:
     +args : A.Args <- A.read()
     configured : String <- C.env("REPO_POOL")
     path : String = C.nonempty(A.get(args, "--pool"), configured)
-    out : String <- dispatch(args, path, A.words(args), A.has(args, "--help") || A.has(args, "-h"), A.has(args, "--version"))
+    +help_requested : Bool = A.has(args, "--help") || A.has(args, "-h")
+    +version : Bool = A.has(args, "--version")
+    # Help and version output must never be mistaken for a checkout path.
+    C.usage(Bool.not(A.has(args, "--path")) || (room_command(A.words(args)) && Bool.not(help_requested || version)),
+      "Use --path only with room.")
+    out : String <- dispatch(args, path, A.words(args), help_requested, version)
     return out
 
 def finish(result: Result<&1, &1, C.Problem, String>) -> IO(Unit):
