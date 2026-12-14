@@ -34,6 +34,61 @@ version number. Schema 4 clients reject the new database. Stop old workers,
 including source launchers and scheduled jobs, and upgrade them together.
 There is no in-place downgrade.
 
+## Install with mise
+
+The [mise GitHub backend](https://mise.jdx.dev/dev-tools/backends/github.html)
+downloads the Linux x86-64 executable directly from this project's releases.
+The runtime requirements above still apply. [Install and activate mise](https://mise.jdx.dev/getting-started.html)
+in your shell. For a first installation, run the following outside a project.
+The `-g` option sets your account default. The `bin` option gives Git the
+executable name it expects.
+
+```sh
+mise use -g 'github:bazer/the-git-inn[bin=git-inn]@0.6.0'
+mise which git-inn
+mise exec -- git inn --version --details
+```
+
+In an activated shell, check `command -v git-inn`, `git-inn --version --details`
+and `git inn --version --details`. Compare the commit with the release tag.
+A project can override the default. A [development build](../README.md#install)
+from `make install` in `~/.local/bin` can also precede mise on `PATH` and
+report the same version with a different commit. Use `mise exec --` for
+scripts without shell activation. Check the [manual route](#install-or-upgrade)
+if you need to verify a download independently before installing it.
+
+### Upgrade or select an earlier version
+
+Preview an [upgrade](https://mise.jdx.dev/cli/upgrade.html) from outside a
+project. `--bump` allows mise to update the pinned version.
+
+```sh
+mise upgrade --global --bump --dry-run github:bazer/the-git-inn
+```
+
+Read the release notes and [back up the pool](#back-up-and-restore-a-pool).
+Stop clients and watches. Upgrade all workers together. Keep the previous
+binary available with `--no-prune`.
+
+```sh
+mise upgrade --global --bump --no-prune github:bazer/the-git-inn
+mise exec -- git inn --version --details
+```
+
+Automatic selection can skip a new release or report no eligible version.
+The [minimum release age](https://mise.jdx.dev/configuration/settings.html#minimum_release_age)
+defaults to 24 hours in mise 2026.12.8. An exact version bypasses that delay.
+To select a specific published build, repeat the installation command with
+its version. For example, use the original `@0.6.0` pin to switch back.
+Check schema compatibility first. Selecting a binary leaves the database
+untouched. Follow the restore procedure if the previous client cannot use
+the current pool. Check all client paths and restart watches after switching.
+
+The [mise registry](https://mise.jdx.dev/contributing/registry.html) reserves
+short names for widely adopted tools. The Git Inn is below the project's
+usual threshold of 5,000 stars at the Stage 10 review. Use the full
+`github:bazer/the-git-inn` identifier.
+
 ## Install or upgrade
 
 For an upgrade, complete the [backup](#back-up-and-restore-a-pool) before
@@ -159,5 +214,19 @@ git inn doctor --json
 ```
 
 Verify the same claimed reservation, then a free room and healthy pool.
-Record the release and workflow URLs, downloaded SHA-256, identity and
-sanitized results in #39. A local rehearsal cannot verify a published asset.
+
+From a checkout with the reviewed release tags, run the optional
+[mise check](../tests/mise.sh) with Bash, mise, Git, curl, awk and GNU coreutils.
+It uses a temporary home outside the checkout and needs network access.
+The first command verifies the baseline today. Run the second after 0.7.0
+is published. It selects the exact upgrade target, then switches back.
+
+```sh
+bash tests/mise.sh 0.6.0
+bash tests/mise.sh 0.6.0 0.7.0
+```
+
+At each step check the release digest, tag commit and both CLI entry points.
+Record the release and workflow URLs, downloaded SHA-256, identity, mise
+version and sanitized results in the [current release issue](../PLAN.md#work-items).
+A local rehearsal cannot verify a published asset.
