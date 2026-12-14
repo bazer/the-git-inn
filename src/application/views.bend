@@ -47,30 +47,90 @@ def changed_files(path: String, needed: Bool) -> C.TaskIO(String):
         r : Git.Output <- Git.git(path, ["-c", "core.quotePath=false", "status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none"])
         return Git.line(r)
 
-def status_row(+db: U32, checkout: R.Checkout, show: Bool, threshold: Nat, details: Bool) -> C.TaskIO(String):
+type Reading is Data:
+  Reading{name: String, config: G.Config, snapshot: G.Snapshot, files: String}
+
+def Outcome() -> Type:
+  Result<&1, &1, C.Problem, Reading>
+
+# A probe owns its marker connection. inspect closes it before Sync.inspect.
+# No pool handle, writer transaction or mutation enters a worker.
+def probe(checkout: R.Checkout, id: String, details: Bool) -> C.TaskIO(Reading):
   R.Checkout{+name, +path, +config} = checkout
-  do C.TaskIO<String>:
-    id : String <- R.pool_id(db)
+  do C.TaskIO<Reading>:
     gate : R.Gate <- R.gate(path, id, name, False{})
     +s : G.Snapshot <- inspect(path, config, gate)
     files : String <- changed_files(path, details && G.dirty(G.clean(s)))
-    status_json(db, name, show, threshold, config, s, files)
+    return Reading{name, config, s, files}
 
-def rows(xs: +List<String>, +db: U32, +show: Bool, +threshold: Nat, +details: Bool) -> C.TaskIO(+List<String>):
+def prepare(xs: +List<String>, +db: U32) -> C.TaskIO(List<R.Checkout>):
+  match xs:
+    case Nil{}:
+      C.TaskIO.pure(List<R.Checkout>, [])
+    case Con{name, rest}:
+      do C.TaskIO<List<R.Checkout>>:
+        checkout : R.Checkout <- R.checkout(db, name, "")
+        tail : List<R.Checkout> <- prepare(rest, db)
+        return checkout <> tail
+
+# Run the last probe inline. Join every fork even on failure, then consume
+# the results in candidate order. A singleton never needs a channel.
+def batch(xs: List<R.Checkout>, +id: String, +details: Bool) -> IO(List<Outcome()>):
+  match xs:
+    case Nil{}:
+      IO.pure(List<Outcome()>, [])
+    case checkout <> Nil{}:
+      do IO<List<Outcome()>>:
+        value : Outcome() <- probe(checkout, id, details)
+        return [value]
+    case checkout <> rest:
+      do IO<List<Outcome()>>:
+        pending : Chan(Outcome()) <- IO.fork(Outcome(), probe(checkout, id, details))
+        tail : List<Outcome()> <- batch(rest, id, details)
+        value : Outcome() <- IO.join(Outcome(), pending)
+        return value <> tail
+
+def project(xs: List<Outcome()>, +db: U32, +show: Bool, +threshold: Nat) -> C.TaskIO(+List<String>):
   match xs:
     case Nil{}:
       C.TaskIO.pure(+List<String>, [])
-    case Con{name, rest}:
+    case Fail{issue} <> _:
+      C.reject(+List<String>, issue)
+    case Done{Reading{name, config, s, files}} <> rest:
       do C.TaskIO<+List<String>>:
-        checkout : R.Checkout <- R.checkout(db, name, "")
-        row : String <- status_row(db, checkout, show, threshold, details)
-        tail : +List<String> <- rows(rest, db, show, threshold, details)
+        row : String <- status_json(db, name, show, threshold, config, s, files)
+        tail : +List<String> <- project(rest, db, show, threshold)
         return row <> tail
+
+def workers(setting: String) -> Nat:
+  match setting:
+    case "1":
+      1n
+    case "2":
+      2n
+    case _:
+      4n
+
+def rows(fuel: Nat, xs: +List<String>, +db: U32, +id: String, +show: Bool, +threshold: Nat, +details: Bool, +limit: Nat) -> C.TaskIO(+List<String>):
+  match fuel xs:
+    case _ Nil{}:
+      C.TaskIO.pure(+List<String>, [])
+    case 0n _:
+      C.fail(+List<String>, 1, "invalid_data", "Too many checkouts.")
+    case 1n+n +names:
+      do C.TaskIO<+List<String>>:
+        jobs : List<R.Checkout> <- prepare(List.take(&2, String, names, limit), db)
+        results : List<Outcome()> <- C.lift(List<Outcome()>, batch(jobs, id, details))
+        part : +List<String> <- project(results, db, show, threshold)
+        tail : +List<String> <- rows(n, List.drop(&2, String, names, limit), db, id, show, threshold, details, limit)
+        return List.append(&2, String, part, tail)
 
 def status(+db: U32, repo: String, show: Bool, minutes: Nat, details: Bool) -> C.TaskIO(String):
   do C.TaskIO<String>:
-    names : +List<String> <- R.candidates(db, repo, "")
-    values : +List<String> <- rows(names, db, show, Nat.mul(minutes, 60000n), details)
+    +names : +List<String> <- R.candidates(db, repo, "")
+    id : String <- R.pool_id(db)
+    setting : String <- C.env("REPO_POOL_INSPECTION_WORKERS")
+    values : +List<String> <- rows(List.length(&2, String, names), names, db, id, show, Nat.mul(minutes, 60000n), details, workers(setting))
     return "[" ++ String.join(values, ",") ++ "]"
 
 # Read all leases in one SQLite snapshot. An unreserved room has not passed

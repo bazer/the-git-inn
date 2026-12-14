@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import pty
 import select
+import shutil
 import signal
 import sqlite3
 import statistics
@@ -26,7 +27,10 @@ parser.add_argument("--runs", type=int, default=3)
 parser.add_argument("--sizes", nargs="+", type=int, default=[10, 50, 100])
 parser.add_argument("--trace", action="store_true", help="count execs in a separate run with strace")
 parser.add_argument("--compare-status", action="store_true", help="compare full and fast status on the same clones")
+parser.add_argument("--inspection", action="store_true", help="compare status and doctor with 1, 2 and 4 workers")
 args = parser.parse_args()
+if args.inspection and (args.reference or args.compare_status):
+    parser.error("--inspection requires the current CLI and its own workload")
 if args.reference and args.compare_status:
     parser.error("the reference CLI does not implement status --fast")
 if args.runs < 1 or min(args.sizes) < 1:
@@ -71,10 +75,31 @@ def watch_frame(master):
     assert b"Refresh error" not in data and b"LIVE" in data
 
 
+def trace_counts(directory):
+    # One PID can exec env, a wrapper and Git. Count its lifetime once.
+    children = -2  # time and the client
+    edges = []
+    for path in Path(directory).glob("exec.*"):
+        lines = path.read_text().splitlines()
+        execs = [line for line in lines if line.endswith("= 0")]
+        if execs:
+            children += 1
+        for line in execs:
+            if '/git", ["git", "-C",' in line:
+                edges.append((float(line.split()[0]), 1))
+                edges.append((float(lines[-1].split()[0]), -1))
+                break
+    active = peak = 0
+    for _, delta in sorted(edges):
+        active += delta
+        peak = max(peak, active)
+    return children, peak
+
+
 def measure(cmd, trace=False, watch=False):
     # The trace pass is excluded from all time and memory measurements.
     with tempfile.TemporaryDirectory(dir=root) as tmp, tempfile.TemporaryFile() as out:
-        prefix = ["strace", "-ff", "-qq", "-e", "trace=execve,execveat", "-s", "1",
+        prefix = ["strace", "-ff", "-q", "-ttt", "-e", "trace=execve,execveat", "-s", "256" if args.inspection else "1",
                   "-o", tmp + "/exec"] if trace else []
         prefix += ["/usr/bin/time", "-f", "%M", "-o", tmp + "/rss"]
         master, slave = pty.openpty()
@@ -109,10 +134,34 @@ def measure(cmd, trace=False, watch=False):
             os.close(master)
         out.seek(0)
         data = out.read()
-        # Count each PID with a successful exec once. Omit time and the client.
-        children = sum(any(line.endswith("= 0") for line in path.read_text().splitlines())
-                       for path in Path(tmp).glob("exec.*")) - 2 if trace else 0
-        return frames or [elapsed], int(Path(tmp, "rss").read_text()), children, data
+        counts = trace_counts(tmp) if trace else (0, 0)
+        return frames or [elapsed], int(Path(tmp, "rss").read_text()), counts, data
+
+
+def inspection(slow=False):
+    old_path = env["PATH"]
+    if slow:
+        wrapper = root / "git"
+        wrapper.write_text('#!/bin/sh\ncase "$2:$3" in */c000:status) sleep 0.25;; esac\nexec "$REAL_GIT" "$@"\n')
+        wrapper.chmod(0o755)
+        env.update(REAL_GIT=shutil.which("git"), PATH=str(root) + ":" + old_path)
+    for task in ["status", "doctor"]:
+        cmd = [task, "--json"]
+        expected = None
+        for limit in [1, 2, 4]:
+            env["REPO_POOL_INSPECTION_WORKERS"] = str(limit)
+            runs = [measure(cmd) for _ in range(args.runs)]
+            expected = expected or runs[0][-1]
+            assert all(row[-1] == expected for row in runs)
+            children = peak = ""
+            if args.trace:
+                _, _, (children, peak), data = measure(cmd, trace=True)
+                assert data == expected and 1 <= peak <= limit
+            output.writerow([size, slow, task, limit, args.runs,
+                             round(1000 * statistics.median(row[0][0] for row in runs), 2),
+                             max(row[1] for row in runs), children, peak])
+            sys.stdout.flush()
+    env["PATH"] = old_path
 
 
 def sample(task, trace):
@@ -121,10 +170,10 @@ def sample(task, trace):
                 "history": ["history", "--owner", "user1", "--limit", "30", "--json"],
                 "watch": ["history", "--watch", "--interval", "10"],
                 "cycle": ["claim", "c000", "--task", "bench", "--json"]}
-    times, rss, children, data = measure(commands[task], trace, task == "watch")
+    times, rss, (children, _), data = measure(commands[task], trace, task == "watch")
     if task == "cycle":
         token = json.loads(data)["token"]
-        tail, peak, count, _ = measure(["release", "c000", "--token", token, "--json"], trace)
+        tail, peak, (count, _), _ = measure(["release", "c000", "--token", token, "--json"], trace)
         times[0] += tail[0]
         rss = max(rss, peak)
         children += count
@@ -144,7 +193,8 @@ def benchmark(task):
     sys.stdout.flush()
 
 
-output.writerow(["clones", "events", "task", "runs", "median_ms", "refresh_ms", "peak_KiB", "children"])
+output.writerow(["clones", "slow", "task", "workers", "runs", "median_ms", "peak_KiB", "children", "peak_git"]
+                if args.inspection else ["clones", "events", "task", "runs", "median_ms", "refresh_ms", "peak_KiB", "children"])
 with tempfile.TemporaryDirectory(prefix="inn-bench-") as directory:
     root = Path(directory)
     env.update(REPO_POOL=str(root / "pool"), DOTNET_CLI_HOME=directory)
@@ -155,13 +205,19 @@ with tempfile.TemporaryDirectory(prefix="inn-bench-") as directory:
     run(setup, "--pool", env["REPO_POOL"], "init", "--name", "bench")
     run(setup, "repo", "add", "demo")
     size = events = 0
-    benchmark("startup")
+    if not args.inspection:
+        benchmark("startup")
     for target in sorted(args.sizes):
         for number in range(size, target):
             name = f"c{number:03}"
             run("git", "clone", "-q", str(root / "remote.git"), name)
             run(setup, "checkout", "add", "demo", str(root / name))
         size = target
+        if args.inspection:
+            inspection()
+            if size == 10:
+                inspection(slow=True)
+            continue
         if args.compare_status:
             benchmark("status")
             benchmark("fast")
