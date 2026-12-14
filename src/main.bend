@@ -34,6 +34,7 @@ def help() -> String:
   ++ "  checkout add REPO PATH [--name NAME] | checkout list\n"
   ++ "  book TASK [--session NAME] [--repo REPO] (session defaults to CODEX_THREAD_ID)\n"
   ++ "  resume | leave | retry [--session NAME] [--repo REPO]\n"
+  ++ "  These four session commands print text in a terminal and JSON with --json or redirected stdout.\n"
   ++ "  room [--session NAME] [--repo REPO] [--json] (read-only)\n"
   ++ "  claim NAME|auto --task TASK [--repo REPO] [--prefer NAME] [--owner ID] [--token TOKEN]\n"
   ++ "  heartbeat NAME --token TOKEN [--owner ID]\n"

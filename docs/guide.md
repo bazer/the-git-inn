@@ -103,25 +103,48 @@ owner. These commands ignore `REPO_POOL_OWNER` and reject `--token` and
 `--owner`. Choose distinct names for independent clients sharing an account.
 Anyone who can access the private pool has access to its credentials.
 
+In a terminal, `git inn` and `git-inn` show the same short results. Paths
+appear on a separate line and wrap at the terminal edge. If a path contains
+terminal controls, use JSON for the exact value.
+
+```console
+$ git inn book "Implement history pagination"
+Booked repo-0 (claimed)
+/work/team pool/repo-0
+$ git inn resume
+Resumed repo-0 (claimed)
+Branch: main
+/work/team pool/repo-0
+$ git inn leave
+Returned repo-0 (free)
+```
+
+For `book`, `resume`, `leave` and `retry`, use `--json` for JSON output.
+Pipes and file redirection also select JSON. Errors go to stderr in the selected
+format. This script checks the working directory and return status.
+
 ```sh
-git inn book "Implement history pagination"
-git inn resume
-git inn leave
+booking=$(git inn book "Implement history pagination" --json) || exit 1
+workdir=$(printf '%s' "$booking" | jq -er 'select(.state == "claimed") | .path') || exit 1
+git -C "$workdir" status --short --branch
+git inn leave | jq -e '.status == "free"'
 ```
 
 All session commands use normal pool discovery and accept `--repo`.
 A new booking requires it if multiple repositories exist. Otherwise an
-existing binding selects the repository. Work in the absolute `path` from
-the JSON response. A repeated booking for the same task returns the same
-room. A different task or repository gives `session_conflict`. If another
-booking is still running, wait for it to finish before repeating the command.
+existing binding selects the repository. Work in the absolute path shown
+by `book` (the `path` field in JSON). A repeated booking for the same task
+returns the same room. A different task or repository gives `session_conflict`.
+If another booking is still running, wait for it to finish before retrying.
 
-`resume` records a heartbeat and reports the current branch (null for a
-detached HEAD). Save work on a topic branch before `leave`. Check for
-`status=free` on success. If a claim or return is blocked or interrupted,
-inspect status, resolve the cause and confirm the previous CLI and Git
-processes have stopped. Run `git inn retry` with the same session. It retries
-only the saved operation. A missing binding cannot authorize a change.
+`resume` records a heartbeat and reports the current branch or
+`detached HEAD` (null in JSON). Save work on a topic branch before `leave`.
+Look for `free` on success (`status=free` in JSON). If a claim or return is
+blocked or interrupted, inspect status and resolve the cause. Confirm the
+previous CLI and Git processes have stopped. Run `git inn retry` with the
+same session. It retries
+only the saved operation and prints `Booked` or `Returned` on success in a
+terminal. A missing binding cannot authorize a change.
 Inspect status privately and use explicit recovery if necessary.
 
 The first booking creates a private `sessions` table in the pool database
@@ -454,8 +477,7 @@ applying the limit. N must be a positive integer no greater than
 9223372036854775807. Add `--details` for intermediate events or
 `--include-heartbeats` for heartbeat events.
 
-Other data commands write JSON to standard output. Errors include `error.code`
-and `error.message` on standard error.
+In JSON mode, errors include `error.code` and `error.message` on standard error.
 
 | Exit code | Meaning |
 |---|---|
