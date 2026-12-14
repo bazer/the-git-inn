@@ -116,16 +116,18 @@ if [[ " $* " == *" update-ref --stdin "* ]]; then
         alias) "$REAL_GIT" -C "$2" symbolic-ref "$TOPIC" refs/heads/keep ;;
         pause)
             touch "$BARRIER/ready"
-            for i in {1..250}; do
+            for i in {1..1200}; do
+                [[ -d $BARRIER ]] || exit 1
                 [[ ! -e $BARRIER/go ]] || break
                 sleep 0.05
-            done ;;
+            done
+            [[ -e $BARRIER/go ]] || exit 1 ;;
     esac
 fi
 exec "$REAL_GIT" "$@"
 GIT
-# Keep the real supervisor and kill escalation, shortening only its first
-# deadline for the stalled Git fixture.
+# Keep the real supervisor and kill escalation. Shorten the stall fixture
+# and allow a cold compiler to start the competing book in the pause case.
 export REAL_TIMEOUT=$(command -v timeout)
 cat >shim/timeout <<'TIMEOUT'
 #!/usr/bin/env bash
@@ -133,6 +135,10 @@ set -eu
 if [[ ${RACE:-} == stuck && $1 == --kill-after=1s && $2 == 15s ]]; then
     shift 2
     exec "$REAL_TIMEOUT" --kill-after=1s 1s "$@"
+fi
+if [[ ${RACE:-} == pause && $1 == --kill-after=1s && $2 == 15s ]]; then
+    shift 2
+    exec "$REAL_TIMEOUT" --kill-after=1s 90s "$@"
 fi
 exec "$REAL_TIMEOUT" "$@"
 TIMEOUT
@@ -178,7 +184,7 @@ echo 'PASS Git transaction refuses moved tip, base, tracking ref and same-tip sw
 # The checkout gate excludes booking while Git runs. Kill only the CLI.
 RACE=pause "$cli" maintenance remove --apply "${item[@]}" >paused &
 worker=$!
-for i in {1..600}; do [[ ! -e ready ]] || break; sleep 0.05; done
+for i in {1..1200}; do [[ ! -e ready ]] || break; sleep 0.05; done
 [[ -e ready ]] || fail 'transaction never started'
 "$cli" book parallel | jq -e '.checkout=="repo-1"' >/dev/null
 kill -KILL "$worker"
