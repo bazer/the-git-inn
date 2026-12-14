@@ -86,5 +86,36 @@ rm "$red/unsaved"
 "$cli" retry --session red >/dev/null
 reject "${red_pick[@]}"
 check_pick blue "$blue"
-if grep -q 'git fetch' "$tmp/trace"; then fail 'lookup fetched'; fi
 echo 'PASS fresh validation rejects detached, changed, stale, ambiguous, blocked and returned rooms'
+
+# Switch HEAD after reading the expected branch but before returning its tip.
+REAL_GIT=$(command -v git)
+export REAL_GIT
+cat >"$tmp/bin/git" <<'SH'
+#!/usr/bin/env bash
+set -eu
+"$REAL_GIT" "$@"
+if [[ ${5:-} == 'refs/heads/topic/blue^{commit}' ]]; then
+    "$REAL_GIT" -C "$2" symbolic-ref HEAD refs/heads/main
+fi
+SH
+chmod +x "$tmp/bin/git"
+reject blue demo demo "$blue" topic/blue
+rm "$tmp/bin/git"
+[[ $(git -C "$blue" symbolic-ref HEAD) == refs/heads/main ]]
+git -C "$blue" symbolic-ref HEAD refs/heads/topic/blue
+
+# Make the booked branch point at a real commit available only on the server.
+server="$tmp/server.git"
+tip=$(git -C "$server" commit-tree 'main^{tree}' -p main -m unpublished)
+git -C "$server" update-ref refs/heads/main "$tip"
+git -C "$blue" config remote.origin.promisor true
+printf '%s\n' "$tip" >"$blue/.git/refs/heads/topic/blue"
+reject blue demo demo "$blue" topic/blue
+[[ ! -s $tmp/errors ]] || fail 'private Git diagnostic'
+git -C "$blue" config --unset remote.origin.promisor
+if git -C "$blue" cat-file -e "$tip"; then
+    fail 'downloaded a missing commit'
+fi
+if grep -Eq ' (fetch|fetch-pack|upload-pack)( |$)' "$tmp/trace"; then fail 'lookup fetched'; fi
+echo 'PASS branch switches and missing promisor commits produce no target or fetch'
