@@ -255,6 +255,8 @@ The report omits paths, session values, URLs and raw Git diagnostics.
 
 ## Finding the active checkout
 
+For multiple clones of one upstream, see the [T3 Code example](t3.md).
+
 Run `git inn room --json` from the pool root or a registered checkout.
 The command uses `--session NAME` or `CODEX_THREAD_ID`, even when the
 current directory belongs to another session. An optional `--repo` must
