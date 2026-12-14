@@ -1,0 +1,70 @@
+# Two-worker pilot
+
+Run this optional trial from the source checkout after `make check-package`.
+Use a trusted local copy of a small public project with the base branch
+present under `refs/heads`. The example's first clone is the only network
+step. Skip it if you already have a copy.
+
+```sh
+sample=$(mktemp -d)
+git clone --bare https://github.com/octocat/Hello-World.git "$sample/public.git"
+git -C "$sample/public.git" rev-parse refs/heads/master
+python3 tests/pilot.py "$sample/public.git" master \
+  --cli bin/v0.6.0/git-inn-v0.6.0-linux-x86_64
+```
+
+The [Python 3 harness](../tests/pilot.py) defaults to `bin/git-inn`. It
+makes a separate bare copy via Git's file transport and creates a temporary
+pool with two independent clones. It uses a temporary home, explicit sessions
+and fresh shells. It runs no project code and pushes nothing. The names
+`pilot-one`, `pilot-two` and `pilot-note.txt` must be available. The harness
+removes its own temporary directory. The input copy under `$sample` remains
+yours to remove. Ordinary suites need no public checkout.
+
+## Early rehearsal on 2026-12-14
+
+The public project's `master` was at
+`7fd1a60b01f91b314f59955a4e4d4e80d8edf11d`. Setup defaults to `main`,
+so pass the actual base explicitly. Both builds used Bend 2.0.41 and
+schema 5 on openSUSE Tumbleweed x86-64 with Git 2.56.1 and SQLite CLI
+3.55.0. The baseline was 0.5.0 at `ef65653`. The local 0.6.0 package
+at `96dd9eef68f410a1812337fb335bd0956909cb6b` passed `make check-package`.
+Its local SHA-256 was
+`ffcbb9f60497abfa816e3a27d4b54534437009fc196701d91705f34abf82dff8`.
+Use the published checksum for a release download. These wall-clock samples
+include process startup and concurrent machine load.
+
+| Operation (ms) | Baseline | Local package |
+|---|---:|---:|
+| Setup | 201 | 338 |
+| Concurrent bookings | 105 / 110 | 196 / 220 |
+| Repeat after discarded stdout | 13 | 33 |
+| Resume in new shells | 15 / 13 | 25 / 27 |
+| Room lookup from pool root | 21 / 21 | 44 / 42 |
+| Blocked return | 35 | 63 |
+| Offline retry / ordinary leave | 61 / 62 | 87 / 83 |
+| Final status / doctor | 68 / 62 | 88 / 130 |
+
+Both trials passed. The first worker lost its reply after a successful
+booking. Repeating the task returned the reservation ID seen in status.
+Each worker resumed on its own branch and selected its own canonical path.
+An uncommitted file caused exit 4 with `release_blocked` and `dirty_checkout`.
+The original reservation retained its pending release. After both commits,
+the harness moved the mirror offline. Under `on-claim`, retry and leave
+restored the original base, preserved both branch contents and left two
+free rooms and a healthy pool. No blocking failure surfaced. The trial uses
+local transport and shell workers. It does not test a hosted Git service,
+a T3 repository picker or a process crash during a fetch.
+
+A separate cold-restore trial used a 0.5.0 binary at `c791763` to create
+a schema 4 pool and complete a claim and release. Opening it with the local
+package preserved all four detailed events and `ff-only`. The original
+client refused schema 5 with `schema_version` (exit 2). Restoring the pool
+and external clone together at their original paths passed the old doctor
+and history comparison. A second upgrade, book, resume and leave passed.
+The [migration suite](../tests/migrations.sh) also checks a reconstructed
+schema 4 snapshot with a live session across restore and upgrade.
+
+Repeat with the reviewed combined build before release. Record the exact
+revision, dependency versions, digest, sanitized timings, any confusing
+steps and failures in [#39](https://github.com/bazer/the-git-inn/issues/39).
