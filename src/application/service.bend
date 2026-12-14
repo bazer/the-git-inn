@@ -199,8 +199,15 @@ def start(+db: U32, +name: String, +path: String, +config: G.Config, +key: P.Cre
         +decision : P.Decision = decide(job, before, key, at, ready)
         persist(db, name, path, config, key, job, id, at, auto && P.skip(decision), decision, problem)
 
-def locked(+db: U32, +name: String, path: String, config: G.Config, +key: P.Credentials, +job: Job, +auto: Bool) -> C.TaskIO(Attempt):
+def settings(checkout: R.Checkout) -> G.Config:
+  R.Checkout{_, _, config} = checkout
+  config
+
+def locked(+db: U32, +name: String, path: String, +key: P.Credentials, +job: Job, +auto: Bool) -> C.TaskIO(Attempt):
   do C.TaskIO<Attempt>:
+    # Policy may have changed between candidate selection and the marker lock.
+    fresh : R.Checkout <- R.checkout(db, name, "")
+    config : G.Config = settings(fresh)
     before : P.State <- L.read(db, name)
     +d : P.Decision = decide(job, before, key, 0n, True{})
     Bool.pick(C.TaskIO(Attempt), auto && P.skip(d), C.TaskIO.pure(Attempt, NextCandidate{}), start(db, name, path, config, key, job, "", auto, d))
@@ -221,21 +228,21 @@ def booking(job: Job) -> Bool:
     case _:
       False{}
 
-def with_gate(+db: U32, +name: String, +path: String, config: G.Config,
+def with_gate(+db: U32, +name: String, +path: String,
               key: P.Credentials, +job: Job, auto: Bool, gate: R.Gate) -> C.TaskIO(Attempt):
   match gate:
     case R.Refused{reason}:
       Recovery.guard(Attempt, db, name, path, booking(job), unavailable(auto, reason))
     case R.Opened{+handle}:
-      C.finally(Attempt, Recovery.guard(Attempt, db, name, path, booking(job), locked(db, name, path, config, key, job, auto)),
+      C.finally(Attempt, Recovery.guard(Attempt, db, name, path, booking(job), locked(db, name, path, key, job, auto)),
         C.finally(Unit, D.exec(handle, "ROLLBACK"), D.close(handle)))
 
 def candidate(+db: U32, checkout: R.Checkout, key: P.Credentials, job: Job, auto: Bool) -> C.TaskIO(Attempt):
-  R.Checkout{+name, +path, config} = checkout
+  R.Checkout{+name, +path, _} = checkout
   do C.TaskIO<Attempt>:
     id : String <- R.pool_id(db)
     gate : R.Gate <- R.gate(path, id, name, True{})
-    with_gate(db, name, path, config, key, job, auto, gate)
+    with_gate(db, name, path, key, job, auto, gate)
 
 def resolve(attempt: Attempt, next: Unit -> C.TaskIO(String)) -> C.TaskIO(String):
   match attempt:

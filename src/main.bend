@@ -17,6 +17,7 @@ import 0xd916b8d7dbe2b6ec06b01bff3ac75f31/tty.bend as T
 import ./domain/pool.bend as P
 import ./application/legacy.bend as Legacy
 import ./application/rooms.bend as Rooms
+import ./application/policy.bend as Policy
 import ./application/expand.bend as Expand
 import ./application/views.bend as V
 import ./application/sandbox.bend as Sandbox
@@ -30,6 +31,7 @@ def help() -> String:
   ++ "  doctor [--sandbox [--session NAME] [--probe-remote]]\n"
   ++ "  instructions [--repo REPO]\n"
   ++ "  import FILE --root DIR --repo REPO (--dry-run | --legacy-stopped)\n"
+  ++ "  repo set-sync REPO both|on-claim|none|ff-only [--dry-run] (return all rooms first)\n"
   ++ "  repo add REPO [--base-branch main] [--remote origin] [--sync both|on-claim|none|ff-only] | repo list\n"
   ++ "  checkout add REPO PATH [--name NAME] | checkout list\n"
   ++ "  book TASK [--session NAME] [--repo REPO] (session defaults to CODEX_THREAD_ID)\n"
@@ -260,6 +262,11 @@ def dispatch(+a: A.Args, path: String, words: +List<String>, show_help: Bool, ve
         C.finally(String, Room.run(db, session, A.get(a, "--repo")), D.close(db))
     case "room" <> _ _ _:
       C.fail(String, 2, "usage", "Unexpected room arguments.")
+    case "repo" <> "set-sync" <> repo <> mode <> Nil{} _ _:
+      do C.TaskIO<String>:
+        A.only(a, ["--dry-run"])
+        +db : U32 <- Discovery.locate(path, R.open)
+        C.finally(String, Policy.set_sync(db, repo, mode, A.has(a, "--dry-run")), D.close(db))
     case "import" <> file <> Nil{} _ _:
       do C.TaskIO<String>:
         +db : U32 <- Discovery.locate(path, R.open)

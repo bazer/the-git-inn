@@ -310,7 +310,7 @@ snapshot. Repeat the lookup when the booking changes.
 
 - `git inn repo add backend` defaults to `--base-branch main`,
   `--remote origin` and `--sync ff-only`. For a local repository, `--sync none` skips fetch and
-  upstream checks. Repository settings are fixed at creation. Use trusted
+  upstream checks. Use `repo set-sync` to change this policy later. Use trusted
   clones because Git can run local hooks.
 - `checkout add` registers the root of an existing independent clone. Its
   name comes from the directory or `--name` and must be unique in the pool.
@@ -346,8 +346,40 @@ unpublished base commits against local tracking data. The next claim must
 fetch successfully. Recovery follows the policy for the saved operation.
 Schema 5 preserves existing policy names, including the `repo add` default
 `ff-only`, and all active leases. Version 1 repositories remain local-only.
-Upgrade all clients together. To change policy, set up a separate repository
-with fresh clones after returning active rooms.
+Upgrade all clients together before changing a policy. The default for
+`setup` remains `on-claim`. Repeating `setup` or `repo add` cannot change
+the policy of an existing repository.
+
+Return all rooms in the selected repository, then preview and apply the change.
+
+```sh
+git inn repo set-sync backend on-claim --dry-run
+git inn repo set-sync backend on-claim
+```
+
+To restore fetching on both booking and return later, run
+`git inn repo set-sync backend both`. JSON reports
+`repository`, `old_sync`, `new_sync`, `dry_run` and `changed`. Preview performs
+the same checks without saving the policy or upgrading the schema. Only a
+committed change sets `changed` to true. Repeating the current policy preserves
+its spelling, including the equivalent names `ff-only` and `both`.
+
+The command checks each room's marker. For a change to any fetching policy,
+it verifies the effective fetch identity, local base branch, upstream and
+local tracking data in every registered clone. It never fetches, switches
+branches or changes files in the working tree. Repair mismatched remotes or
+tracking and preserve unpublished base commits before retrying. An unbound
+repository such as one created with `repo add --sync none` cannot enable
+fetching this way. Use `setup` with a new repository name and fresh clones.
+Switching a bound repository to `none` keeps its remote binding for later use.
+
+A held, blocked or interrupted reservation prevents a change. Inspect
+`status` and follow [recovery](#recovery) with the original owner. Finish any
+interrupted setup or expansion first. The command shares the setup and
+expansion lock and holds the selected checkout locks through the update.
+If a competing operation reports `busy` or the registry changes during
+validation (`repo_changed`), wait for it to finish and preview again.
+Other repositories keep their policies and reservations.
 
 The first clone determines the repository's fetch remote.
 [Remote identification](../src/git/remote.bend) asks Git for the effective fetch URL
