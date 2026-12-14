@@ -705,33 +705,40 @@ cannot establish these properties of the running system.
 
 ### Reproduce Linux CI
 
-[Linux checks](../.github/workflows/ci.yml) runs three independent jobs on
-Ubuntu 24.04 x86-64 for pull requests into `main` and pushes to `main`.
-All jobs have read-only repository access. Use a fresh clone with no
-`.tools` directory and the packages listed in the [Linux setup
-action](../.github/actions/linux/action.yml). Then run the failing job's
-command from the root after setup.
+[Linux checks](../.github/workflows/ci.yml) runs read-only jobs for pull
+requests into `main` and pushes to `main`. Use a fresh, disposable Ubuntu
+24.04 x86-64 checkout with the packages listed in the [Linux setup
+action](../.github/actions/linux/action.yml). Run the setup below, then
+the command for the job you want to reproduce.
 
 ```sh
 bash scripts/ci-tools.sh .tools proofs
 export PATH="$PWD/.tools/bin:$PATH"
 export BEND_LIBSQLITE="$PWD/.tools/libsqlite3.so.0"
-make test verify demo mutation
-make build check-version integration-native check-package
-make integration INN_TEST_CLAIM_BATCH=2
+bash scripts/ci.sh proofs
+bash scripts/ci.sh identity
+bash scripts/ci.sh native
+bash scripts/ci.sh source 0 3
+bash scripts/ci.sh source 1 3
+bash scripts/ci.sh source 2 3
 ```
 
-The native job races eight claims at once. Each source invocation also
-compiles the application, so the hosted source job runs the same eight
-attempts in pairs to limit peak memory. A local `make integration` defaults
-to eight simultaneous contenders. Set `INN_TEST_CLAIM_BATCH` to 2, 4 or 8
-to choose the number of concurrent claims in that test.
+[Setup](../scripts/ci-tools.sh) verifies SHA-256 digests for Bend 2.0.41,
+SQLite 3.50.4 and Lean 4.34.0. It builds the SQLite CLI and shared library
+together, checks JSON support and compiles the bundled BendTT kernel. Use
+`kernel-only` for proofs alone or omit the last argument to skip Lean.
+Setup and Bend's first package downloads need network access. The tests
+use local remotes and disposable pools.
 
-The [setup script](../scripts/ci-tools.sh) verifies SHA-256 digests for
-Bend 2.0.41, SQLite 3.50.4 and Lean 4.34.0. It builds the SQLite CLI and
-shared library together, checks JSON support and compiles the BendTT
-source shipped with Bend. Omit `proofs` to skip Lean for either integration
-job. Initial setup and Bend's first package downloads need network access.
-Fixtures use local remotes and disposable pools. To check failure propagation,
-run `make test verify demo mutation BEND=false` and expect a nonzero exit
-at the first proof. Each job runs Make directly and propagates its exit code.
+The source jobs emit JavaScript once per runner and start a fresh copy of
+Bend's bundled Bun for every invocation. The identity job exercises the
+ordinary source launcher in both a checkout and an archive. To compile
+from source on every invocation, run `make integration INN_TEST_CLAIM_BATCH=2`.
+The native job races eight claims at once. The source jobs run all eight
+attempts in pairs. A local `make integration` defaults to eight contenders.
+
+CI uses unoptimized Clang builds. Discard the checkout afterwards. Use a
+clean default build for installation or release. The [manual release
+workflow](../.github/workflows/release.yml) still builds the optimized binary
+and runs the full source launcher. See the [CI measurements](ci.md) for
+timings, resource use and the failure propagation test.
