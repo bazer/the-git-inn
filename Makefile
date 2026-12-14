@@ -62,7 +62,10 @@ integration-native: build
 CLI ?= ./git-inn
 SUITES := integration sessions session-integrity sync fetch migrations import views discovery zones watch policies setup expand recovery instructions sandbox room
 CHECKS := $(addprefix check-,$(SUITES))
-.PHONY: $(CHECKS)
+.PHONY: $(CHECKS) list-suites
+
+list-suites:
+	@printf '%s\n' $(SUITES)
 
 integration-cli: $(CHECKS)
 
