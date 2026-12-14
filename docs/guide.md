@@ -294,11 +294,26 @@ The report omits paths, session values, URLs and raw Git diagnostics.
 
 For multiple clones of one upstream, see the [T3 Code example](t3.md).
 
-Run `git inn room --json` from the pool root or a registered checkout.
+Run `git inn room` from the pool root or a registered checkout.
 The command uses `--session NAME` or `CODEX_THREAD_ID`, even when the
 current directory belongs to another session. An optional `--repo` must
 match the local repository name. The lookup never books, updates a heartbeat,
 migrates the database or fetches.
+
+To change directories only after a successful lookup, use the quoted path.
+
+```sh
+dir=$(git inn room --path) && cd -- "$dir"
+```
+
+`--path` prints the verified absolute path followed by one newline, preserving
+spaces and Unicode. Paths with terminal controls, Unicode line or paragraph
+separators or bidirectional formatting controls give `unsafe_path` (exit 4).
+Use `room --json` for the exact value. Combining `--path` and `--json` gives
+`usage` (exit 2).
+
+For branch and repository information, `room` and `room --json` both produce
+the same JSON object.
 
 ```json
 {
