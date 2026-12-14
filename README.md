@@ -29,7 +29,9 @@ a local compiler. To build from source, follow the steps below.
 Start with [Bend 2.0.41](https://github.com/bendlang/bend/releases/tag/v2.0.41),
 Git, GNU Make, Clang 14 or newer, C development files and SQLite 3.46 or newer
 with JSON support. The [setup guide](docs/guide.md#requirements) covers the
-remaining tools and the source launcher.
+remaining tools and the source launcher. The first build downloads
+[pinned Bend packages](docs/stage-9-dependencies.md). A populated cache
+also supports offline builds.
 
 ```sh
 git clone https://github.com/bazer/the-git-inn.git

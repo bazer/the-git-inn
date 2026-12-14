@@ -19,7 +19,12 @@ On the first run or build, Bend downloads packages for
 [processes](https://github.com/paymog/bend-kit/tree/main/process),
 [file metadata](https://github.com/paymog/bend-kit/tree/main/files) and
 [SHA-256](https://hub.bend-lang.com/n/hhefesto-sha2).
-The imports in the Bend source pin their content hashes.
+Direct imports pin content hashes. Bend also resolves versioned imports
+inside those packages. Keep the populated `~/.bend/lib` directory for
+offline builds with the same compiler and dependencies. See the
+[package inventory and offline build check](stage-9-dependencies.md).
+The installed executable needs neither that cache nor network access to
+download packages.
 
 Run the following commands from the repository root.
 

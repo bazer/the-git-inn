@@ -26,10 +26,15 @@ expect_error 2 usage status --color sometimes
 
 # Include emoji and fullwidth letters when testing column widths.
 # User-controlled strings must not move the cursor, even in detail output.
-task=$'Read 👋 \uFF21\uFF22\nline 2\033[2J\302\23331m'
+task=$'Read 👋 \uFF21\uFF22👩🏽‍💻\nline 2\033[2J\302\23331m'
 token=$("$cli" claim c1 --task "$task" | jq -er .token)
 "$cli" status --width 52 --color never >narrow
 LC_ALL=C.UTF-8 awk 'length>52 {exit 1}' narrow
+# One extra column makes the complete two-column emoji fit before the
+# ellipsis. Never leave a partial cluster at the edge of the table.
+grep -q 'Read 👋 ＡＢ…$' narrow
+"$cli" status --width 53 --color never >wider
+grep -q 'Read 👋 ＡＢ👩🏽‍💻…$' wider
 "$cli" status --table --details --color never >detail
 if grep -q -e "$token" -e $'\033' -e $'\302\233' detail; then fail "unsafe detail output"; fi
 "$cli" status --json --color always | jq -e --arg task "$task" '.[0].lease.task==$task' >/dev/null

@@ -1,5 +1,5 @@
 import Base
-import 0xd916b8d7dbe2b6ec06b01bff3ac75f31/tty.bend as T
+import 0x8d5f1a30a3a3ca63c64b43b43f3bed41/os.bend as TtyOs
 import ./common.bend as C
 import ../storage/db.bend as D
 import ../terminal/display.bend as F
@@ -110,7 +110,7 @@ def interactive(words: +List<String>, json: Bool) -> C.TaskIO(Bool):
   match words json:
     case command <> _ False{}:
       Bool.pick(C.TaskIO(Bool), C.contains(["book", "resume", "leave", "retry"], command),
-        C.lift(Bool, T.stdout_tty()), C.TaskIO.pure(Bool, False{}))
+        C.lift(Bool, TtyOs.stdout_tty()), C.TaskIO.pure(Bool, False{}))
     case _ _:
       C.TaskIO.pure(Bool, False{})
 

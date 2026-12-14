@@ -59,6 +59,9 @@ def switch(*args):
 
 booked = f"Booked c1 (claimed)\n{room}\n"
 returned = "Returned c1 (free)\n"
+# Even an empty NO_COLOR disables automatic styling on a real terminal.
+os.environ.update(TERM="xterm-256color", NO_COLOR="")
+assert "free" in run("status")
 first = run("book", task, pipe=True)
 with sqlite3.connect(database) as db:
     secret = db.execute("SELECT token FROM leases").fetchone()[0]
