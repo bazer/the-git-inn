@@ -1,0 +1,9 @@
+#!/bin/sh
+# Use the same bundled runtime as tests/git-inn.
+set -eu
+project=$(dirname "$(dirname "$(dirname "$(realpath "$0")")")")
+bend=${BEND:-bend}
+if [ -z "${BEND:-}" ] && [ -x "$project/.tools/bin/bend" ]; then
+    bend="$project/.tools/bin/bend"
+fi
+exec env BUN_BE_BUN=1 "$bend" "$project/bin/mcp.js" "$@"

@@ -112,3 +112,15 @@ check-cli-probe: bin/cli-probe
 bin/cli-probe: experiments/cli/main.bend
 	mkdir -p bin
 	PATH="$(CURDIR)/.tools/bin:$$PATH" $(BEND) $< -o $@
+
+# Separate experiment. Keep MCP imports outside the CLI source tree.
+.PHONY: build-mcp check-mcp
+build-mcp: bin/mcp.js
+
+bin/mcp.js: $(wildcard experiments/mcp/*.bend) $(RUNTIME)
+	mkdir -p bin
+	$(BEND) experiments/mcp/main.bend -o $@
+
+check-mcp: build
+	$(MAKE) build-mcp
+	python3 tests/mcp.py
