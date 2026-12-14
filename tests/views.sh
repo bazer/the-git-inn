@@ -4,6 +4,10 @@ source "$(dirname "$0")/fixture.sh"
 
 other="$(dirname "$cli")/bin/git-inn"
 if [[ $cli == */bin/git-inn ]]; then other="$(dirname "$cli")/../git-inn"; fi
+if [[ -n ${INN_TEST_REFERENCE:-} ]]; then
+    other=$INN_TEST_REFERENCE
+    [[ -x $other ]]
+fi
 repository c1
 "$cli" init >/dev/null
 "$cli" repo add demo --sync none >/dev/null
