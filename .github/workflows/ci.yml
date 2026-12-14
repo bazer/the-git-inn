@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: linux-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   checks:
     name: ${{ matrix.suite }}
@@ -15,17 +19,67 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [proofs, native, source]
+        suite: [proofs, identity, archive]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - uses: ./.github/actions/linux
         with:
-          kernel: ${{ matrix.suite }}
-      - if: matrix.suite == 'proofs'
-        run: make test verify demo mutation
-      - if: matrix.suite == 'native'
-        run: make build check-version integration-native check-package
-      - if: matrix.suite == 'source'
-        run: make integration INN_TEST_CLAIM_BATCH=2
+          kernel: ${{ matrix.suite == 'proofs' && 'kernel-only' || 'compiler-only' }}
+      - run: /usr/bin/time -f 'checks %e s, max RSS %M KiB' bash scripts/ci.sh ${{ matrix.suite }}
+
+  native-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/linux
+        with:
+          kernel: compiler-only
+      - run: /usr/bin/time -f 'checks %e s, max RSS %M KiB' bash scripts/ci.sh native-build
+      - name: Save tested inputs with executable permissions
+        run: tar -cf native.tar bin/git-inn bin/identity bin/source.js .tools/bin/sqlite3 .tools/libsqlite3.so.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: native-tests
+          path: native.tar
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 1
+          overwrite: true
+
+  native:
+    needs: native-build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/linux
+        with:
+          kernel: compiler-only
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: native-tests
+      - run: |
+          tar -xf native.tar
+          export BEND_LIBSQLITE="$PWD/.tools/libsqlite3.so.0"
+          /usr/bin/time -f 'checks %e s, max RSS %M KiB' bash scripts/ci.sh native
+
+  source:
+    name: source ${{ matrix.shard }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/linux
+        with:
+          kernel: compiler-only
+      - run: /usr/bin/time -f 'checks %e s, max RSS %M KiB' bash scripts/ci.sh source ${{ strategy.job-index }} ${{ strategy.job-total }}

@@ -1,0 +1,11 @@
+#!/bin/sh
+# A fresh process in Bend's own Bun runtime with the JS emitted for this job.
+set -eu
+project=$(dirname "$(dirname "$(realpath "$0")")")
+bend="$project/.tools/bin/bend"
+case " $* " in
+    *" --version "*)
+        GIT_INN_BUILD=$(cd "$project" && sh scripts/identity.sh "$bend")
+        export GIT_INN_BUILD ;;
+esac
+exec env BUN_BE_BUN=1 "$bend" "$project/bin/source.js" "$@"

@@ -103,25 +103,48 @@ owner. These commands ignore `REPO_POOL_OWNER` and reject `--token` and
 `--owner`. Choose distinct names for independent clients sharing an account.
 Anyone who can access the private pool has access to its credentials.
 
+In a terminal, `git inn` and `git-inn` show the same short results. Paths
+appear on a separate line and wrap at the terminal edge. If a path contains
+terminal controls, use JSON for the exact value.
+
+```console
+$ git inn book "Implement history pagination"
+Booked repo-0 (claimed)
+/work/team pool/repo-0
+$ git inn resume
+Resumed repo-0 (claimed)
+Branch: main
+/work/team pool/repo-0
+$ git inn leave
+Returned repo-0 (free)
+```
+
+For `book`, `resume`, `leave` and `retry`, use `--json` for JSON output.
+Pipes and file redirection also select JSON. Errors go to stderr in the selected
+format. This script checks the working directory and return status.
+
 ```sh
-git inn book "Implement history pagination"
-git inn resume
-git inn leave
+booking=$(git inn book "Implement history pagination" --json) || exit 1
+workdir=$(printf '%s' "$booking" | jq -er 'select(.state == "claimed") | .path') || exit 1
+git -C "$workdir" status --short --branch
+git inn leave | jq -e '.status == "free"'
 ```
 
 All session commands use normal pool discovery and accept `--repo`.
 A new booking requires it if multiple repositories exist. Otherwise an
-existing binding selects the repository. Work in the absolute `path` from
-the JSON response. A repeated booking for the same task returns the same
-room. A different task or repository gives `session_conflict`. If another
-booking is still running, wait for it to finish before repeating the command.
+existing binding selects the repository. Work in the absolute path shown
+by `book` (the `path` field in JSON). A repeated booking for the same task
+returns the same room. A different task or repository gives `session_conflict`.
+If another booking is still running, wait for it to finish before retrying.
 
-`resume` records a heartbeat and reports the current branch (null for a
-detached HEAD). Save work on a topic branch before `leave`. Check for
-`status=free` on success. If a claim or return is blocked or interrupted,
-inspect status, resolve the cause and confirm the previous CLI and Git
-processes have stopped. Run `git inn retry` with the same session. It retries
-only the saved operation. A missing binding cannot authorize a change.
+`resume` records a heartbeat and reports the current branch or
+`detached HEAD` (null in JSON). Save work on a topic branch before `leave`.
+Look for `free` on success (`status=free` in JSON). If a claim or return is
+blocked or interrupted, inspect status and resolve the cause. Confirm the
+previous CLI and Git processes have stopped. Run `git inn retry` with the
+same session. It retries
+only the saved operation and prints `Booked` or `Returned` on success in a
+terminal. A missing binding cannot authorize a change.
 Inspect status privately and use explicit recovery if necessary.
 
 The first booking creates a private `sessions` table in the pool database
@@ -255,6 +278,8 @@ The report omits paths, session values, URLs and raw Git diagnostics.
 
 ## Finding the active checkout
 
+For multiple clones of one upstream, see the [T3 Code example](t3.md).
+
 Run `git inn room --json` from the pool root or a registered checkout.
 The command uses `--session NAME` or `CODEX_THREAD_ID`, even when the
 current directory belongs to another session. An optional `--repo` must
@@ -310,7 +335,7 @@ snapshot. Repeat the lookup when the booking changes.
 
 - `git inn repo add backend` defaults to `--base-branch main`,
   `--remote origin` and `--sync ff-only`. For a local repository, `--sync none` skips fetch and
-  upstream checks. Repository settings are fixed at creation. Use trusted
+  upstream checks. Use `repo set-sync` to change this policy later. Use trusted
   clones because Git can run local hooks.
 - `checkout add` registers the root of an existing independent clone. Its
   name comes from the directory or `--name` and must be unique in the pool.
@@ -346,8 +371,40 @@ unpublished base commits against local tracking data. The next claim must
 fetch successfully. Recovery follows the policy for the saved operation.
 Schema 5 preserves existing policy names, including the `repo add` default
 `ff-only`, and all active leases. Version 1 repositories remain local-only.
-Upgrade all clients together. To change policy, set up a separate repository
-with fresh clones after returning active rooms.
+Upgrade all clients together before changing a policy. The default for
+`setup` remains `on-claim`. Repeating `setup` or `repo add` cannot change
+the policy of an existing repository.
+
+Return all rooms in the selected repository, then preview and apply the change.
+
+```sh
+git inn repo set-sync backend on-claim --dry-run
+git inn repo set-sync backend on-claim
+```
+
+To restore fetching on both booking and return later, run
+`git inn repo set-sync backend both`. JSON reports
+`repository`, `old_sync`, `new_sync`, `dry_run` and `changed`. Preview performs
+the same checks without saving the policy or upgrading the schema. Only a
+committed change sets `changed` to true. Repeating the current policy preserves
+its spelling, including the equivalent names `ff-only` and `both`.
+
+The command checks each room's marker. For a change to any fetching policy,
+it verifies the effective fetch identity, local base branch, upstream and
+local tracking data in every registered clone. It never fetches, switches
+branches or changes files in the working tree. Repair mismatched remotes or
+tracking and preserve unpublished base commits before retrying. An unbound
+repository such as one created with `repo add --sync none` cannot enable
+fetching this way. Use `setup` with a new repository name and fresh clones.
+Switching a bound repository to `none` keeps its remote binding for later use.
+
+A held, blocked or interrupted reservation prevents a change. Inspect
+`status` and follow [recovery](#recovery) with the original owner. Finish any
+interrupted setup or expansion first. The command shares the setup and
+expansion lock and holds the selected checkout locks through the update.
+If a competing operation reports `busy` or the registry changes during
+validation (`repo_changed`), wait for it to finish and preview again.
+Other repositories keep their policies and reservations.
 
 The first clone determines the repository's fetch remote.
 [Remote identification](../src/git/remote.bend) asks Git for the effective fetch URL
@@ -452,8 +509,7 @@ applying the limit. N must be a positive integer no greater than
 9223372036854775807. Add `--details` for intermediate events or
 `--include-heartbeats` for heartbeat events.
 
-Other data commands write JSON to standard output. Errors include `error.code`
-and `error.message` on standard error.
+In JSON mode, errors include `error.code` and `error.message` on standard error.
 
 | Exit code | Meaning |
 |---|---|
@@ -463,6 +519,52 @@ and `error.message` on standard error.
 | 3 | Lock or ownership conflict |
 | 4 | Git, recovery or health check failure |
 | 130 | Interrupted terminal view |
+
+## Maintenance preview
+
+```sh
+git inn maintenance
+git inn maintenance --repo backend --json
+```
+
+The preview runs locally without fetching, upgrading the schema, claiming
+rooms or performing cleanup. Text is the default even in a pipe. JSON has
+a `rooms` array ordered by checkout and a pool-wide `locks` summary. The
+repository filter applies to rooms. Lock names cannot reliably identify
+a repository. Counts include persistent session files and the subset last
+modified at least 60 minutes ago. A null count means inspection failed.
+Never unlink these files, even if a lock appears idle. Another process can
+still hold the original inode.
+
+Each room shows its state, operation, last update in UTC, stale flag and
+suggested next step. A heartbeat older than 60 minutes warrants contacting
+the owner. It proves neither abandonment nor permission to reuse a room.
+Reserved rooms skip branch inspection, including blocked operations and
+claims or returns that may still have a running Git process. Confirm the
+owner and all previous processes have stopped before following
+[recovery](#recovery). Preserve unsaved files and unpublished commits.
+
+For a clean, available room with verified tracking, `git.comparison_ref`
+and `git.base_tip` identify the **local base** used for reachability.
+`upstream` and `upstream_tip` identify the last local tracking snapshot.
+The server may have moved. Each branch includes its full ref, tip, reason
+and a boolean `candidate`. Only a fully merged tip outside the base and
+checked-out branches qualifies for review. A changed remote, unpublished
+base commits, local-only sync, incomplete history or uncertain checks leave
+the comparison null and the branch list empty. Inspect `git.reason`.
+
+The preview also withholds candidates if it detects pending ref updates,
+a change of current branch, ambiguous names or terminal controls. It skips
+rooms with filters, filesystem monitors, submodules or other helper settings
+that could run external commands during inspection. These cases can appear
+as `unavailable_or_changed`. Use trusted clones and configuration, and avoid
+changing Git settings during the preview.
+
+Repeat the preview after `pool_changed` (exit 3). Even a successful preview
+can go stale immediately. Before any manual maintenance, coordinate with
+owners, stop concurrent use, preserve the work and recheck reservations,
+refs and upstream independently. This command has no cleanup mode. Schema
+1 lacks tracking metadata and is rejected without migration.
 
 ## Recovery
 
@@ -683,33 +785,48 @@ cannot establish these properties of the running system.
 
 ### Reproduce Linux CI
 
-[Linux checks](../.github/workflows/ci.yml) runs three independent jobs on
-Ubuntu 24.04 x86-64 for pull requests into `main` and pushes to `main`.
-All jobs have read-only repository access. Use a fresh clone with no
-`.tools` directory and the packages listed in the [Linux setup
-action](../.github/actions/linux/action.yml). Then run the failing job's
-command from the root after setup.
+[Linux checks](../.github/workflows/ci.yml) runs read-only jobs for pull
+requests into `main` and pushes to `main`. Use a fresh, disposable Ubuntu
+24.04 x86-64 checkout with the packages listed in the [Linux setup
+action](../.github/actions/linux/action.yml). Run the setup below, then
+the command for the job you want to reproduce.
 
 ```sh
 bash scripts/ci-tools.sh .tools proofs
 export PATH="$PWD/.tools/bin:$PATH"
 export BEND_LIBSQLITE="$PWD/.tools/libsqlite3.so.0"
-make test verify demo mutation
-make build check-version integration-native check-package
-make integration INN_TEST_CLAIM_BATCH=2
+bash scripts/ci.sh proofs
+bash scripts/ci.sh identity
+bash scripts/ci.sh archive
+bash scripts/ci.sh native-build
+bash scripts/ci.sh native
+bash scripts/ci.sh source 0 4
+bash scripts/ci.sh source 1 4
+bash scripts/ci.sh source 2 4
+bash scripts/ci.sh source 3 4
 ```
 
-The native job races eight claims at once. Each source invocation also
-compiles the application, so the hosted source job runs the same eight
-attempts in pairs to limit peak memory. A local `make integration` defaults
-to eight simultaneous contenders. Set `INN_TEST_CLAIM_BATCH` to 2, 4 or 8
-to choose the number of concurrent claims in that test.
+[Setup](../scripts/ci-tools.sh) verifies SHA-256 digests for Bend 2.0.41,
+SQLite 3.50.4 and Lean 4.34.0. It builds the SQLite CLI and shared library
+together, checks JSON support and compiles the bundled BendTT kernel. Use
+`kernel-only` for proofs alone or omit the last argument to skip Lean.
+Setup and Bend's first package downloads need network access. The tests
+use local remotes and disposable pools.
 
-The [setup script](../scripts/ci-tools.sh) verifies SHA-256 digests for
-Bend 2.0.41, SQLite 3.50.4 and Lean 4.34.0. It builds the SQLite CLI and
-shared library together, checks JSON support and compiles the BendTT
-source shipped with Bend. Omit `proofs` to skip Lean for either integration
-job. Initial setup and Bend's first package downloads need network access.
-Fixtures use local remotes and disposable pools. To check failure propagation,
-run `make test verify demo mutation BEND=false` and expect a nonzero exit
-at the first proof. Each job runs Make directly and propagates its exit code.
+Run `native-build` before `native`. The latter checks the tested binary
+against the checkout revision and exercises all suites. On GitHub it
+downloads those inputs from the build job in the same workflow run.
+The source jobs emit JavaScript once per runner and start a fresh copy of
+Bend's bundled Bun for every invocation. The identity job exercises the
+ordinary source launcher in both a checkout and an archive. To compile
+from source on every invocation, run `make integration INN_TEST_CLAIM_BATCH=2`.
+The native job races eight claims at once. The source jobs run all eight
+attempts in pairs. A local `make integration` defaults to eight contenders.
+
+CI uses unoptimized Clang builds. Discard the checkout afterwards. Use a
+clean default build for installation or release. The [manual release
+workflow](../.github/workflows/release.yml) tests the optimized binary and a
+fresh JavaScript build against every suite. It also runs the ordinary source
+launcher for checkout and archive identity, pool initialization and doctor.
+See the [CI measurements](ci.md) for timings, resource use and the failure
+propagation test.

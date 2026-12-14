@@ -60,11 +60,16 @@ integration-native: build
 	$(MAKE) integration-cli CLI=./bin/git-inn
 
 CLI ?= ./git-inn
-SUITES := integration sessions session-integrity sync fetch migrations import views discovery zones watch policies setup expand recovery instructions sandbox room
+SUITES := integration sessions session-integrity sync fetch migrations import views discovery zones watch policies setup expand recovery instructions sandbox room t3 output maintenance set-sync
 CHECKS := $(addprefix check-,$(SUITES))
-.PHONY: $(CHECKS)
+.PHONY: $(CHECKS) list-suites
 
-integration-cli: $(CHECKS)
+list-suites:
+	@printf '%s\n' $(SUITES)
+
+# Start real-time terminal and synchronization fixtures before shorter tests.
+LONG_CHECKS := check-watch check-set-sync check-maintenance check-sessions
+integration-cli: $(filter $(LONG_CHECKS),$(CHECKS)) $(filter-out $(LONG_CHECKS),$(CHECKS))
 
 check-watch:
 	python3 tests/watch.py "$(CLI)"

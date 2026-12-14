@@ -56,7 +56,11 @@ git inn instructions
 
 By default, booking fetches the latest base branch and returning a room
 works offline. Use `git inn expand --rooms 6` to grow to six rooms in total.
-See [setup and expansion](docs/guide.md#set-up-an-agent-pool) for other policies.
+For an existing repository, preview an offline return policy with
+`git inn repo set-sync backend on-claim --dry-run`. Replace `backend` with
+the local name from `git inn repo list`. After returning its rooms,
+run the same command without `--dry-run` to apply the change.
+See [synchronization policies](docs/guide.md#fast-forward-synchronization).
 
 ## Book a room
 
@@ -70,10 +74,19 @@ git inn resume
 git inn leave
 ```
 
-Work on a task branch in the path returned by `book`. Use `resume` in a new
-shell or to refresh the heartbeat. Save your changes before `leave`. If an
-operation is blocked or interrupted, confirm the previous process and its
-Git commands have stopped, resolve the cause and run `git inn retry`.
+In a terminal, `book` prints the room and its full path.
+
+```text
+Booked repo-0 (claimed)
+/work/team-pool/repo-0
+```
+
+For scripts, use `git inn book "Fix the checkout flow" --json` or redirect
+stdout. Both forms return JSON. Work on a task branch in the path returned
+by `book`. Use `resume` in a new shell or to refresh the heartbeat. Save
+your changes before `leave`. If an operation is blocked or interrupted,
+confirm the previous process and its Git commands have stopped, resolve
+the cause and run `git inn retry`.
 
 Run `git inn instructions` to print seven lines for your project. Supply
 `--repo NAME` in a pool with multiple repositories. The
@@ -153,7 +166,10 @@ claims, crashes and the terminal.
   reservation throughout a session.
 - [Development and testing](docs/guide.md#development-and-testing) explains
   how to run the proofs and integration suites.
-- [Stage 8 plan](PLAN.md) maps the next six improvements to their GitHub issues.
+- [Maintenance preview](docs/guide.md#maintenance-preview) explains how to
+  inspect stalled operations and merged branches without changing a pool.
+- [T3 Code](docs/t3.md) shows how to verify the booked clone before Git or PR actions.
+- [Stage 8 plan](PLAN.md) maps the six improvements to their GitHub issues.
   The [Stage 7 plan](docs/stage-7-plan.md) records the session workflow.
 - [Fast status measurements](docs/fast-status.md) compare reservation lookup
   with full checkout inspection for pools of 10, 50 and 100 rooms.

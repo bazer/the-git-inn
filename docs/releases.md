@@ -9,7 +9,35 @@ library may be older. Set `BEND_LIBSQLITE` to an absolute library path
 to select a newer copy. Watch mode needs `/proc` and `stty`. Install
 tzdata for local time zones. The executable runs without Bend or Clang.
 
+## Upgrading to 0.6.0
+
+Read the [0.6.0 release notes](releases/v0.6.0.md) before upgrading.
+New pools can use `setup` and `expand` with independent
+clones. The session workflow adds `book`, `resume`, `room`, `leave` and
+`retry`. Setup defaults to `on-claim` for offline returns. Low-level
+`repo add` still defaults to `ff-only`, which fetches on both operations.
+
+Existing pools can [change synchronization](guide.md#fast-forward-synchronization)
+in place with `repo set-sync`. The [maintenance preview](guide.md#maintenance-preview)
+reports stalled operations and local branch evidence without deleting anything.
+Session commands now print short results in a terminal. Scripts that allocate a
+pseudo-terminal should pass `--json`. Redirected output and `room --json` retain
+their structured format. The [T3 example](t3.md) verifies a worker's checkout
+and documents manual selection for PR actions.
+
+**Breaking storage change.** [Back up first](#back-up-and-restore-a-pool).
+Opening schema 4 with a normal command such as `status` automatically
+migrates to schema 5 in a transaction. The new schema permits `both` and
+`on-claim` while preserving existing policies, reservations and history.
+Check the schema in `--version --details` even for builds with the same
+version number. Schema 4 clients reject the new database. Stop old workers,
+including source launchers and scheduled jobs, and upgrade them together.
+There is no in-place downgrade.
+
 ## Install or upgrade
+
+For an upgrade, complete the [backup](#back-up-and-restore-a-pool) before
+replacing the executable. Install all clients at the same time.
 
 In an empty directory, replace `vX.Y.Z` with the release tag. Stop if any
 command fails. Check the SHA-256 digest before running the binary.
@@ -29,26 +57,106 @@ git inn --version --details
 
 Compare the release number and commit with the tag and release notes.
 The checksum detects corruption and depends on trusting the release page.
-For upgrades, finish active work, stop all clients and back up pool data
-before replacing the binary. Update all clients together. Opening the pool
-can upgrade its [schema](guide.md#storage-and-concurrency), even on a read.
-An earlier binary may be unable to read the upgraded pool.
+See [storage and concurrency](guide.md#storage-and-concurrency) before opening a pool.
+
+## Back up and restore a pool
+
+Before installing a new client, save work and return rooms where possible.
+Record the old executable and its build details. With that client, review
+`status --details`, `checkout list` and `history --details --include-heartbeats`
+privately. Stop all clients, watches, automation and Git processes using the
+pool or its clones. Keep them stopped until the checks below pass.
+
+1. From outside the pool, create a new private backup directory on trusted
+   storage. Save the entire pool root, including the hidden data directory,
+   SQLite WAL and sidecars, locks, rooms and their hidden Git directories.
+   Save any external registered clones at the same time. Record their original
+   absolute paths. Backups contain credentials and unpublished work.
+2. Check the copy before opening the original with a new binary. For a pool
+   containing all its clones, the following Bash example uses GNU `cp` and
+   the SQLite CLI. Set `pool` and `backup` to absolute paths. The backup must
+   be outside the pool and must not exist yet.
+
+   ```sh
+   set -eu
+   umask 077
+   mkdir -m 700 -- "$backup"
+   cp -a -- "$pool" "$backup/pool"
+   sqlite3 -readonly "$backup/pool/.repo-pool-bend/pool.db" \
+     'PRAGMA user_version; PRAGMA integrity_check; PRAGMA foreign_key_check;'
+   ```
+
+   Expect the original version (4 for a schema 4 pool), then `ok` and no
+   further rows. Check the copies of the clones too. Never run the client
+   against the backup. Its paths still point at the original locations.
+3. Upgrade all clients together. Run `git inn --pool "$pool" doctor --json`
+   with the new binary, then compare status, configuration and history with
+   the original records. Verify schema 5 with the same SQLite checks on the
+   live database. Resolve any discrepancy before resuming work.
+4. To roll back, stop every process again. Preserve the upgraded pool and
+   clones separately, including any newer work. Move them aside intact.
+   Restore the saved directories to their **original, now absent** paths
+   with `cp -a -- "$backup/pool" "$pool"` and the equivalent for each external
+   clone. Never overlay a newer database or reuse its WAL. Check ownership,
+   mode 0700 on `.repo-pool-bend`, markers and the original schema and
+   integrity before starting the old binary. Run the old client's doctor,
+   compare status and history and reconcile any later work before reopening.
+   Changing `user_version` by hand cannot undo a migration.
 
 ## Prepare a release
 
 Use a clean checkout and the [CI toolchain](guide.md#reproduce-linux-ci).
-Set [VERSION](../VERSION) to `X.Y.Z` in the release commit. Run
+Set [VERSION](../VERSION) to `X.Y.Z` and include the reviewed notes in
+`docs/releases/vX.Y.Z.md` in the release commit. Run
 `make check-package` for a local rehearsal without tagging or publishing.
 It checks mismatched inputs and runs the same packaging script as
 `make package TAG=vX.Y.Z REVISION="$(git rev-parse HEAD)"`. The output is
 `bin/vX.Y.Z/git-inn-vX.Y.Z-linux-x86_64` and `SHA256SUMS`. The script
 installs a copy in a temporary prefix, initializes a disposable pool and
 compares the executable's metadata with the selected commit, compiler
-and SQLite schema.
+and SQLite schema. The staged executable also books, resumes and returns
+a room outside the checkout. The rehearsal runs migrations and a cold
+restore against the packaged copy.
 
-After review, create the matching tag at the tested commit. Explicitly
+Before tagging, confirm all of the following.
+
+- Review the combined changes and candidate notes. Confirm the version,
+  full commit and a clean `git status --porcelain` before and after testing.
+- Require green Linux proofs, native and source jobs on that revision.
+  Follow the [local checks](../PLAN.md#verification-for-each-change),
+  including the sandbox, then repeat the [pilot](pilot.md) with the package.
+- Verify `sha256sum --check SHA256SUMS` in the output directory. Compare
+  `--version --details` with VERSION, the full SHA, Bend 2.0.41 and schema 5.
+  Record results and resolve blockers in [#39](https://github.com/bazer/the-git-inn/issues/39).
+  Obtain explicit approval for that exact tag and commit.
+
+After approval, create the matching tag at the tested commit. Explicitly
 dispatch [Publish Linux release](../.github/workflows/release.yml) on that
 tag with `gh workflow run release.yml --ref vX.Y.Z`. Pushing a tag alone
 does nothing. The read-only job reruns the checks and packages the tested
 binary. Only the publication job can write releases. It rechecks the digest
-and remote tag, then uploads both files with generated release notes.
+and remote tag, then uploads both files with the reviewed release notes
+and a link to the exact build commit.
+
+## Verify the published asset
+
+Download both files from the release into an empty directory and follow the
+[installation steps](#install-or-upgrade) using a fresh temporary prefix
+instead of `$HOME/.local`. Check `command -v git-inn`, the downloaded digest
+and `git inn --version --details` against the approved tag, commit, compiler
+and schema. From outside the checkout, use a trusted local bare repository
+and set `source` to its absolute path and `base` to its base branch.
+
+```sh
+trial=$(mktemp -d)
+git inn --pool "$trial/pool" setup "$source" --base-branch "$base" --rooms 1
+cd "$trial/pool"
+git inn book smoke --session verify
+git inn resume --session verify
+git inn leave --session verify
+git inn doctor --json
+```
+
+Verify the same claimed reservation, then a free room and healthy pool.
+Record the release and workflow URLs, downloaded SHA-256, identity and
+sanitized results in #39. A local rehearsal cannot verify a published asset.

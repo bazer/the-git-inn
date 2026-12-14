@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source "$(dirname "$0")/fixture.sh"
+
+repository seed
+git clone -q --bare seed private-origin.git
+git clone -q "$tmp/private-origin.git" "room Å"
+"$cli" init >/dev/null
+"$cli" repo add demo >/dev/null
+"$cli" checkout add demo "room Å" --name c1 >/dev/null
+export PATH="$(dirname "$cli"):$PATH"
+python3 - "$cli" "$db" <<'PY'
+import fcntl
+import json
+import os
+import pty
+import sqlite3
+import struct
+import subprocess
+import sys
+import termios
+from pathlib import Path
+
+cli, database = sys.argv[1:]
+room = Path("room Å").resolve()
+task = "Private task"
+secret = None
+master, slave = pty.openpty()
+fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 12, 16, 0, 0))
+os.set_blocking(master, False)
+
+
+def run(*args, git=False, pipe=False, code=0):
+    command = ["git", "inn"] if git else [cli]
+    result = subprocess.run([*command, *args], stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE if pipe else slave,
+                            stderr=subprocess.PIPE, timeout=60)
+    out = result.stdout
+    if not pipe:
+        out = b""
+        while True:
+            try:
+                out += os.read(master, 8192)
+            except BlockingIOError:
+                break
+    assert result.returncode == code, (args[0], result.returncode)
+    assert not (out if code else result.stderr)
+    text = (result.stderr if code else out).decode().replace("\r\n", "\n")
+    assert "private-origin" not in text and (not secret or secret not in text)
+    assert "\x1b" not in text and "\u202e" not in text
+    if not pipe and "--json" not in args and args[0] != "room":
+        assert task not in text and not text.startswith("{")
+    return text
+
+
+def switch(*args):
+    subprocess.run(["git", "-C", room, "switch", "-q", *args], check=True)
+
+
+booked = f"Booked c1 (claimed)\n{room}\n"
+returned = "Returned c1 (free)\n"
+first = run("book", task, pipe=True)
+with sqlite3.connect(database) as db:
+    secret = db.execute("SELECT token FROM leases").fetchone()[0]
+assert secret not in first
+assert first == run("book", task, "--json", git=True)
+lease = json.loads(first)
+assert lease["path"] == str(room) and lease["state"] == "claimed" and lease["task"] == task
+assert run("book", task, git=True) == booked
+assert "another --session" in run("book", "other", code=3)
+assert json.loads(run("book", "other", git=True, pipe=True, code=3))["error"]["code"] == "session_conflict"
+switch("-c", "topic/日本語")
+assert run("resume") == f"Resumed c1 (claimed)\nBranch: topic/日本語\n{room}\n"
+assert json.loads(run("room", "--json", git=True))["branch"] == "topic/日本語"
+switch("-c", "hidden-" + secret)
+assert "[private]" in run("resume", git=True)
+switch("-c", "unsafe\u202ebranch")
+assert "unsafe branch" in run("resume")
+switch("--detach")
+assert "Branch: detached HEAD" in run("resume", git=True)
+assert json.loads(run("resume", pipe=True))["branch"] is None
+switch("main")
+assert run("leave", git=True) == returned
+
+origin = Path("private-origin.git")
+offline = origin.rename("offline")
+for command in [("book", task), ("retry",)]:
+    error = run(*command, git=command[0] == "retry", code=4)
+    assert "Check remote access" in error and "git inn retry" in error
+assert "git inn retry" in run("resume", code=4)
+offline.rename(origin)
+assert run("retry") == booked
+draft = room / "unsaved"
+draft.touch()
+assert "Save your changes" in run("leave", code=4)
+assert "git inn retry" in run("retry", git=True, code=4)
+assert json.loads(run("retry", "--json", code=4))["error"]["code"] == "release_blocked"
+draft.unlink()
+assert run("retry", git=True) == returned
+assert run("book", task) == booked
+assert json.loads(run("leave", pipe=True, git=True))["status"] == "free"
+# Never present a different, sanitized path as a usable working directory.
+unsafe = Path("room\x1b[2Jname")
+subprocess.run(["git", "clone", "-q", str(origin.resolve()), unsafe], check=True)
+subprocess.run([cli, "checkout", "add", "demo", unsafe, "--name", "a0"],
+               stdout=subprocess.DEVNULL, check=True)
+assert "Path contains controls" in run("book", task)
+assert json.loads(run("book", task, "--json"))["path"] == str(unsafe.resolve())
+assert run("leave") == "Returned a0 (free)\n"
+os.close(slave)
+os.close(master)
+PY
+echo 'PASS narrow session output, repeat booking, branches, recovery and JSON'
