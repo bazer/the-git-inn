@@ -173,7 +173,9 @@ claims, crashes and the terminal.
 - [Maintenance preview](docs/guide.md#maintenance-preview) explains how to
   inspect stalled operations and merged branches without changing a pool.
 - [T3 Code](docs/t3.md) shows how to verify the booked clone before Git or PR actions.
-- [Stage 9](PLAN.md) links the six Bend library projects to their results,
+- [Stage 10](PLAN.md) covers pool maintenance, room returns, shell and T3
+  integration, user upgrades and preparation for 0.7.0.
+  [Stage 9](docs/stage-9-plan.md) records the Bend library evaluations,
   including the optional CLI and MCP experiments.
   The [Stage 8 plan](docs/stage-8-plan.md) covers pool operations and the first
   Linux release. The [Stage 7 plan](docs/stage-7-plan.md) records the session workflow.

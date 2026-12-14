@@ -127,7 +127,8 @@ Before tagging, confirm all of the following.
   including the sandbox, then repeat the [pilot](pilot.md) with the package.
 - Verify `sha256sum --check SHA256SUMS` in the output directory. Compare
   `--version --details` with VERSION, the full SHA, Bend 2.0.41 and schema 5.
-  Record results and resolve blockers in [#39](https://github.com/bazer/the-git-inn/issues/39).
+  Record results and resolve blockers in the release issue listed in the
+  [current plan](../PLAN.md#work-items).
   Obtain explicit approval for that exact tag and commit.
 
 After approval, create the matching tag at the tested commit. Explicitly
