@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
-source "$(dirname "$0")/fixture.sh"
+root=$(realpath "$(dirname "$0")/..")
+source "$root/tests/fixture.sh"
+
+"$cli" -h >help
+python3 "$root/tests/completions.py" "$root"
 
 repository seed
 "$cli" setup seed --repo demo --rooms 1 --sync none >/dev/null

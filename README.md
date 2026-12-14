@@ -46,6 +46,8 @@ git inn -h
 
 Git finds the installed `git-inn` executable on your `PATH`. You can also run
 `git-inn --help` directly. The compiled executable runs without Bend.
+[Optional shell completions](docs/guide.md#shell-completions) support both
+forms in Bash, Zsh and Fish.
 
 ## Set up a pool
 
