@@ -7,7 +7,7 @@ using a local remote. Run `git inn -h` for the command list.
 
 The Git Inn has been tested on Linux with
 [Bend 2.0.41](https://github.com/bendlang/bend/releases/tag/v2.0.41),
-Git 2.56.1, GNU coreutils (including `sha256sum`, `head` and `date`), `find`,
+Git 2.56.1, GNU coreutils (including `test`, `stat`, `realpath`, `head` and `date`), `find`,
 util-linux `flock` and the system `libsqlite3` with JSON support. Details and watch mode use
 `json_pretty`, available in SQLite 3.46 and later. Time zones other than UTC
 require `tzdata` under `/usr/share/zoneinfo`. Watch mode uses Linux `/proc`
@@ -15,8 +15,10 @@ and `stty`.
 
 On the first run or build, Bend downloads packages for
 [SQLite](https://github.com/paymog/bend-kit/tree/main/sqlite),
-[terminal text](https://github.com/paymog/bend-kit/tree/main/tty), Unicode
-and [processes](https://github.com/paymog/bend-kit/tree/main/process).
+[terminal text](https://github.com/paymog/bend-kit/tree/main/tty), Unicode,
+[processes](https://github.com/paymog/bend-kit/tree/main/process),
+[file metadata](https://github.com/paymog/bend-kit/tree/main/files) and
+[SHA-256](https://hub.bend-lang.com/n/hhefesto-sha2).
 The imports in the Bend source pin their content hashes.
 
 Run the following commands from the repository root.
@@ -253,7 +255,7 @@ git-inn doctor --sandbox --probe-remote
 ```
 
 The default check stays local. It checks pool discovery, execution of
-`git`, `flock` and `sha256sum`, session identity, SQLite writer access and
+`git` and `flock`, session identity, SQLite writer access and
 each registered clone's marker and local Git access. SQLite needs write
 access to the database, marker and their containing directories.
 Each writer probe rolls back immediately.
@@ -703,7 +705,7 @@ make integration-native
   memory without calling Git.
 - `make integration` runs the CLI from source. `make integration-native` tests
   the compiled executable and a [staged installation](../tests/install.sh).
-  Both suites need Bash, `jq`, `sqlite3` and Python 3 for the pseudoterminal.
+  Both suites need Bash, `sha256sum`, `jq`, `sqlite3` and Python 3 for the pseudoterminal.
 - `make sandbox` runs the [installed workflow](sandbox.md) in isolated Linux
   namespaces. It requires Bubblewrap and support for unprivileged user namespaces.
 - `make check-version check-package` checks the build identity and rehearses

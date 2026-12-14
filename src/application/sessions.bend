@@ -1,4 +1,5 @@
 import Base
+import ./digest.bend as Digest
 import ./common.bend as C
 import ./recovery.bend as Recovery
 import ./service.bend as S
@@ -160,9 +161,7 @@ def book(+db: U32, +session: String, repo: String, +task: String) -> C.TaskIO(St
   do C.TaskIO<String>:
     C.usage(P.present(task), "Supply a task for book.")
     root : String <- D.scalar(db, "SELECT root FROM settings", [])
-    hash : Git.Output <- Git.process("sha256sum", [], session, 15000)
-    +hex : String = String.take(Git.line(hash), 64n)
-    C.require(Nat.is_eq(String.length(hex), 64n), 1, "lock_failed", "Cannot determine session lock.")
+    hex : String = Digest.sum(session)
     +lock : U32 <- R.connect(root ++ "/.repo-pool-bend/session-" ++ hex ++ ".db")
     C.finally(String, (do C.TaskIO<String>:
       D.exec(lock, "BEGIN IMMEDIATE")

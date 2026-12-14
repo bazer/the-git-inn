@@ -52,7 +52,7 @@ GIT
 chmod +x tools/git
 export PATH="$tmp/tools:$PATH"
 diagnose 0
-for key in discovery database_write marker_write git git_local session flock sha256sum; do check "$key" ok; done
+for key in discovery database_write marker_write git git_local session flock; do check "$key" ok; done
 check remote untested
 [[ ! -e remote ]]
 "$cli" doctor --sandbox | grep -q 'room git_local ok'
@@ -65,11 +65,16 @@ for tool in realpath dirname env test stat; do ln -s "/usr/bin/$tool" "minimal/$
 (PATH="$tmp/minimal" "$cli" doctor --sandbox --json >report 2>diagnostics && exit 1 || [[ $? == 4 ]])
 check git unavailable
 check flock unavailable
-check sha256sum unavailable
+jq -e 'all(.checks[]; .capability != "sha256sum")' report >/dev/null
 check git_local untested
 touch minimal/git
 (PATH="$tmp/minimal" "$cli" doctor --sandbox --json >report 2>diagnostics && exit 1 || [[ $? == 4 ]])
 check git denied
+rm minimal/git
+ln -s "$REAL_GIT" minimal/git
+ln -s "$(command -v flock)" minimal/flock
+PATH="$tmp/minimal" "$cli" doctor --sandbox --json >report
+jq -e '.healthy' report >/dev/null
 
 if (( EUID != 0 )); then
     for file in "$marker" "$db"; do
