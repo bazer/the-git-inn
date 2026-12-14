@@ -22,6 +22,7 @@ import ./application/expand.bend as Expand
 import ./application/views.bend as V
 import ./application/sandbox.bend as Sandbox
 import ./application/maintenance.bend as Maintenance
+import ./application/cleanup.bend as Cleanup
 
 def help() -> String:
   "The Git Inn — A Bend & Breakfast for Git clones.\n\ngit inn [--pool PATH] COMMAND [--json]\n"
@@ -31,6 +32,7 @@ def help() -> String:
   ++ "  expand --rooms N [--repo NAME] [--source SOURCE] [--table|--json]\n"
   ++ "  doctor [--sandbox [--session NAME] [--probe-remote]]\n"
   ++ "  maintenance [--repo REPO] [--json] (read-only)\n"
+  ++ "  maintenance remove CHECKOUT REF TIP [CHECKOUT REF TIP ...] (--dry-run | --apply) [--json]\n"
   ++ "  instructions [--repo REPO]\n"
   ++ "  import FILE --root DIR --repo REPO (--dry-run | --legacy-stopped)\n"
   ++ "  repo set-sync REPO both|on-claim|none|ff-only [--dry-run] (return all rooms first)\n"
@@ -274,6 +276,15 @@ def dispatch(+a: A.Args, path: String, words: +List<String>, show_help: Bool, ve
         A.only(a, ["--repo"])
         +db : U32 <- Discovery.locate(path, R.open)
         C.finally(String, Maintenance.run(db, A.get(a, "--repo"), A.has(a, "--json")), D.close(db))
+    case "maintenance" <> "remove" <> items _ _:
+      do C.TaskIO<String>:
+        A.only(a, ["--dry-run", "--apply"])
+        +apply : Bool = A.has(a, "--apply")
+        +dry : Bool = A.has(a, "--dry-run")
+        C.usage((apply || dry) && Bool.not(apply && dry), "Choose exactly one of --dry-run or --apply.")
+        selections : +List<Cleanup.Item> <- Cleanup.select(items, [])
+        +db : U32 <- Discovery.locate(path, R.open)
+        C.finally(String, Cleanup.run(db, selections, apply), D.close(db))
     case "maintenance" <> _ _ _:
       C.fail(String, 2, "usage", "Unexpected maintenance arguments.")
     case "room" <> Nil{} _ _:

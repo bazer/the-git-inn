@@ -418,7 +418,7 @@ snapshot. Repeat the lookup when the booking changes.
 A claim requires a clean checkout on the local base branch with no Git
 operation in progress. A release checks the working tree and may switch back
 to the base branch. Work branches and their commits remain available.
-The client never stashes, resets, cleans, commits, pushes or deletes branches.
+Reservation commands never stash, reset, clean, commit, push or delete branches.
 Changes, untracked files and ignored files that a switch would overwrite can
 block a release.
 
@@ -649,8 +649,54 @@ changing Git settings during the preview.
 Repeat the preview after `pool_changed` (exit 3). Even a successful preview
 can go stale immediately. Before any manual maintenance, coordinate with
 owners, stop concurrent use, preserve the work and recheck reservations,
-refs and upstream independently. This command has no cleanup mode. Schema
-1 lacks tracking metadata and is rejected without migration.
+refs and upstream independently. Schema 1 lacks tracking metadata and is
+rejected without migration.
+
+### Remove reviewed local branches
+
+Copy the checkout name, full local ref and full lowercase commit ID from
+the preview. Keep that ID fixed through review and application. For example,
+after reviewing the tip of `refs/heads/topic` in `repo-0`, set `tip` to that
+ID and check the plan.
+
+```sh
+git inn maintenance remove repo-0 refs/heads/topic "$tip" --dry-run
+```
+
+If the plan matches the work you intend to remove, run the same selection
+with explicit approval.
+
+```sh
+git inn maintenance remove repo-0 refs/heads/topic "$tip" --apply
+```
+
+Repeat the three arguments for each additional branch. Supply each checkout
+and ref pair once. The command validates the entire argument list first.
+It always prints JSON, with or without `--json`. Review the `planned`,
+`removed`, `skipped` and `failed` arrays. A skip includes a reason such as
+`reserved`, `tip_changed`, `unmerged` or `missing`. Skips alone exit 0.
+A failed transaction or internal item failure exits 4. Each item runs
+independently. Earlier removals survive a later failure or interruption.
+After confirming the CLI and Git processes have stopped, inspect the
+preview again. Repeat only reviewed selections with their original tips.
+A previously removed branch will be skipped as missing. Preserve any locks.
+
+Both modes take the checkout gate, check the marker and reservations,
+and repeat the local preview checks for each item. Linked worktrees and
+symbolic aliases to the selected ref prevent removal. No fetch occurs.
+Application requires util-linux `setpriv --pdeathsig` and `flock`. Git
+verifies HEAD, the local base and the tracking tip in the ref transaction
+and deletes only the selected local ref at its expected tip. Git also
+removes its reflog. Branch configuration remains. Reference transaction
+hooks are disabled for this operation. Use trusted clones where this is
+appropriate.
+
+Stop manual Git operations and editor background updates before cleanup.
+They bypass the gate. Git cannot atomically verify the worktree contents,
+configuration, linked worktree list or pool marker alongside the ref update.
+An unrelated branch switch to the same commit, or a ref changed and restored
+to the same ID, can escape detection. A dry run reserves nothing after it
+returns.
 
 ## Recovery
 
