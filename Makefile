@@ -60,7 +60,7 @@ integration-native: build
 	$(MAKE) integration-cli CLI=./bin/git-inn
 
 CLI ?= ./git-inn
-SUITES := integration sessions session-integrity sync fetch migrations import views discovery zones watch policies setup expand recovery instructions sandbox room t3 output maintenance
+SUITES := integration sessions session-integrity sync fetch migrations import views discovery zones watch policies setup expand recovery instructions sandbox room t3 output maintenance set-sync
 CHECKS := $(addprefix check-,$(SUITES))
 .PHONY: $(CHECKS) list-suites
 
