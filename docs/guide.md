@@ -136,8 +136,8 @@ Pipes and file redirection also select JSON. Errors go to stderr in the selected
 format. This script checks the working directory and return status.
 
 ```sh
-booking=$(git inn book "Implement history pagination" --json) || exit 1
-workdir=$(printf '%s' "$booking" | jq -er 'select(.state == "claimed") | .path') || exit 1
+git inn book "Implement history pagination" --json >/dev/null || exit 1
+workdir=$(git inn room --path) || exit 1
 git -C "$workdir" status --short --branch
 git inn leave | jq -e '.status == "free"'
 ```
@@ -341,12 +341,13 @@ remote and still returns its pool name. A missing checkout, noncanonical
 path, missing marker or marker belonging to another pool gives
 `binding_invalid` (exit 4). These failures return no working directory.
 
-Use the path only on success. For example, an integration can run Git in
-the selected directory without changing the caller's working directory.
+Use the path only on success. Shell command substitution strips trailing
+newlines, so use the single-line form when passing a path to Git in a shell.
+For paths rejected by this mode, use a JSON parser that passes the exact
+string directly to the child process.
 
 ```sh
-room=$(git inn room --json) || exit 1
-workdir=$(printf '%s' "$room" | jq -er 'select(.state == "claimed") | .path') || exit 1
+workdir=$(git inn room --path) || exit 1
 git -C "$workdir" status --short --branch
 ```
 

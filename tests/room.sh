@@ -180,8 +180,8 @@ if grep -q 'git fetch' slug-trace; then fail 'GitHub lookup fetched'; fi
 echo 'PASS matching bound GitHub address projects its owner and repository'
 
 # Model registered paths containing controls without exposing them in diagnostics.
-for control in $'\n' $'\r' $'\033' $'\u0085' $'\u2028' $'\u2029' $'\u202e'; do
-    unsafe="SECRET${control}room"
+for control in $'\n' $'\r' $'\033' $'\u0085' $'\u061c' $'\u200e' $'\u200f' $'\u2028' $'\u2029' $'\u202e'; do
+    unsafe="SECRETroom${control}"
     mv bound "$unsafe"
     sql "UPDATE checkouts SET path='$tmp/$unsafe' WHERE name='bound'"
     path_error 4 unsafe_path room
