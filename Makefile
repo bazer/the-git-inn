@@ -62,9 +62,13 @@ integration-native: build
 CLI ?= ./git-inn
 SUITES := integration sessions session-integrity sync fetch migrations import views discovery zones watch policies setup expand recovery instructions sandbox room t3
 CHECKS := $(addprefix check-,$(SUITES))
-.PHONY: $(CHECKS)
+.PHONY: $(CHECKS) list-suites
 
-integration-cli: $(CHECKS)
+list-suites:
+	@printf '%s\n' $(SUITES)
+
+# Start the real-time terminal interactions as early as possible.
+integration-cli: $(filter check-watch,$(CHECKS)) $(filter-out check-watch,$(CHECKS))
 
 check-watch:
 	python3 tests/watch.py "$(CLI)"
