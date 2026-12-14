@@ -10,6 +10,8 @@ cmp bin/git-inn "$executable"
 release=$(cat VERSION)
 expected="$(cat bin/identity)
 schema 5"
+[[ $(bin/git-inn --version) == "git-inn $release" ]]
+[[ $(bin/git-inn --version --details) == "$expected" ]]
 cd "$tmp"
 for variable in "${!GIT_@}"; do unset "$variable"; done
 export PATH="$tmp/stage/test path/bin:/usr/bin:/bin"
