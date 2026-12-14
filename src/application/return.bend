@@ -8,12 +8,38 @@ import ../storage/sessions.bend as B
 import ../git/local.bend as Git
 import ../git/sync.bend as Sync
 
-# The gate still holds the original marker open. A replacement at the
-# registered path must not inherit that gate, even with a copied binding.
+# Capture before opening the marker. Never take a new baseline after
+# waiting for either the checkout gate or the pool writer.
+type Target is Data:
+  Target{path: String, original: String}
+
+def location(target: Target) -> String:
+  Target{path, _} = target
+  path
+
 def identity(+path: String) -> C.TaskIO(String):
   do C.TaskIO<String>:
     r : Git.Output <- Git.run("stat", ["-c", "%d:%i", "--", path, path ++ "/.git", R.marker(path)])
     return Git.text(r)
+
+def capture(+path: String, release: Bool) -> C.TaskIO(Target):
+  do C.TaskIO<Target>:
+    original : String <- Bool.pick(C.TaskIO(String), release, identity(path), C.TaskIO.pure(String, ""))
+    return Target{path, original}
+
+def matches(path: String, +original: String) -> C.TaskIO(Bool):
+  do C.TaskIO<Bool>:
+    current : String <- identity(path)
+    return Bool.not(String.is_empty(original)) && String.eq(original, current)
+
+def acquired(target: Target, release: Bool) -> C.TaskIO(Unit):
+  match target release:
+    case _ False{}:
+      C.TaskIO.pure(Unit, Unit{})
+    case Target{path, original} True{}:
+      do C.TaskIO<Unit>:
+        valid : Bool <- matches(path, original)
+        C.require(valid, 4, "unavailable", "Checkout changed while acquiring the marker.")
 
 def verify_session(db: U32, name: String, id: String, key: P.Credentials) -> C.TaskIO(Unit):
   match id:
@@ -37,14 +63,13 @@ type Probe is Data:
   Release{path: String, config: G.Config, deadline: Nat, db: U32, name: String, id: String,
           key: P.Credentials, original: String, saved: String, policy: String}
 
-def prepare(+db: U32, +name: String, id: String, +path: String, +config: G.Config, +key: P.Credentials,
+def prepare(+db: U32, +name: String, id: String, target: Target, +config: G.Config, +key: P.Credentials,
             +policy: String, release: Bool) -> C.TaskIO(Probe):
-  match release:
-    case False{}:
+  match target release:
+    case Target{path, _} False{}:
       C.TaskIO.pure(Probe, Claim{path, config})
-    case True{}:
+    case Target{+path, original} True{}:
       do C.TaskIO<Probe>:
-        original : String <- identity(path)
         +saved : String <- binding(db, name, path, key, policy, config)
         C.require(Bool.not(String.is_empty(saved)), 3, "operation_changed", "Return changed. Inspect status.")
         start : Nat <- C.lift(Nat, IO.now())
@@ -60,6 +85,16 @@ def confirm(context: Probe) -> C.TaskIO(Unit):
       do C.TaskIO<Unit>:
         row : String <- binding(db, name, path, key, policy, config)
         C.require(String.eq(row, saved), 3, "operation_changed", "Return changed. Inspect status.")
+
+# The pool writer may have been held since the last successful Git read.
+def confirm_success(context: Probe, success: Bool) -> C.TaskIO(Unit):
+  match context success:
+    case Release{path, _, _, _, _, _, _, original, _, _} True{}:
+      do C.TaskIO<Unit>:
+        valid : Bool <- matches(path, original)
+        C.require(valid, 3, "operation_changed", "Checkout changed. Inspect status.")
+    case _ _:
+      C.TaskIO.pure(Unit, Unit{})
 
 def revalidate(context: Probe, db: U32, name: String, id: String, +path: String, key: P.Credentials,
                original: String) -> C.TaskIO(Bool):
@@ -111,9 +146,13 @@ def probe(+context: Probe) -> C.TaskIO(G.Snapshot):
   match context:
     case Claim{path, config}:
       Sync.inspect(path, config)
-    case Release{_, _, _, _, _, _, _, "", _, _}:
-      C.TaskIO.pure(G.Snapshot, Sync.unavailable(G.Ineligible{G.Unavailable{}}))
-    case Release{+path, config, deadline, db, name, id, key, original, _, _}:
+    case Release{+path, config, deadline, db, name, id, key, +original, _, _}:
       do C.TaskIO<G.Snapshot>:
-        state : Git.Activity <- Git.activity(path)
-        examine(path, config, deadline, revalidate(context, db, name, id, path, key, original), state)
+        valid : Bool <- matches(path, original)
+        Bool.pick(C.TaskIO(G.Snapshot), valid, (do C.TaskIO<G.Snapshot>:
+          state : Git.Activity <- Git.activity(path)
+          snapshot : G.Snapshot <- examine(path, config, deadline, revalidate(context, db, name, id, path, key, original), state)
+          # A successful inspection may authorize the next Git mutation.
+          same : Bool <- matches(path, original)
+          return Bool.pick(G.Snapshot, same, snapshot, Sync.unavailable(G.Ineligible{G.BindingChanged{}}))
+        ), C.TaskIO.pure(G.Snapshot, Sync.unavailable(G.Ineligible{G.BindingChanged{}})))

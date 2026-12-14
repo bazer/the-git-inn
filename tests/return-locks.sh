@@ -161,6 +161,70 @@ run(*recover)
 print("PASS unfinished merge takes precedence over a lock")
 
 marker = Path("a/.git/repo-pool-bend.db")
+
+# Observe the marker writer without competing for it. The pool writer
+# keeps the return from committing until the replacement is in place.
+def wait_for_gate(p):
+    # The source launcher may delegate SQLite to a child process.
+    info = marker.stat()
+    key = f"{os.major(info.st_dev):02x}:{os.minor(info.st_dev):02x}:{info.st_ino}"
+    until = time.monotonic() + 30
+    while p.poll() is None and time.monotonic() < until:
+        for line in Path("/proc/locks").read_text().splitlines():
+            fields = line.split()
+            if fields[3] == "WRITE" and fields[5] == key:
+                return
+        time.sleep(.005)
+    raise AssertionError("return did not acquire the original marker")
+
+def replacement_state(root):
+    return [(Path(root) / ".git" / name).read_bytes()
+            for name in ("HEAD", "logs/HEAD", "index", "repo-pool-bend.db")]
+
+def swap_while_gated(args, source, transient):
+    before = lease()
+    subprocess.run(["git", "clone", "-q", "origin.git", "replacement"], check=True)
+    subprocess.run(["git", "-C", "replacement", "switch", "-qc", "other"], check=True)
+    shutil.copyfile(source, "replacement/.git/repo-pool-bend.db")
+    untouched = replacement_state("replacement")
+    if transient:
+        Path("replacement/.git/index.lock").write_text("held")
+    db.execute("BEGIN IMMEDIATE")
+    with subprocess.Popen([cli, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p:
+        try:
+            wait_for_gate(p)
+            Path("a").rename("saved-a")
+            Path("replacement").rename("a")
+        finally:
+            db.execute("ROLLBACK")
+        if transient:
+            time.sleep(.15)
+            assert lock.read_text() == "held"
+            lock.unlink()
+        out, err = p.communicate(timeout=10)
+    assert replacement_state("a") == untouched, args[0]
+    assert p.returncode == 4 and not out, (args[0], p.returncode, err)
+    error = json.loads(err)["error"]
+    if error["code"] == "unavailable":
+        assert lease() == before
+    else:
+        assert error["code"] == "release_blocked" and error["details"]["reason"] == "binding_changed", error
+        assert lease() == ("blocked", "release", *before[2:])
+    Path("a").rename("replacement")
+    Path("saved-a").rename("a")
+    shutil.rmtree("replacement")
+
+for session in (True, False):
+    args, recover = reserve(session)
+    swap_while_gated(args, marker, True)
+    if lease()[0] == "claimed":
+        Path("a/draft").touch()
+        attempt(args, reason="dirty_checkout")
+        Path("a/draft").unlink()
+    swap_while_gated(recover, Path("b/.git/repo-pool-bend.db"), False)
+    assert run(*recover)["status"] == "free"
+    print("PASS", args[0], "and", recover[0], "reject checkout replacement while waiting for the pool writer")
+
 def replace():
     marker.rename("original")
     shutil.copyfile("original", marker)
