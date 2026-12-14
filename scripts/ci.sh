@@ -41,7 +41,8 @@ case ${1:-} in
     native|experiments)
         # Test the exact binary that passed packaging, including on reruns.
         sh scripts/identity.sh .tools/bin/bend | cmp bin/identity -
-        [[ $(bin/git-inn --version --details) == "$(cat bin/identity)
+        details=$(bin/git-inn --version --details)
+        [[ $details == "$(cat bin/identity)
 schema 5" ]]
         if [[ $1 == experiments ]]; then
             # Keep both experimental builds outside the installation and
