@@ -1,5 +1,20 @@
 # Linux CI measurements
 
+## Stage 9 coverage
+
+The proofs job runs [fixed-seed reservation histories](stage-9-properties.md)
+once alongside the existing model checks. The integration runners pick up
+the new CLI, filesystem and inspection suites through the same list in
+the Makefile. The [experiments job](guide.md#reproduce-linux-ci) runs
+alongside native integration. Both jobs verify the identity of the packaged
+client from the build job. Experiments compile in separate targets, use
+disposable pools and add no files to the release package.
+
+On the shared Linux host, compiling and testing both experiments from a
+populated Bend cache took 22.84 seconds with 8,712,868 KiB peak process
+RSS. The installed client and the other CI jobs do not compile the MCP
+server. This local measurement excludes toolchain and artifact downloads.
+
 ## Stage 7 baseline
 
 [PR #33](https://github.com/bazer/the-git-inn/actions/runs/49151685780)

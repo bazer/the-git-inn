@@ -29,7 +29,7 @@ hooks, filters, transports and credential helpers.
 | --- | --- |
 | All | Installed binary, loader, system libraries including SQLite, coreutils, find and util-linux flock on PATH and read access to the selected pool. Allow SQLite WAL and shared-memory files in the private pool directory. |
 | Discovery from a checkout | Git and read access to its repository and marker. An explicit pool path avoids discovery through Git. |
-| Status | Local Git, checkout files and markers for full status. Use `status --fast` for reservation data without per-room Git checks. |
+| Full status and ordinary doctor | Local Git, checkout files and markers. Optional `setpriv --pdeathsig` and `true` enable [bounded parallel reads](stage-9-inspection.md#interruption). Without them, inspection runs serially. Use `status --fast` for reservations without per-room probes. |
 | Room | Read access to the private binding, marker, checkout and local Git configuration. No fetch or heartbeat. |
 | Setup and expansion | Write access to the destination, private staging area and new clones. Read access to the clone source, including network access for network remotes. |
 | Book and retry a claim | Write access to pool data, checkout marker and lock files, worktree and Git directory. Access to the configured remote for synchronized repositories. |

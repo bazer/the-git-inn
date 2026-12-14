@@ -495,6 +495,13 @@ matching event, including when you set a limit or a sequence cursor.
 
 ## Status and history
 
+Full native status and ordinary doctor inspect up to four checkouts
+concurrently when the [host supports it](#requirements). Set
+`REPO_POOL_INSPECTION_WORKERS=1` for serial reads or `2` for a lower
+limit. Output follows the same order at every limit. The JavaScript
+runtime still executes one Git command at a time. See the
+[measurements and interruption behavior](stage-9-inspection.md).
+
 `git inn status --fast` lists reservations from SQLite. It skips per-room
 Git commands and marker checks. JSON marks `git.readiness` as `unchecked`
 and reports `unreserved` for a checkout without a lease. Its files may be
@@ -711,11 +718,19 @@ make integration-native
   [error handling during cleanup](../tests/cleanup.bend).
 - `make verify` also checks the proofs with the BendTT kernel. Use
   `.tools/bin/bendtt` or set `BENDTT`. Bend can build the kernel with Lean 4.34.0.
+- Both targets run [192 generated histories](stage-9-properties.md).
+  Run `make properties` for these alone or `make property-mutation` to
+  verify failure reporting and replay against a disposable regression.
 - `make demo` [simulates](../tests/example.bend) a failed fetch and recovery in
   memory without calling Git.
 - `make integration` runs the CLI from source. `make integration-native` tests
   the compiled executable and a [staged installation](../tests/install.sh).
-  Both suites need Bash, `sha256sum`, `jq`, `sqlite3` and Python 3 for the pseudoterminal.
+  Both suites need Bash, `sha256sum`, `jq`, `sqlite3` and Python 3.
+  The interruption test also needs working `setpriv --pdeathsig`
+  and permission to adopt orphaned test processes on Linux.
+- `make check-cli-probe` exercises [help and completion](stage-9-cli.md).
+  `make check-mcp` tests [two isolated MCP workers](stage-9-mcp.md).
+  These optional experiments stay outside the installed CLI.
 - `make sandbox` runs the [installed workflow](sandbox.md) in isolated Linux
   namespaces. It requires Bubblewrap and support for unprivileged user namespaces.
 - `make check-version check-package` checks the build identity and rehearses
@@ -812,6 +827,7 @@ bash scripts/ci.sh identity
 bash scripts/ci.sh archive
 bash scripts/ci.sh native-build
 bash scripts/ci.sh native
+bash scripts/ci.sh experiments
 bash scripts/ci.sh source 0 4
 bash scripts/ci.sh source 1 4
 bash scripts/ci.sh source 2 4
@@ -825,9 +841,11 @@ together, checks JSON support and compiles the bundled BendTT kernel. Use
 Setup and Bend's first package downloads need network access. The tests
 use local remotes and disposable pools.
 
-Run `native-build` before `native`. The latter checks the tested binary
-against the checkout revision and exercises all suites. On GitHub it
-downloads those inputs from the build job in the same workflow run.
+Run `native-build` before `native` and `experiments`. On GitHub both jobs
+download the tested executable from that build and verify its revision.
+The native job runs all integration suites. The experiments job builds the
+CLI and MCP prototypes separately and runs their fixtures. It needs Git's
+Bash completion script and util-linux `script`.
 The source jobs emit JavaScript once per runner and start a fresh copy of
 Bend's bundled Bun for every invocation. The identity job exercises the
 ordinary source launcher in both a checkout and an archive. To compile

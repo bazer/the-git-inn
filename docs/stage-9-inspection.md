@@ -56,42 +56,31 @@ their own marker lock and never use this guard.
 
 ## Native measurements
 
-The following three-run medians include the guard on top of `3544fe3`.
-Each triple lists **one / two / four** workers. The capability check adds
-one child PID per view. The per-room child count is unchanged.
+The combined client at `01cfb5b` includes parent-death cleanup and the
+[filesystem and hash changes](stage-9-helpers.md). These measurements
+used Linux, Git 2.56.1, Bend 2.0.41 and default native optimization.
+Other builds shared the machine, particularly during the 50-room tests.
+Compare limits within each row. Each triple lists **one / two / four**
+workers. The benchmark requires byte-identical JSON at all three limits.
 
 | Rooms | Command | Median ms | Peak KiB | Child PIDs per run | Peak Git probes |
 | ---: | --- | ---: | ---: | ---: | ---: |
-| 1 | status | 50.99 / 51.30 / 51.33 | 10860 / 10824 / 10724 | 27 | 1 / 1 / 1 |
-| 1 | doctor | 51.45 / 51.20 / 53.50 | 11196 / 11192 / 11152 | 27 | 1 / 1 / 1 |
-| 10 | status | 421.00 / 222.11 / 134.44 | 13120 / 12968 / 12932 | 216 | 1 / 2 / 4 |
-| 10 | doctor | 424.48 / 228.29 / 134.23 | 13220 / 13036 / 13252 | 216 | 1 / 2 / 4 |
-| 10 slow | status | 830.42 / 544.91 / 434.05 | 13028 / 13060 / 12688 | 217 | 1 / 2 / 4 |
-| 10 slow | doctor | 822.78 / 536.75 / 427.84 | 13436 / 13072 / 13012 | 217 | 1 / 2 / 4 |
+| 1 | status | 52.31 / 52.69 / 58.58 | 11704 / 11640 / 11452 | 21 | 1 / 1 / 1 |
+| 1 | doctor | 49.34 / 52.81 / 49.07 | 11288 / 11376 / 11208 | 21 | 1 / 1 / 1 |
+| 10 | status | 420.11 / 217.43 / 126.89 | 13952 / 13692 / 13872 | 165 | 1 / 2 / 4 |
+| 10 | doctor | 404.94 / 213.97 / 156.89 | 13276 / 13356 / 13532 | 165 | 1 / 2 / 4 |
+| 10 slow | status | 874.96 / 544.32 / 447.94 | 13848 / 13552 / 13688 | 166 | 1 / 2 / 4 |
+| 10 slow | doctor | 1025.17 / 557.40 / 446.39 | 13548 / 13588 / 13292 | 166 | 1 / 2 / 4 |
+| 50 | status | 2846.99 / 1345.37 / 732.22 | 14204 / 13588 / 14036 | 805 | 1 / 2 / 4 |
+| 50 | doctor | 2464.06 / 1030.27 / 544.64 | 13956 / 13724 / 13788 | 805 | 1 / 2 / 4 |
+| 100 | status | 4097.54 / 1995.98 / 1010.62 | 18836 / 18660 / 18212 | 1605 | 1 / 2 / 4 |
+| 100 | doctor | 3860.36 / 2036.75 / 1035.77 | 18784 / 18504 / 17940 | 1605 | 1 / 2 / 4 |
 
-### Before parent-death cleanup
-
-Based on `88831ef`, Linux, Git 2.56.1, Bend 2.0.41, optimized native build.
-Other jobs ran on this host. These are local observations, not CI thresholds.
-The [benchmark](../tests/benchmark.py) extends the [fast status fixture](fast-status.md)
-with clean independent clones of one local bare repository and no events.
-The original serial binary measured 40.65, 336.85, 1581.60 and 3229.56 ms
-for full status at 1, 10, 50 and 100 rooms respectively. The table compares
-the same new binary at each limit on identical clones. JSON must match byte
-for byte. Each triple lists **one / two / four** workers.
-
-| Rooms | Command | Median ms | Peak KiB | Child PIDs per run | Peak Git probes |
-| ---: | --- | ---: | ---: | ---: | ---: |
-| 1 | status | 44.58 / 39.87 / 40.21 | 11500 / 11540 / 11560 | 26 | 1 / 1 / 1 |
-| 1 | doctor | 43.6 / 40.46 / 42.05 | 11420 / 11424 / 11336 | 26 | 1 / 1 / 1 |
-| 10 | status | 345.59 / 166.78 / 106.19 | 13624 / 13436 / 13556 | 215 | 1 / 2 / 4 |
-| 10 | doctor | 328.95 / 169.55 / 105.03 | 13528 / 13304 / 13452 | 215 | 1 / 2 / 4 |
-| 10 slow | status | 753.39 / 496.92 / 404.07 | 13452 / 13340 / 13384 | 216 | 1 / 2 / 4 |
-| 10 slow | doctor | 746.28 / 504.11 / 431.47 | 13424 / 13216 / 13252 | 216 | 1 / 2 / 4 |
-| 50 | status | 1647.92 / 817.21 / 435.22 | 13908 / 14064 / 13532 | 1055 | 1 / 2 / 4 |
-| 50 | doctor | 1641.29 / 807.09 / 416.57 | 14264 / 13572 / 13572 | 1055 | 1 / 2 / 4 |
-| 100 | status | 3232.77 / 1650.07 / 1132.97 | 17880 / 17852 / 18324 | 2105 | 1 / 2 / 4 |
-| 100 | doctor | 3364.74 / 1851.55 / 1494.82 | 18040 / 18236 / 17976 | 2105 | 1 / 2 / 4 |
+The original serial client at `88831ef` took 40.65, 336.85, 1,581.60
+and 3,229.56 ms for full status at 1, 10, 50 and 100 rooms in a separate
+run. The [standalone inspection measurements](https://github.com/bazer/the-git-inn/blob/5cbb7fc17cf26684500273f246818c4cdc1310a6/docs/stage-9-inspection.md#native-measurements)
+isolate the guard from the helper changes. At ten rooms the combined
+client used 165 children per view, down from 216 with the guard alone.
 
 Each time is the median of three launches and memory is the highest GNU
 time maximum RSS across those launches, not summed process-tree memory.
@@ -120,10 +109,10 @@ INN_TEST_INSPECTION_TIMEOUT=1 bash tests/inspection.sh tests/git-inn
 The [inspection suite](../tests/inspection.sh) compares filtered and detailed
 status and unhealthy doctor reports with a hidden clone, a dirty filename,
 an active lease and a Git child terminated by signal. The native test also
-checks minimal-PATH output and [terminates only the reader](../tests/inspection-interrupt.py)
-with four probes asleep. It verifies all four exit and checks SQLite and
-marker locks. It changes a tracking
-ref between enumeration and verification, then pauses a probe while the
+checks minimal-PATH output. Both runtimes [terminate only the reader](../tests/inspection-interrupt.py)
+with active probes asleep, four for native and one for JavaScript. The test
+verifies that every probe exits and checks SQLite and marker locks.
+It changes a tracking ref between enumeration and verification, then pauses a probe while the
 same room is booked and returned. It checks pool and marker lock availability
 and a healthy follow-up report. The optional timeout case exercises the real
 15-second deadline outside the regular CI budget. [Views tests](../tests/views.sh)

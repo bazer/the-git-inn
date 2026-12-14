@@ -2,10 +2,11 @@
 
 ## Native measurements
 
-On Linux 7.3.8 with Git 2.56.1, SQLite 3.55.0 and Bend 2.0.41, I compared
-optimized builds before and after the helper changes. The baseline was
+The table compares optimized builds before and after the helper changes
+on Linux 7.3.8 with Git 2.56.1, SQLite 3.55.0 and Bend 2.0.41. The baseline was
 `88831ef`, whose runtime sources, Makefile, scripts and version match
-[v0.6.0](https://github.com/bazer/the-git-inn/tree/v0.6.0).
+[v0.6.0](https://github.com/bazer/the-git-inn/tree/v0.6.0). The second
+build was the isolated helper change at `db06604`.
 
 | Operation | Children before → after | Median ms before → after | Additional executables after |
 | --- | ---: | ---: | --- |
@@ -22,6 +23,24 @@ respectively. These are observed paths through a clean one-room pool.
 Other branches, hooks, transports, time zones and recovery can need more
 tools. See [sandbox permissions](sandbox.md#host-permissions) for read,
 write and network access. No new filesystem permissions are needed.
+
+### Combined client
+
+The same fixture at `01cfb5b` also includes [bounded inspection](stage-9-inspection.md).
+Setup now uses one extra child to check `setpriv` support before its
+final view. The per-probe guard replaces itself with Git through `env`.
+All other child counts match the standalone helper branch. No operation
+ran `sha256sum`.
+
+| Operation | Children | Median ms |
+| --- | ---: | ---: |
+| Setup | 78 | 133.86 |
+| Book | 64 | 120.18 |
+| Resume | 8 | 13.26 |
+| Leave | 20 | 36.76 |
+| Doctor with `--sandbox` | 15 | 19.51 |
+
+### Reproduction
 
 Run the [benchmark](../tests/helpers-benchmark.py) once per binary with
 Python 3 and strace on Linux. It uses independent disposable pools, a local
