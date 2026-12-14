@@ -153,7 +153,8 @@ claims, crashes and the terminal.
   reservation throughout a session.
 - [Development and testing](docs/guide.md#development-and-testing) explains
   how to run the proofs and integration suites.
-- [Stage 7 plan](PLAN.md) maps each part of the workflow to its GitHub issue.
+- [Stage 8 plan](PLAN.md) maps the next six improvements to their GitHub issues.
+  The [Stage 7 plan](docs/stage-7-plan.md) records the session workflow.
 - [Fast status measurements](docs/fast-status.md) compare reservation lookup
   with full checkout inspection for pools of 10, 50 and 100 rooms.
 
