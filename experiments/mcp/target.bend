@@ -13,11 +13,16 @@ def revision(+path: String, branch: String) -> C.TaskIO(String):
   do C.TaskIO<String>:
     root : Git.Output <- Git.git(path, ["rev-parse", "--show-toplevel"])
     check(String.eq(Git.text(root), path ++ "\n"))
-    +tip : Git.Output <- Git.git(path, ["rev-parse", "--verify", ref ++ "^{commit}"])
+    # Only the exact branch can supply a target. Revision shorthand can
+    # resolve refs/tags/refs/heads/... when the actual branch is absent.
+    +tip : Git.Output <- Git.git(path, ["show-ref", "--verify", "--hash", ref])
     check(Git.ok(tip))
-    current : Git.Output <- Git.git(path, ["symbolic-ref", "-q", "HEAD"])
+    +id : String = Git.line(tip)
+    kind : Git.Output <- Git.git(path, ["cat-file", "-t", id])
+    check(String.eq(Git.text(kind), "commit\n"))
+    current : Git.Output <- Git.git(path, ["symbolic-ref", "-q", "--no-recurse", "HEAD"])
     check(String.eq(Git.text(current), ref ++ "\n"))
-    return Git.line(tip)
+    return id
 
 # Room.run leaves a verified read snapshot open. Preserve the private
 # binding across both Git observations, even on a same-path rebooking.

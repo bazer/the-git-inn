@@ -24,15 +24,21 @@ jq -e -s --arg path "$path" --arg repository "$repository" --arg branch "$branch
 
 # Keep raw Git diagnostics private and reject a switch during inspection.
 ref="refs/heads/$branch"
+branch_tip() {
+    local oid
+    oid=$(git -C "$path" show-ref --verify --hash "$ref") || return 1
+    [[ $(git -C "$path" cat-file -t "$oid") == commit ]] || return 1
+    printf '%s\n' "$oid"
+}
 {
     [[ $(git -C "$path" rev-parse --show-toplevel) == "$path" ]]
-    [[ $(git -C "$path" symbolic-ref -q HEAD) == "$ref" ]]
-    head=$(git -C "$path" rev-parse --verify "$ref^{commit}")
+    [[ $(git -C "$path" symbolic-ref -q --no-recurse HEAD) == "$ref" ]]
+    head=$(branch_tip)
     [[ $# == 6 || $head == "$7" ]]
     fresh=$(lookup)
     [[ $fresh == "$room" ]]
-    tip=$(git -C "$path" rev-parse --verify "$ref^{commit}")
+    tip=$(branch_tip)
     [[ $tip == "$head" ]]
-    [[ $(git -C "$path" symbolic-ref -q HEAD) == "$ref" ]]
+    [[ $(git -C "$path" symbolic-ref -q --no-recurse HEAD) == "$ref" ]]
 } 2>/dev/null
 jq -c --arg head "$head" '{checkout,path,repository,branch,base,head:$head}' <<<"$room"

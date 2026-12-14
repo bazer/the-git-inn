@@ -175,6 +175,11 @@ def targets():
                                    _meta={"session": BLUE, "path": str(other)}))["result"]
         assert result["structuredContent"] == reviewed
         assert snapshot() == before
+        # A tag whose short name is the full branch ref cannot stand in for it.
+        run("git", "-C", path, "tag", "refs/heads/" + branch, common)
+        run("git", "-C", path, "update-ref", "-d", "refs/heads/" + branch)
+        reconnect.call("checkout_target", "target_changed")
+        run("git", "-C", path, "update-ref", "-d", "refs/tags/refs/heads/" + branch)
         run("git", "-C", path, "update-ref", "refs/heads/" + branch, tip)
         assert reconnect.call("checkout_target") == dict(reviewed, head=tip)
         run("git", "-C", path, "switch", "-q", "--detach")
@@ -190,7 +195,7 @@ def targets():
     shim.write_text("""#!/bin/sh
 set -eu
 "$REAL_GIT" "$@"
-if [ "${5:-}" = 'refs/heads/topic/red^{commit}' ]; then
+if [ "${3:-}" = show-ref ] && [ "${6:-}" = refs/heads/topic/red ]; then
     if [ -e "$RACE_DB" ]; then
         sqlite3 "$RACE_DB" "PRAGMA defer_foreign_keys=ON; BEGIN;
             UPDATE leases SET reservation_id='replacement' WHERE checkout='repo-0';

@@ -60,6 +60,12 @@ echo 'PASS explicit sessions and manual path selection across clones of one upst
 red_pick=(red demo demo "$red" topic/red)
 reviewed=$(git -C "$red" rev-parse HEAD)
 pick "${red_pick[@]}" "$reviewed"
+# A similarly named tag can satisfy rev-parse even when the branch is gone.
+git -C "$red" tag refs/heads/topic/red "$reviewed"
+git -C "$red" update-ref -d refs/heads/topic/red
+reject "${red_pick[@]}" "$reviewed"
+git -C "$red" update-ref -d refs/tags/refs/heads/topic/red
+git -C "$red" update-ref refs/heads/topic/red "$reviewed"
 git -C "$red" commit -q --allow-empty -m moved
 reject "${red_pick[@]}" "$reviewed"
 check_pick red "$red"
@@ -100,7 +106,7 @@ cat >"$tmp/bin/git" <<'SH'
 #!/usr/bin/env bash
 set -eu
 "$REAL_GIT" "$@"
-if [[ ${5:-} == 'refs/heads/topic/blue^{commit}' ]]; then
+if [[ ${3:-} == show-ref && ${6:-} == refs/heads/topic/blue ]]; then
     "$REAL_GIT" -C "$2" symbolic-ref HEAD refs/heads/main
 fi
 SH
