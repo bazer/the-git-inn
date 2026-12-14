@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-source "$(dirname "$0")/fixture.sh"
+suite=$(realpath "$(dirname "$0")")
+source "$suite/fixture.sh"
 
 repository seed
 git clone -q --bare seed server.git
@@ -20,6 +21,9 @@ mkdir probes
 cat >probes/git <<'SH'
 #!/bin/sh
 case "$MODE:$2:$3:$5" in
+    interrupt:*/c?:status:*)
+        echo "$$" >"${2##*/}.pid"
+        exec sleep 35 ;;
     fail:*/c2:status:*)
         echo PRIVATE-ERROR >&2
         kill -TERM "$$" ;;
@@ -73,14 +77,38 @@ inspect refs status | jq -e '.[2].note=="upstream_invalid" and .[2].git.upstream
 git -C c3 update-ref refs/heads/main HEAD^
 git -C c3 update-ref refs/remotes/origin/main HEAD
 
-# Stop one read after gate validation. Booking and returning even that same
-# checkout must still work while the read is pending.
 unset REPO_POOL_INSPECTION_WORKERS
+if [[ $cli == */bin/git-inn ]]; then
+    mkdir minimal
+    for tool in env git test stat find realpath sha256sum; do
+        ln -s "$(type -P "$tool")" "minimal/$tool"
+    done
+    PATH="$tmp/minimal" "$cli" status --json >fallback
+    "$cli" status --json | cmp fallback -
+    MODE=interrupt PATH="$tmp/probes:$PATH" python3 "$suite/inspection-interrupt.py" "$cli"
+    sql "BEGIN IMMEDIATE; ROLLBACK"
+    for room in c{1..4}; do
+        sqlite3 -batch -bail "$room/.git/repo-pool-bend.db" "BEGIN EXCLUSIVE; ROLLBACK"
+        flock -n "$room/.git/repo-pool-bend.db" true
+    done
+    echo 'PASS interrupted reader leaves no live probes or locks'
+fi
+
+# Stop one read after gate validation. Booking and returning even that same
+# checkout must still work while the read is pending. With the direct source
+# launcher, compile the two writers ahead of the 15-second Git deadline.
+writer=("$cli")
+if [[ $cli == "$(realpath "$suite/../git-inn")" ]]; then
+    bend="$suite/../.tools/bin/bend"
+    if [[ ! -x $bend ]]; then bend=$(command -v bend); fi
+    "$bend" "$suite/../src/main.bend" -o "$tmp/writer.js"
+    writer=(env BUN_BE_BUN=1 "$bend" "$tmp/writer.js")
+fi
 inspect pause status >paused &
 reader=$!
 trap 'touch continue; wait "$reader" || true; rm -rf -- "$tmp"' EXIT
 await_file() {
-    for ((i=0; i<500; i++)); do
+    for ((i=0; i<3000; i++)); do
         if [[ -f $1 ]]; then return; fi
         sleep 0.02
     done
@@ -90,8 +118,8 @@ await_file waiting
 sql "BEGIN IMMEDIATE; ROLLBACK"
 sqlite3 -batch -bail c1/.git/repo-pool-bend.db "BEGIN EXCLUSIVE; ROLLBACK"
 if [[ $cli == */bin/git-inn ]]; then await_file sibling; fi
-"$cli" book concurrent --repo demo | jq -e '.checkout=="c1"' >/dev/null
-"$cli" leave | jq -e '.status=="free"' >/dev/null
+"${writer[@]}" book concurrent --repo demo | jq -e '.checkout=="c1"' >/dev/null
+"${writer[@]}" leave | jq -e '.status=="free"' >/dev/null
 [[ ! -s paused ]]
 touch continue
 wait "$reader"

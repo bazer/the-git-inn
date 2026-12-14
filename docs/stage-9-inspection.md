@@ -7,7 +7,7 @@ limit. A single room runs inline.
 
 [Views](../src/application/views.bend) uses Bend Base `IO.fork` and `IO.join`.
 Native `Process.run` uses IO helper threads, so Git processes overlap without
-a new dependency. In Bend 2.0.41's JavaScript runtime the call blocks the
+a separate scheduler. In Bend 2.0.41's JavaScript runtime the call blocks the
 event loop. A three-room trace of the emitted source build showed one
 simultaneous Git probe at every setting for both commands. The same code
 keeps Git execution serial there. No separate process pool is needed.
@@ -37,7 +37,39 @@ diagnostics have separate writer and optional network checks. Those checks,
 maintenance, checkout selection, booking, return and recovery retain their
 existing execution and lock rules.
 
+## Interruption
+
+Bend 2.0.41's `Process.run` can kill a timed-out child while the caller
+is alive. It has no parent-death option. Once per full view, the coordinator
+checks `setpriv --pdeathsig KILL -- true`. If that fails (for example on a
+minimal `PATH`), it falls back to one unguarded worker. An interrupted
+fallback reader can leave its current Git command running.
+
+On success, each Git read from marker validation through tracking and file
+details starts with `setpriv --pdeathsig KILL -- env`. Both tools exec in
+place. Linux kills the direct probe if its spawning thread dies after the
+signal is armed. This does not cover the short startup window before
+`setpriv` arms the signal, separately forked descendants or non-Git helpers.
+Watch retains its terminal cleanup handlers. The existing per-command
+15-second timeout and output limits still apply. Mutations continue to use
+their own marker lock and never use this guard.
+
 ## Native measurements
+
+The following three-run medians include the guard on top of `3544fe3`.
+Each triple lists **one / two / four** workers. The capability check adds
+one child PID per view. The per-room child count is unchanged.
+
+| Rooms | Command | Median ms | Peak KiB | Child PIDs per run | Peak Git probes |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | status | 50.99 / 51.30 / 51.33 | 10860 / 10824 / 10724 | 27 | 1 / 1 / 1 |
+| 1 | doctor | 51.45 / 51.20 / 53.50 | 11196 / 11192 / 11152 | 27 | 1 / 1 / 1 |
+| 10 | status | 421.00 / 222.11 / 134.44 | 13120 / 12968 / 12932 | 216 | 1 / 2 / 4 |
+| 10 | doctor | 424.48 / 228.29 / 134.23 | 13220 / 13036 / 13252 | 216 | 1 / 2 / 4 |
+| 10 slow | status | 830.42 / 544.91 / 434.05 | 13028 / 13060 / 12688 | 217 | 1 / 2 / 4 |
+| 10 slow | doctor | 822.78 / 536.75 / 427.84 | 13436 / 13072 / 13012 | 217 | 1 / 2 / 4 |
+
+### Before parent-death cleanup
 
 Based on `88831ef`, Linux, Git 2.56.1, Bend 2.0.41, optimized native build.
 Other jobs ran on this host. These are local observations, not CI thresholds.
@@ -87,7 +119,10 @@ INN_TEST_INSPECTION_TIMEOUT=1 bash tests/inspection.sh tests/git-inn
 
 The [inspection suite](../tests/inspection.sh) compares filtered and detailed
 status and unhealthy doctor reports with a hidden clone, a dirty filename,
-an active lease and a Git child terminated by signal. It changes a tracking
+an active lease and a Git child terminated by signal. The native test also
+checks minimal-PATH output and [terminates only the reader](../tests/inspection-interrupt.py)
+with four probes asleep. It verifies all four exit and checks SQLite and
+marker locks. It changes a tracking
 ref between enumeration and verification, then pauses a probe while the
 same room is booked and returned. It checks pool and marker lock availability
 and a healthy follow-up report. The optional timeout case exercises the real

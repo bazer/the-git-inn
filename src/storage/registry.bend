@@ -244,12 +244,16 @@ def auto_repo(db: U32, specified: String) -> C.TaskIO(String):
     case repo:
       C.TaskIO.pure(String, repo)
 
-def accessible(+path: String) -> C.TaskIO(Bool):
+def accessible_read(+reader: Git.Reader) -> C.TaskIO(Bool):
+  Git.Reader{+path, _} = reader
   do C.TaskIO<Bool>:
-    healthy : Bool <- Git.independent(path)
+    healthy : Bool <- Git.independent_read(reader)
     exists : Bool <- Git.test("-f", marker(path))
     link : Bool <- Git.test("-L", marker(path))
     return healthy && exists && Bool.not(link)
+
+def accessible(path: String) -> C.TaskIO(Bool):
+  accessible_read(Git.Reader{path, False{}})
 
 # Probe only the marker. Never convert a pool database error or any failure
 # after saving a reservation into a skippable candidate.
@@ -284,9 +288,13 @@ def availability(result: Result<&1, &1, C.Problem, Gate>) -> Gate:
     case Fail{_}:
       Refused{G.Unavailable{}}
 
-def gate(+path: String, id: String, name: String, write: Bool) -> C.TaskIO(Gate):
+def check_gate(+reader: Git.Reader, id: String, name: String, write: Bool) -> C.TaskIO(Gate):
+  Git.Reader{path, _} = reader
   do C.TaskIO<Gate>:
-    safe : Bool <- accessible(path)
+    safe : Bool <- accessible_read(reader)
     result : Result<&1, &1, C.Problem, Gate> <- C.lift(Result<&1, &1, C.Problem, Gate>,
       Bool.pick(C.TaskIO(Gate), safe, probe(path, id, name, write), C.TaskIO.pure(Gate, Refused{G.Unavailable{}})))
     return availability(result)
+
+def gate(path: String, id: String, name: String, write: Bool) -> C.TaskIO(Gate):
+  check_gate(Git.Reader{path, False{}}, id, name, write)
