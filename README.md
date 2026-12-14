@@ -102,7 +102,9 @@ In a sandbox, allow the installed `git-inn` executable and run
 `git-inn doctor --sandbox` to check local access. You can invoke
 `git-inn book "Fix the checkout flow"`, `git-inn resume` and `git-inn leave`
 directly. See the [required permissions](docs/sandbox.md#host-permissions).
-Use `git inn room --json` to locate the active checkout from another tool.
+To run Git in the booked clone from a fresh shell, use
+`dir=$(git inn room --path) && git -C "$dir" status --short --branch`.
+Use `git inn room --json` for the exact path and structured metadata.
 
 ### Low-level example for scripts
 
@@ -176,6 +178,10 @@ claims, crashes and the terminal.
   how to run the proofs and integration suites.
 - [Maintenance preview](docs/guide.md#maintenance-preview) explains how to
   inspect stalled operations and merged branches without changing a pool.
+- [Branch removal](docs/guide.md#remove-reviewed-local-branches) covers
+  explicit selection, dry runs and the limits of concurrent manual edits.
+- [0.7.0 release notes](docs/releases/v0.7.0.md) cover changes since 0.6.0
+  and how to upgrade a pool.
 - [T3 Code](docs/t3.md) shows how to verify the booked clone before Git or PR actions.
 - [Stage 10](PLAN.md) covers pool maintenance, room returns, shell and T3
   integration, user upgrades and preparation for 0.7.0.

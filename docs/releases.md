@@ -9,6 +9,23 @@ library may be older. Set `BEND_LIBSQLITE` to an absolute library path
 to select a newer copy. Watch mode needs `/proc` and `stty`. Install
 tzdata for local time zones. The executable runs without Bend or Clang.
 
+## Upgrading from 0.6.0
+
+Read the [0.7.0 notes](releases/v0.7.0.md) and
+[back up the stopped pool](#back-up-and-restore-a-pool). Both releases
+use schema 5. Keep a copy of the previous executable and its build details.
+Choose a published build [with mise](#install-with-mise) or follow the
+[manual steps](#install-or-upgrade) to replace a standalone binary.
+The installed 0.6.0 client needs no new commands to perform the upgrade.
+
+Check `git inn --version --details` outside the source checkout. Run
+`git inn doctor --json` in the pool and compare reservations and history.
+Use the original session when resuming an existing booking. To switch
+back to 0.6.0, stop clients again and restore the old executable. This
+preserves subsequent history. Changing executables cannot restore a
+removed branch or undo a Git operation. Use the complete backup if you
+need to recover the earlier pool state.
+
 ## Upgrading to 0.6.0
 
 Read the [0.6.0 release notes](releases/v0.6.0.md) before upgrading.
