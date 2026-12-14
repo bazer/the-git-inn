@@ -169,8 +169,9 @@ claims, crashes and the terminal.
 - [Maintenance preview](docs/guide.md#maintenance-preview) explains how to
   inspect stalled operations and merged branches without changing a pool.
 - [T3 Code](docs/t3.md) shows how to verify the booked clone before Git or PR actions.
-- [Stage 8 plan](PLAN.md) maps the six improvements to their GitHub issues.
-  The [Stage 7 plan](docs/stage-7-plan.md) records the session workflow.
+- [Stage 9 plan](PLAN.md) links the six Bend library projects to their GitHub issues.
+  The [Stage 8 plan](docs/stage-8-plan.md) covers pool operations and the first
+  Linux release. The [Stage 7 plan](docs/stage-7-plan.md) records the session workflow.
 - [Fast status measurements](docs/fast-status.md) compare reservation lookup
   with full checkout inspection for pools of 10, 50 and 100 rooms.
 
