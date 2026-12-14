@@ -3,6 +3,7 @@ import ./common.bend as C
 import ./recovery.bend as Recovery
 import ./service.bend as S
 import ../storage/db.bend as D
+import ../storage/schema.bend as Schema
 import ../storage/registry.bend as R
 import ../storage/leases.bend as L
 import ../storage/sessions.bend as B
@@ -159,6 +160,7 @@ def book_or_repeat(+db: U32, +session: String, repo: String, +task: String, bind
 def book(+db: U32, +session: String, repo: String, +task: String) -> C.TaskIO(String):
   do C.TaskIO<String>:
     C.usage(P.present(task), "Supply a task for book.")
+    Schema.ensure(db)
     root : String <- D.scalar(db, "SELECT root FROM settings", [])
     hash : Git.Output <- Git.process("sha256sum", [], session, 15000)
     +hex : String = String.take(Git.line(hash), 64n)

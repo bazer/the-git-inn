@@ -1,5 +1,4 @@
 import Base
-import ../storage/schema.bend as Schema
 import ./common.bend as C
 import ../storage/db.bend as D
 import ../git/local.bend as Git
@@ -69,12 +68,3 @@ def locate(path: String, open_pool: String -> C.TaskIO(U32)) -> C.TaskIO(U32):
         select(root, open_pool)
     case configured:
       open_pool(configured)
-
-def open(path: String, preview: Bool) -> C.TaskIO(U32):
-  do C.TaskIO<U32>:
-    +db : U32 <- locate(path, R.open)
-    C.on_error(U32, (do C.TaskIO<U32>:
-      upgrading : Bool <- Schema.stage(db)
-      Bool.pick(C.TaskIO(Unit), upgrading && Bool.not(preview), D.exec(db, "COMMIT"), C.TaskIO.pure(Unit, Unit{}))
-      return db
-    ), D.close(db))

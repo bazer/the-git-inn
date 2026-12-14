@@ -60,7 +60,7 @@ integration-native: build
 	$(MAKE) integration-cli CLI=./bin/git-inn
 
 CLI ?= ./git-inn
-SUITES := integration sessions session-integrity sync fetch migrations import views discovery zones watch policies setup expand recovery instructions sandbox room t3 output maintenance set-sync
+SUITES := integration sessions session-integrity sync fetch migrations import views discovery zones watch policies setup expand recovery instructions sandbox room t3 output maintenance set-sync cli
 CHECKS := $(addprefix check-,$(SUITES))
 .PHONY: $(CHECKS) list-suites
 
@@ -93,3 +93,12 @@ package: build
 
 check-package: build
 	bash tests/package.sh "$(BEND)"
+
+# Opt-in experiment. Keep cli and its generators out of the shipped binary.
+.PHONY: check-cli-probe
+check-cli-probe: bin/cli-probe
+	bash tests/cli-probe.sh ./bin/cli-probe
+
+bin/cli-probe: experiments/cli/main.bend
+	mkdir -p bin
+	PATH="$(CURDIR)/.tools/bin:$$PATH" $(BEND) $< -o $@

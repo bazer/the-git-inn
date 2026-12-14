@@ -71,7 +71,7 @@ def reserve(db: U32, name: String, repo: String, prefer: String, owner: String, 
     case existing:
       S.request(db, name, repo, prefer, P.Credentials{owner, existing}, S.Resume{task})
 
-def claim(db: U32, +a: A.Args, +name: String) -> C.TaskIO(String):
+def claim(+db: U32, +a: A.Args, +name: String) -> C.TaskIO(String):
   do C.TaskIO<String>:
     A.only(a, ["--owner", "--task", "--token", "--repo", "--prefer"])
     +auto : Bool = String.eq(name, "auto")
@@ -79,13 +79,15 @@ def claim(db: U32, +a: A.Args, +name: String) -> C.TaskIO(String):
     C.usage(auto || Bool.not(A.has(a, "--prefer")), "--prefer requires claim auto.")
     owner : String <- A.owner(a)
     task : String <- A.required(a, "--task")
+    Schema.ensure(db)
     reserve(db, name, A.get(a, "--repo"), A.get(a, "--prefer"), owner, task, A.get(a, "--token"))
 
-def owned(db: U32, +a: A.Args, +name: String, job: S.Job) -> C.TaskIO(String):
+def owned(+db: U32, +a: A.Args, +name: String, job: S.Job) -> C.TaskIO(String):
   do C.TaskIO<String>:
     C.usage(Bool.not(String.eq(name, "auto")), "An explicit checkout name is required.")
     owner : String <- A.owner(a)
     token : String <- A.required(a, "--token")
+    Schema.ensure(db)
     S.request(db, name, "", "", P.Credentials{owner, token}, job)
 
 def interval(parts: +List<String>) -> C.TaskIO(Nat):
@@ -116,7 +118,7 @@ def show(+db: U32, +query: Screen.Query, +details: Bool, tokens: Bool, +width: N
         data : String <- Screen.data(db, query, details, False{})
         Screen.table(db, query, details, data, Nat.max(40n, W.width(W.size(dims, width))), color)
 
-def view(db: U32, +a: A.Args, +history: Bool, name: String) -> C.TaskIO(String):
+def view(+db: U32, +a: A.Args, +history: Bool, name: String) -> C.TaskIO(String):
   do C.TaskIO<String>:
     A.only(a, List.append(&2, String, ["--repo", "--details", "--table", "--watch", "--width", "--color", "--interval"],
       Bool.pick(+List<String>, history, ["--owner", "--limit", "--before", "--include-heartbeats"], ["--fast", "--show-tokens", "--stale-minutes"])))
@@ -147,9 +149,10 @@ def view(db: U32, +a: A.Args, +history: Bool, name: String) -> C.TaskIO(String):
     before : String <- A.before(A.get(a, "--before"))
     query : Screen.Query = Screen.Query{history, A.get(a, "--repo"), name, A.get(a, "--owner"), A.has(a, "--include-heartbeats"), limit, before, minutes, fast}
     table : Bool = Bool.not(json) && (tty || explicit || A.has(a, "--width") || A.has(a, "--color"))
+    Schema.ensure(db)
     show(db, query, A.has(a, "--details"), tokens, width, paint, ms, watch, table)
 
-def command(db: U32, +a: A.Args, words: +List<String>) -> C.TaskIO(String):
+def command(+db: U32, +a: A.Args, words: +List<String>) -> C.TaskIO(String):
   match words:
     case "expand" <> Nil{}:
       Expand.expand(db, a)
@@ -157,6 +160,7 @@ def command(db: U32, +a: A.Args, words: +List<String>) -> C.TaskIO(String):
       do C.TaskIO<String>:
         A.only(a, ["--repo"])
         C.usage(Bool.not(A.has(a, "--json")), "Instructions are Markdown. Omit --json.")
+        Schema.ensure(db)
         Instructions.run(db, A.get(a, "--repo"))
     case "repo" <> "add" <> name <> Nil{}:
       do C.TaskIO<String>:
@@ -166,6 +170,7 @@ def command(db: U32, +a: A.Args, words: +List<String>) -> C.TaskIO(String):
     case "repo" <> "list" <> Nil{}:
       do C.TaskIO<String>:
         A.only(a, [])
+        Schema.ensure(db)
         R.repo_list(db)
     case "checkout" <> "add" <> repo <> path <> Nil{}:
       do C.TaskIO<String>:
@@ -174,6 +179,7 @@ def command(db: U32, +a: A.Args, words: +List<String>) -> C.TaskIO(String):
     case "checkout" <> "list" <> Nil{}:
       do C.TaskIO<String>:
         A.only(a, [])
+        Schema.ensure(db)
         R.checkout_list(db)
     case "book" <> task <> Nil{}:
       do C.TaskIO<String>:
@@ -184,16 +190,19 @@ def command(db: U32, +a: A.Args, words: +List<String>) -> C.TaskIO(String):
       do C.TaskIO<String>:
         A.only(a, ["--session", "--repo"])
         session : String <- A.session(a)
+        Schema.ensure(db)
         Sessions.run(db, session, A.get(a, "--repo"), Sessions.Resume{})
     case "leave" <> Nil{}:
       do C.TaskIO<String>:
         A.only(a, ["--session", "--repo"])
         session : String <- A.session(a)
+        Schema.ensure(db)
         Sessions.run(db, session, A.get(a, "--repo"), Sessions.ReturnRoom{})
     case "retry" <> Nil{}:
       do C.TaskIO<String>:
         A.only(a, ["--session", "--repo"])
         session : String <- A.session(a)
+        Schema.ensure(db)
         Sessions.retry(db, session, A.get(a, "--repo"))
     case "claim" <> name <> Nil{}:
       claim(db, a, name)
@@ -229,8 +238,11 @@ def doctor(+a: A.Args, path: String, sandbox: Bool) -> C.TaskIO(String):
     case False{}:
       do C.TaskIO<String>:
         A.only(a, [])
-        +db : U32 <- Discovery.open(path, False{})
-        C.finally(String, V.doctor(db), D.close(db))
+        +db : U32 <- Discovery.locate(path, R.open)
+        C.finally(String, (do C.TaskIO<String>:
+          Schema.ensure(db)
+          V.doctor(db)
+        ), D.close(db))
 
 def version_text(identity: String, details: Bool, lines: +List<String>) -> String:
   match details lines:
@@ -287,7 +299,7 @@ def dispatch(+a: A.Args, path: String, words: +List<String>, show_help: Bool, ve
       C.fail(String, 2, "usage", "Expected one import file.")
     case +args _ _:
       do C.TaskIO<String>:
-        +db : U32 <- Discovery.open(path, A.has(a, "--dry-run"))
+        +db : U32 <- Discovery.locate(path, R.open)
         C.finally(String, Recovery.display(db, args, A.has(a, "--json"), command(db, a, args)), D.close(db))
 
 def execute() -> C.TaskIO(String):

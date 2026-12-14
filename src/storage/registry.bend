@@ -110,6 +110,7 @@ def repo_add(+db: U32, +repo: String, +base: String, +remote: String, +mode: Str
     C.usage(C.contains(["", "none", "ff-only", "both", "on-claim"], mode), "Use --sync both, on-claim or none.")
     Git.validate_branch(base)
     Git.validate_branch(remote)
+    Schema.ensure(db)
     D.exec(db, "BEGIN IMMEDIATE")
     D.execute(db, "INSERT INTO repositories(name,base_branch,remote,sync_mode) VALUES(?,?,?,?) ON CONFLICT(name) DO NOTHING",
       [repo, base, remote, C.nonempty(mode, "ff-only")])
@@ -181,6 +182,7 @@ def checkout_add(+db: U32, +repo: String, raw: String, requested: String) -> C.T
     C.name(name)
     usable : Bool <- Git.independent(path)
     C.usage(usable, "Expected an independent Git checkout root outside other pools.")
+    Schema.ensure(db)
     +remote : String <- D.scalar(db, "SELECT remote FROM repositories WHERE name=? AND (sync_mode<>'none' OR remote_identity<>'')", [repo])
     +identity : String <- Remote.identity(path, remote)
     C.require(String.is_empty(remote) || Bool.not(String.is_empty(identity)), 2, "remote_missing", "Cannot identify the configured fetch remote.")
