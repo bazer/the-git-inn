@@ -69,5 +69,7 @@ for line in [
     "book --session", "heartbeat demo --token", "book --session=a", "book --token=private",
     "status --json --table", "history --watch --table", "import file --dry-run --legacy-stopped",
     "repo list --sync", "status --json --json", "book task extra", "repo set-sync demo invalid",
+    "setup --sync invalid", "status --color sometimes", "recover demo --action resume",
 ]:
     assert not candidates(*line.split()), line
+assert not candidates("setup", "--sync", "both on-claim")

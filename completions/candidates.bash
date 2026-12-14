@@ -6,10 +6,22 @@ values='--rooms --source --pool --name --base-branch --remote --sync --repo --ow
 used=' '
 pending=
 args=()
+policies='both on-claim none ff-only'
+fixed_values() {
+    case $1 in
+        --sync) echo "$policies" ;;
+        --action) echo 'claim release' ;;
+        --color) echo 'auto always never' ;;
+    esac
+}
 has() { [[ $used == *" $1 "* ]]; }
 while IFS= read -r -d '' word; do
     if [[ $pending ]]; then
         [[ $word && $word != --* ]] || exit 0
+        choices=$(fixed_values "$pending")
+        if [[ $choices ]]; then
+            [[ $word != *[[:space:]]* && " $choices " == *" $word "* ]] || exit 0
+        fi
         pending=
         continue
     fi
@@ -49,7 +61,6 @@ exclusive --show-tokens --fast
 exclusive --show-tokens --table --watch
 exclusive --interval --json --table
 
-policies='both on-claim none ff-only'
 # Match positional words separately because the CLI allows interleaved
 # options. A colon consumes one free argument without suggesting a value.
 # Only advertise dependent options once the prerequisite is present.
@@ -69,11 +80,7 @@ offer() {
     done
     (( i == ${#args[@]} )) || return 0
     if [[ $pending ]]; then
-        case $pending in
-            --sync) echo "$policies" ;;
-            --action) echo 'claim release' ;;
-            --color) echo 'auto always never' ;;
-        esac
+        fixed_values "$pending"
         return 0
     fi
     [[ -z $next ]] || echo "$next"
