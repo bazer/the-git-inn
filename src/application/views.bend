@@ -9,14 +9,14 @@ import ../storage/db.bend as D
 import ../storage/leases.bend as L
 import ./common.bend as C
 
-def inspect(path: String, config: G.Config, gate: R.Gate) -> C.TaskIO(G.Snapshot):
+def inspect(reader: Git.Reader, config: G.Config, gate: R.Gate) -> C.TaskIO(G.Snapshot):
   match gate:
     case R.Refused{reason}:
       C.TaskIO.pure(G.Snapshot, Sync.unavailable(G.Ineligible{reason}))
     case R.Opened{handle}:
       do C.TaskIO<G.Snapshot>:
         D.close(handle)
-        Sync.inspect(path, config)
+        Sync.snapshot(reader, config)
 
 def status_json(+db: U32, +name: String, show: Bool, threshold: Nat, config: G.Config, +s: G.Snapshot, files: String) -> C.TaskIO(String):
   G.Snapshot{G.Info{branch, _, head, base_head}, G.Tracking{_, upstream, tip, ahead, behind}} = s
@@ -38,39 +38,105 @@ def status_json(+db: U32, +name: String, show: Bool, threshold: Nat, config: G.C
     D.exec(db, "COMMIT")
     return json
 
-def changed_files(path: String, needed: Bool) -> C.TaskIO(String):
+def read_changes(reader: Git.Reader, needed: Bool) -> C.TaskIO(String):
   match needed:
     case False{}:
       C.TaskIO.pure(String, "")
     case True{}:
       do C.TaskIO<String>:
-        r : Git.Output <- Git.git(path, ["-c", "core.quotePath=false", "status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none"])
+        r : Git.Output <- Git.read(reader, ["-c", "core.quotePath=false", "status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none"])
         return Git.line(r)
 
-def status_row(+db: U32, checkout: R.Checkout, show: Bool, threshold: Nat, details: Bool) -> C.TaskIO(String):
-  R.Checkout{+name, +path, +config} = checkout
-  do C.TaskIO<String>:
-    id : String <- R.pool_id(db)
-    gate : R.Gate <- R.gate(path, id, name, False{})
-    +s : G.Snapshot <- inspect(path, config, gate)
-    files : String <- changed_files(path, details && G.dirty(G.clean(s)))
-    status_json(db, name, show, threshold, config, s, files)
+def changed_files(path: String, needed: Bool) -> C.TaskIO(String):
+  read_changes(Git.Reader{path, False{}}, needed)
 
-def rows(xs: +List<String>, +db: U32, +show: Bool, +threshold: Nat, +details: Bool) -> C.TaskIO(+List<String>):
+type Reading is Data:
+  Reading{name: String, config: G.Config, snapshot: G.Snapshot, files: String}
+
+def Outcome() -> Type:
+  Result<&1, &1, C.Problem, Reading>
+
+# A probe owns its marker connection. inspect closes it before Sync.snapshot.
+# No pool handle, writer transaction or mutation enters a worker.
+def probe(checkout: R.Checkout, id: String, details: Bool, guarded: Bool) -> C.TaskIO(Reading):
+  R.Checkout{+name, path, +config} = checkout
+  +reader : Git.Reader = Git.Reader{path, guarded}
+  do C.TaskIO<Reading>:
+    gate : R.Gate <- R.check_gate(reader, id, name, False{})
+    +s : G.Snapshot <- inspect(reader, config, gate)
+    files : String <- read_changes(reader, details && G.dirty(G.clean(s)))
+    return Reading{name, config, s, files}
+
+def prepare(xs: +List<String>, +db: U32) -> C.TaskIO(List<R.Checkout>):
+  match xs:
+    case Nil{}:
+      C.TaskIO.pure(List<R.Checkout>, [])
+    case Con{name, rest}:
+      do C.TaskIO<List<R.Checkout>>:
+        checkout : R.Checkout <- R.checkout(db, name, "")
+        tail : List<R.Checkout> <- prepare(rest, db)
+        return checkout <> tail
+
+# Run the last probe inline. Join every fork even on failure, then consume
+# the results in candidate order. A singleton never needs a channel.
+def batch(xs: List<R.Checkout>, +id: String, +details: Bool, +guarded: Bool) -> IO(List<Outcome()>):
+  match xs:
+    case Nil{}:
+      IO.pure(List<Outcome()>, [])
+    case checkout <> Nil{}:
+      do IO<List<Outcome()>>:
+        value : Outcome() <- probe(checkout, id, details, guarded)
+        return [value]
+    case checkout <> rest:
+      do IO<List<Outcome()>>:
+        pending : Chan(Outcome()) <- IO.fork(Outcome(), probe(checkout, id, details, guarded))
+        tail : List<Outcome()> <- batch(rest, id, details, guarded)
+        value : Outcome() <- IO.join(Outcome(), pending)
+        return value <> tail
+
+def project(xs: List<Outcome()>, +db: U32, +show: Bool, +threshold: Nat) -> C.TaskIO(+List<String>):
   match xs:
     case Nil{}:
       C.TaskIO.pure(+List<String>, [])
-    case Con{name, rest}:
+    case Fail{issue} <> _:
+      C.reject(+List<String>, issue)
+    case Done{Reading{name, config, s, files}} <> rest:
       do C.TaskIO<+List<String>>:
-        checkout : R.Checkout <- R.checkout(db, name, "")
-        row : String <- status_row(db, checkout, show, threshold, details)
-        tail : +List<String> <- rows(rest, db, show, threshold, details)
+        row : String <- status_json(db, name, show, threshold, config, s, files)
+        tail : +List<String> <- project(rest, db, show, threshold)
         return row <> tail
+
+def workers(setting: String) -> Nat:
+  match setting:
+    case "1":
+      1n
+    case "2":
+      2n
+    case _:
+      4n
+
+def rows(fuel: Nat, xs: +List<String>, +db: U32, +id: String, +show: Bool, +threshold: Nat, +details: Bool, +limit: Nat, +guarded: Bool) -> C.TaskIO(+List<String>):
+  match fuel xs:
+    case _ Nil{}:
+      C.TaskIO.pure(+List<String>, [])
+    case 0n _:
+      C.fail(+List<String>, 1, "invalid_data", "Too many checkouts.")
+    case 1n+n +names:
+      do C.TaskIO<+List<String>>:
+        jobs : List<R.Checkout> <- prepare(List.take(&2, String, names, limit), db)
+        results : List<Outcome()> <- C.lift(List<Outcome()>, batch(jobs, id, details, guarded))
+        part : +List<String> <- project(results, db, show, threshold)
+        tail : +List<String> <- rows(n, List.drop(&2, String, names, limit), db, id, show, threshold, details, limit, guarded)
+        return List.append(&2, String, part, tail)
 
 def status(+db: U32, repo: String, show: Bool, minutes: Nat, details: Bool) -> C.TaskIO(String):
   do C.TaskIO<String>:
-    names : +List<String> <- R.candidates(db, repo, "")
-    values : +List<String> <- rows(names, db, show, Nat.mul(minutes, 60000n), details)
+    +names : +List<String> <- R.candidates(db, repo, "")
+    id : String <- R.pool_id(db)
+    setting : String <- C.env("REPO_POOL_INSPECTION_WORKERS")
+    +guarded : Bool <- Git.guard_available()
+    limit : Nat = Bool.pick(Nat, guarded, workers(setting), 1n)
+    values : +List<String> <- rows(List.length(&2, String, names), names, db, id, show, Nat.mul(minutes, 60000n), details, limit, guarded)
     return "[" ++ String.join(values, ",") ++ "]"
 
 # Read all leases in one SQLite snapshot. An unreserved room has not passed

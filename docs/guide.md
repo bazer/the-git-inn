@@ -13,6 +13,11 @@ util-linux `flock` and the system `libsqlite3` with JSON support. Details and wa
 require `tzdata` under `/usr/share/zoneinfo`. Watch mode uses Linux `/proc`
 and `stty`.
 
+For parallel native inspection, put util-linux `setpriv` with `--pdeathsig`
+support and coreutils `true` on `PATH`. If the capability check fails, full
+status and ordinary doctor inspect one checkout at a time without parent-death
+cleanup. See [inspection limits](stage-9-inspection.md#interruption).
+
 On the first run or build, Bend downloads packages for
 [SQLite](https://github.com/paymog/bend-kit/tree/main/sqlite),
 [terminal text](https://github.com/paymog/bend-kit/tree/main/tty), Unicode,

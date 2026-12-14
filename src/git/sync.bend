@@ -12,11 +12,14 @@ def base_head(git: G.Info) -> String:
   head
 
 # Inspect only local data. Status and claim preflight never fetch.
-def inspect(+path: String, +config: G.Config) -> C.TaskIO(G.Snapshot):
+def snapshot(+reader: Git.Reader, +config: G.Config) -> C.TaskIO(G.Snapshot):
   do C.TaskIO<G.Snapshot>:
-    +git : G.Info <- Git.inspect(path, Remote.base(config))
-    tracking : G.Tracking <- Remote.inspect(path, base_head(git), config)
+    +git : G.Info <- Git.inspect(reader, Remote.base(config))
+    tracking : G.Tracking <- Remote.read_tracking(reader, base_head(git), config)
     return G.Snapshot{git, tracking}
+
+def inspect(path: String, config: G.Config) -> C.TaskIO(G.Snapshot):
+  snapshot(Git.Reader{path, False{}}, config)
 
 # Only fixed failure codes cross into SQLite and error responses. Once a
 # reservation is saved, every Git failure must pass through Finish.

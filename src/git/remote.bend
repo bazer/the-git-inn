@@ -65,14 +65,18 @@ def digest(+url: String, path: String, valid: Bool) -> C.TaskIO(String):
 def url_identity(path: String, +url: String) -> C.TaskIO(String):
   digest(url, path, Bool.not(String.is_empty(url) || String.contains(url, "\n") || String.contains(url, "\r")))
 
-def identity(+path: String, remote: String) -> C.TaskIO(String):
+def read_identity(+reader: Git.Reader, remote: String) -> C.TaskIO(String):
+  Git.Reader{path, _} = reader
   match remote:
     case "":
       C.TaskIO.pure(String, "")
     case name:
       do C.TaskIO<String>:
-        r : Git.Output <- Git.git(path, ["remote", "get-url", name])
+        r : Git.Output <- Git.read(reader, ["remote", "get-url", name])
         url_identity(path, Git.line(r))
+
+def identity(path: String, remote: String) -> C.TaskIO(String):
+  read_identity(Git.Reader{path, False{}}, remote)
 
 def unknown(reason: G.Check) -> G.Tracking:
   G.Tracking{reason, "", "", "", ""}
@@ -85,39 +89,42 @@ def distance(ref: String, tip: String, fields: +List<String>) -> G.Tracking:
     case _:
       unknown(G.Ineligible{G.UpstreamInvalid{}})
 
-def compare(path: String, local: String, +ref: String, +tip: String, valid: Bool) -> C.TaskIO(G.Tracking):
+def compare(reader: Git.Reader, local: String, +ref: String, +tip: String, valid: Bool) -> C.TaskIO(G.Tracking):
   match valid:
     case False{}:
       C.TaskIO.pure(G.Tracking, unknown(G.Ineligible{G.UpstreamInvalid{}}))
     case True{}:
       do C.TaskIO<G.Tracking>:
-        counts : Git.Output <- Git.git(path, ["rev-list", "--left-right", "--count", local ++ "..." ++ tip])
+        counts : Git.Output <- Git.read(reader, ["rev-list", "--left-right", "--count", local ++ "..." ++ tip])
         return distance(ref, tip, String.split(Git.line(counts), '\t'))
 
 # Check the actual mapping in addition to the configured remote and merge
 # ref. Reject symbolic destinations before writing the tracking ref.
-def tracking(+path: String, +branch: String, +name: String, +local: String) -> C.TaskIO(G.Tracking):
+def tracking(+reader: Git.Reader, +branch: String, +name: String, +local: String) -> C.TaskIO(G.Tracking):
   do C.TaskIO<G.Tracking>:
     +source : String = "refs/heads/" ++ branch
     +ref : String = upstream(name, branch)
-    remote : Git.Output <- Git.git(path, ["config", "--get-all", "branch." ++ branch ++ ".remote"])
-    merge : Git.Output <- Git.git(path, ["config", "--get-all", "branch." ++ branch ++ ".merge"])
-    mapped : Git.Output <- Git.git(path, ["for-each-ref", "--format=%(refname)%09%(upstream)%09%(symref)", source])
-    target : Git.Output <- Git.git(path, ["for-each-ref", "--format=%(refname)%09%(objectname)%09%(symref)", ref])
-    revision : Git.Output <- Git.git(path, ["rev-parse", "--verify", ref ++ "^{commit}"])
+    remote : Git.Output <- Git.read(reader, ["config", "--get-all", "branch." ++ branch ++ ".remote"])
+    merge : Git.Output <- Git.read(reader, ["config", "--get-all", "branch." ++ branch ++ ".merge"])
+    mapped : Git.Output <- Git.read(reader, ["for-each-ref", "--format=%(refname)%09%(upstream)%09%(symref)", source])
+    target : Git.Output <- Git.read(reader, ["for-each-ref", "--format=%(refname)%09%(objectname)%09%(symref)", ref])
+    revision : Git.Output <- Git.read(reader, ["rev-parse", "--verify", ref ++ "^{commit}"])
     +tip : String = Git.line(revision)
     valid : Bool = String.eq(Git.line(remote), name) && String.eq(Git.line(merge), source)
       && String.eq(Git.line(mapped), source ++ "\t" ++ ref ++ "\t")
       && String.eq(Git.line(target), ref ++ "\t" ++ tip ++ "\t")
       && Bool.not(String.is_empty(tip) || String.is_empty(local))
-    compare(path, local, ref, tip, valid)
+    compare(reader, local, ref, tip, valid)
 
-def inspect(+path: String, local: String, config: G.Config) -> C.TaskIO(G.Tracking):
+def read_tracking(+reader: Git.Reader, local: String, config: G.Config) -> C.TaskIO(G.Tracking):
   match config:
     case G.Config{_, "", _}:
       C.TaskIO.pure(G.Tracking, unknown(G.Eligible{}))
     case G.Config{branch, +name, expected}:
       do C.TaskIO<G.Tracking>:
-        +actual : String <- identity(path, name)
+        +actual : String <- read_identity(reader, name)
         valid : Bool = Bool.not(String.is_empty(actual)) && String.eq(actual, expected)
-        Bool.pick(C.TaskIO(G.Tracking), valid, tracking(path, branch, name, local), C.TaskIO.pure(G.Tracking, unknown(G.Ineligible{G.RemoteChanged{}})))
+        Bool.pick(C.TaskIO(G.Tracking), valid, tracking(reader, branch, name, local), C.TaskIO.pure(G.Tracking, unknown(G.Ineligible{G.RemoteChanged{}})))
+
+def inspect(path: String, local: String, config: G.Config) -> C.TaskIO(G.Tracking):
+  read_tracking(Git.Reader{path, False{}}, local, config)
