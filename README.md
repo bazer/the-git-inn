@@ -70,10 +70,19 @@ git inn resume
 git inn leave
 ```
 
-Work on a task branch in the path returned by `book`. Use `resume` in a new
-shell or to refresh the heartbeat. Save your changes before `leave`. If an
-operation is blocked or interrupted, confirm the previous process and its
-Git commands have stopped, resolve the cause and run `git inn retry`.
+In a terminal, `book` prints the room and its full path.
+
+```text
+Booked repo-0 (claimed)
+/work/team-pool/repo-0
+```
+
+For scripts, use `git inn book "Fix the checkout flow" --json` or redirect
+stdout. Both forms return JSON. Work on a task branch in the path returned
+by `book`. Use `resume` in a new shell or to refresh the heartbeat. Save
+your changes before `leave`. If an operation is blocked or interrupted,
+confirm the previous process and its Git commands have stopped, resolve
+the cause and run `git inn retry`.
 
 Run `git inn instructions` to print seven lines for your project. Supply
 `--repo NAME` in a pool with multiple repositories. The

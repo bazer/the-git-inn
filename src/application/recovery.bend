@@ -114,17 +114,48 @@ def interactive(words: +List<String>, json: Bool) -> C.TaskIO(Bool):
     case _ _:
       C.TaskIO.pure(Bool, False{})
 
-def text(db: U32, +message: String) -> C.TaskIO(String):
+def failure_hint() -> String:
+  "Session command failed. Inspect git inn status --details before retrying."
+
+def text(db: U32, message: String) -> C.TaskIO(String):
   do C.TaskIO<String>:
     line : String <- D.scalar(db, "SELECT (?1->>'$.error.message')||coalesce(' Changes: '||(?1->>'$.error.details.changes'),'')", [message])
-    return F.safe(C.nonempty(line, message))
+    return F.safe(C.nonempty(line, failure_hint()))
+
+# Use only the committed response for the outcome, including retries. Keep
+# the whole path on its own line so the terminal can wrap it without clipping.
+def summary(fields: List<String>) -> String:
+  match fields:
+    case room <> "free" <> _ <> _ <> Nil{}:
+      "Returned " ++ F.safe(room) ++ " (free)"
+    case room <> state <> +path <> +branch <> Nil{}:
+      +clean = F.safe(path)
+      location = Bool.pick(String, String.eq(clean, path), clean, "Path contains controls. Use --json for the exact path.")
+      action = Bool.pick(String, String.is_empty(branch), "Booked ", "Resumed ")
+      ref = Bool.pick(String, String.is_empty(branch), "", "\nBranch: " ++ F.safe(branch))
+      action ++ F.safe(room) ++ " (" ++ F.safe(state) ++ ")" ++ ref ++ "\n" ++ location
+    case _:
+      "Operation completed. Check git inn status."
+
+def success(db: U32, message: String) -> C.TaskIO(String):
+  do C.TaskIO<String>:
+    fields : List<String> <- D.row(db, "SELECT ?1->>'checkout',coalesce(?1->>'status',?1->>'state'),?1->>'path',"
+      ++ "CASE WHEN json_type(?1,'$.branch') IS NULL THEN '' WHEN json_type(?1,'$.branch')='null' THEN 'detached HEAD' "
+      ++ "WHEN NOT EXISTS(SELECT 1 FROM leases WHERE checkout=(?1->>'checkout') "
+      ++ "AND reservation_id=(?1->>'reservation_id') AND instr(?1->>'branch',token)=0) "
+      ++ "THEN '[private]' ELSE ?1->>'branch' END", [message], 4n)
+    return summary(fields)
 
 def render(db: U32, enabled: Bool, result: Result<&1, &1, C.Problem, String>) -> C.TaskIO(String):
   match enabled result:
-    case True{} Fail{C.Diagnostic{status, +message}}:
+    case True{} Done{message}:
+      do C.TaskIO<String>:
+        line : Result<&1, &1, C.Problem, String> <- C.lift(Result<&1, &1, C.Problem, String>, success(db, message))
+        return prefer("Operation completed. Check git inn status.", line)
+    case True{} Fail{C.Diagnostic{status, message}}:
       do C.TaskIO<String>:
         line : Result<&1, &1, C.Problem, String> <- C.lift(Result<&1, &1, C.Problem, String>, text(db, message))
-        C.abort(String, status, prefer(message, line))
+        C.abort(String, status, prefer(failure_hint(), line))
     case _ other:
       IO.pure(Result<&1, &1, C.Problem, String>, other)
 
