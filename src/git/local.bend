@@ -1,4 +1,6 @@
 import Base
+# bend-kit-files 0.5.0.0
+import 0x65df81c37d98f9197002df5c678ce535/files.bend as Fs
 import ../domain/readiness.bend as G
 import ../application/common.bend as C
 
@@ -35,10 +37,34 @@ def line(r: Output) -> String:
   +s = text(r)
   String.take(s, Nat.sub(String.length(s), 1n))
 
-def test(flag: String, path: String) -> C.TaskIO(Bool):
+# stat follows links, just like test -e/-f/-d. Keep the independent
+# no-follow, effective owner and write access checks in coreutils.
+def matches(directory: Bool, info: Result<&1, &1, U32 & String, Fs.Info>) -> Bool:
+  match info:
+    case Done{Fs.Info{Fs.Directory{}, _, _}}:
+      directory
+    case Done{Fs.Info{Fs.Regular{}, _, _}}:
+      Bool.not(directory)
+    case _:
+      False{}
+
+def kind(path: String, directory: Bool) -> C.TaskIO(Bool):
   do C.TaskIO<Bool>:
-    r : Output <- run("test", [flag, path])
-    return ok(r)
+    info : Result<&1, &1, U32 & String, Fs.Info> <- C.lift(Result<&1, &1, U32 & String, Fs.Info>, Fs.stat(path))
+    return matches(directory, info)
+
+def test(flag: String, path: String) -> C.TaskIO(Bool):
+  match flag:
+    case "-e":
+      C.lift(Bool, Fs.exists(path))
+    case "-f":
+      kind(path, False{})
+    case "-d":
+      kind(path, True{})
+    case other:
+      do C.TaskIO<Bool>:
+        r : Output <- run("test", [other, path])
+        return ok(r)
 
 def canonical(path: String) -> C.TaskIO(String):
   do C.TaskIO<String>:

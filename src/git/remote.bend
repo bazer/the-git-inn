@@ -1,4 +1,5 @@
 import Base
+import ../application/digest.bend as Digest
 import ../domain/readiness.bend as G
 import ../application/common.bend as C
 import ./local.bend as Git
@@ -50,7 +51,7 @@ def prefix(parts: +List<String>) -> String:
     case _:
       ""
 
-# Hash on stdin. Never expose a remote URL or Git diagnostic in the pool,
+# Never expose a remote URL or Git diagnostic in the pool,
 # command arguments, status, history or errors.
 def digest(+url: String, path: String, valid: Bool) -> C.TaskIO(String):
   match valid:
@@ -59,9 +60,7 @@ def digest(+url: String, path: String, valid: Bool) -> C.TaskIO(String):
     case True{}:
       do C.TaskIO<String>:
         +value : String <- normalize(url, path, prefix(String.split(url, ':')))
-        hash : Git.Output <- Git.process("sha256sum", [], value, 15000)
-        +hex : String = String.take(Git.line(hash), 64n)
-        return Bool.pick(String, Bool.not(String.is_empty(value)) && Nat.is_eq(String.length(hex), 64n), hex, "")
+        return Bool.pick(String, String.is_empty(value), "", Digest.sum(value))
 
 def url_identity(path: String, +url: String) -> C.TaskIO(String):
   digest(url, path, Bool.not(String.is_empty(url) || String.contains(url, "\n") || String.contains(url, "\r")))

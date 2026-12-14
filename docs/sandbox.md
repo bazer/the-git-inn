@@ -36,6 +36,10 @@ hooks, filters, transports and credential helpers.
 | Resume | Write access to the pool database and checkout lock, plus local Git inspection. |
 | Leave and retry a return | Local writes as for booking. Only two-way synchronization needs the remote during return. |
 
+The client computes SHA-256 internally. Only tests and release verification
+need `sha256sum`. See the [helper measurements](stage-9-helpers.md) for
+the executable list by operation.
+
 Provide the Git configuration, transport programs, host keys and
 noninteractive authentication appropriate for the selected remote. Keep
 secrets out of command arguments and shared instructions. A local file
