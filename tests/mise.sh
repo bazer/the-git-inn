@@ -7,7 +7,7 @@ if (( $# < 1 || $# > 2 )); then
 fi
 for version in "$@"; do
     [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 2
-    git rev-parse --verify "refs/tags/v$version^{commit}" >/dev/null
+    git show-ref --verify --quiet "refs/tags/v$version"
 done
 [[ $# == 1 || $1 != "$2" ]] || exit 2
 [[ $(uname -sm) == 'Linux x86_64' ]]
@@ -30,9 +30,11 @@ select_version() {
 }
 
 verify() {
-    local tag="v$1" asset="git-inn-v$1-linux-x86_64" revision path digest details
-    revision=$(git -C "$root" rev-parse --verify "refs/tags/$tag^{commit}")
-    path=$(realpath "$("$mise" which git-inn)")
+    local tag="v$1" asset="git-inn-v$1-linux-x86_64" object revision path digest details direct via_git
+    object=$(git -C "$root" show-ref --verify --hash "refs/tags/$tag")
+    revision=$(git -C "$root" rev-parse --verify "$object^{commit}")
+    path=$("$mise" which git-inn)
+    path=$(realpath "$path")
     [[ $path == "$HOME/"*/git-inn && -x $path ]]
     curl -fsSL --proto '=https' --max-time 60 \
         "https://github.com/bazer/the-git-inn/releases/download/$tag/SHA256SUMS" -o SHA256SUMS
@@ -41,8 +43,9 @@ verify() {
     printf '%s  %s\n' "$digest" "$path" | sha256sum --check
     details=$("$path" --version --details)
     [[ $details == "git-inn $1"$'\n'"commit $revision"$'\n'* ]]
-    [[ $("$mise" exec -- git-inn --version --details) == "$details" ]]
-    [[ $("$mise" exec -- git inn --version --details) == "$details" ]]
+    direct=$("$mise" exec -- git-inn --version --details)
+    via_git=$("$mise" exec -- git inn --version --details)
+    [[ $direct == "$details" && $via_git == "$details" ]]
     "$mise" exec -- git inn -h >/dev/null
     printf 'PASS %s %s SHA-256 %s\n' "$tag" "$revision" "$digest"
 }
