@@ -618,20 +618,26 @@ A previously removed branch will be skipped as missing. Preserve any locks.
 
 Both modes take the checkout gate, check the marker and reservations,
 and repeat the local preview checks for each item. Linked worktrees and
-symbolic aliases to the selected ref prevent removal. No fetch occurs.
-Application requires util-linux `setpriv --pdeathsig` and `flock`. Git
-verifies HEAD, the local base and the tracking tip in the ref transaction
-and deletes only the selected local ref at its expected tip. Git also
-removes its reflog. Branch configuration remains. Reference transaction
-hooks are disabled for this operation. Use trusted clones where this is
-appropriate.
+symbolic aliases to the selected ref, including root refs such as
+`ORIG_HEAD`, prevent removal. The files backend and GNU `find` are required.
+No fetch occurs.
+
+Application also requires Bash with `coproc`, util-linux `setpriv --pdeathsig`
+and `flock`, and Git with interactive `update-ref --stdin` transactions.
+Git verifies HEAD, the local base, the tracking tip and the selected tip.
+While Git holds the prepared transaction locks, the CLI checks that HEAD
+still points directly to the expected branch and all participating branch
+and tracking refs are direct. A mismatch aborts the transaction. Git removes
+only the selected local ref and its reflog. Branch configuration remains.
+Reference transaction hooks are disabled for this operation. Use trusted
+clones where this is appropriate.
 
 Stop manual Git operations and editor background updates before cleanup.
 They bypass the gate. Git cannot atomically verify the worktree contents,
 configuration, linked worktree list or pool marker alongside the ref update.
-An unrelated branch switch to the same commit, or a ref changed and restored
-to the same ID, can escape detection. A dry run reserves nothing after it
-returns.
+Other refs can become aliases after inspection. A ref changed and restored
+to the same value before Git takes its locks can escape detection. A dry
+run reserves nothing after it returns.
 
 ## Recovery
 
