@@ -29,7 +29,9 @@ a local compiler. To build from source, follow the steps below.
 Start with [Bend 2.0.41](https://github.com/bendlang/bend/releases/tag/v2.0.41),
 Git, GNU Make, Clang 14 or newer, C development files and SQLite 3.46 or newer
 with JSON support. The [setup guide](docs/guide.md#requirements) covers the
-remaining tools and the source launcher.
+remaining tools and the source launcher. The first build downloads
+[pinned Bend packages](docs/stage-9-dependencies.md). A populated cache
+also supports offline builds.
 
 ```sh
 git clone https://github.com/bazer/the-git-inn.git
@@ -157,6 +159,8 @@ with its owner until they [recover it](docs/guide.md#recovery).
 The project includes [24 reservation laws](proofs/LAWS.bend),
 [Git decision proofs](proofs/SYNC_PROOF.bend) and
 [session proofs](proofs/SESSION_PROOF.bend). BendTT checks the model.
+[Generated histories](docs/stage-9-properties.md) test combinations of
+bookings, interruptions and retries and print a replay command on failure.
 Integration tests exercise real Git processes, SQLite transactions, competing
 claims, crashes and the terminal.
 
@@ -169,11 +173,12 @@ claims, crashes and the terminal.
 - [Maintenance preview](docs/guide.md#maintenance-preview) explains how to
   inspect stalled operations and merged branches without changing a pool.
 - [T3 Code](docs/t3.md) shows how to verify the booked clone before Git or PR actions.
-- [Stage 9 plan](PLAN.md) links the six Bend library projects to their GitHub issues.
+- [Stage 9](PLAN.md) links the six Bend library projects to their results,
+  including the optional CLI and MCP experiments.
   The [Stage 8 plan](docs/stage-8-plan.md) covers pool operations and the first
   Linux release. The [Stage 7 plan](docs/stage-7-plan.md) records the session workflow.
-- [Fast status measurements](docs/fast-status.md) compare reservation lookup
-  with full checkout inspection for pools of 10, 50 and 100 rooms.
+- [Fast status](docs/fast-status.md) reads reservations without inspecting Git.
+  [Full status](docs/stage-9-inspection.md) can inspect four rooms at once.
 
 ## License
 

@@ -23,9 +23,12 @@ def safe(+url: String) -> Bool:
     || String.contains(url, "\r") || String.contains(url, "?") || String.contains(url, "#")
     || (String.contains(url, "://") && String.contains(url, "@")))
 
+def validate_source(url: String) -> C.TaskIO(Unit):
+  C.usage(safe(url), "Supply a source without credentials, query or fragment. Use a Git credential helper.")
+
 def source(+url: String, path: String) -> C.TaskIO(String):
   do C.TaskIO<String>:
-    C.usage(safe(url), "Supply a source without credentials, query or fragment. Use a Git credential helper.")
+    validate_source(url)
     prefix : String = Remote.prefix(String.split(url, ':'))
     Bool.pick(C.TaskIO(String), String.is_empty(prefix), Remote.normalize(url, path, ""), C.TaskIO.pure(String, url))
 

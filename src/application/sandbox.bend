@@ -215,8 +215,7 @@ def run(path: String, session: String, probe: Bool, json: Bool) -> C.TaskIO(Stri
     identity : Finding = Bool.pick(Finding, P.present(C.nonempty(session, thread)), ok(), unavailable("Supply --session NAME or set CODEX_THREAD_ID."))
     +git : Finding <- executable("git")
     flock : Finding <- executable("flock")
-    hash : Finding <- executable("sha256sum")
     result : Result<&1, &1, C.Problem, U32> <- C.lift(Result<&1, &1, C.Problem, U32>, Discovery.locate(path, root => open_pool(root)))
     checks : +List<Check> <- located(result, passed(git), probe)
     report(Check{"session", "", identity} <> Check{"git", "", git} <>
-      Check{"flock", "", flock} <> Check{"sha256sum", "", hash} <> checks, json)
+      Check{"flock", "", flock} <> checks, json)

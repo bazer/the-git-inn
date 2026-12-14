@@ -4,25 +4,20 @@ Use Bend libraries to test more reservation histories, simplify the CLI and
 reduce the work needed to inspect a pool. Keep the [0.6.0 release](docs/releases/v0.6.0.md)
 as the compatibility baseline for both launchers, schema 5 and existing pools.
 
-## Work items
+## Work items and results
 
-The six issues can proceed in separate clones. Prioritize 9A so the other
-changes can use its regression tests.
-
-| Issue | Deliverable | First step |
+| Issue | Review | Decision and evidence |
 | --- | --- | --- |
-| [#48](https://github.com/bazer/the-git-inn/issues/48) | 9A — Generate reproducible reservation tests | Reproduce a known defect with a fixed seed |
-| [#49](https://github.com/bazer/the-git-inn/issues/49) | 9B — Evaluate generated CLI help and completion | Compare one session command and one nested command |
-| [#50](https://github.com/bazer/the-git-inn/issues/50) | 9C — Reduce external filesystem and hash commands | Trace child processes in a disposable pool |
-| [#51](https://github.com/bazer/the-git-inn/issues/51) | 9D — Inspect clones concurrently | Measure serial status and diagnostics |
-| [#52](https://github.com/bazer/the-git-inn/issues/52) | 9E — Prototype a session-bound MCP server | Demonstrate isolation between two workers |
-| [#53](https://github.com/bazer/the-git-inn/issues/53) | 9F — Upgrade and verify pinned dependencies | Inventory direct and transitive dependencies |
+| [#48](https://github.com/bazer/the-git-inn/issues/48) | [9A](https://github.com/bazer/the-git-inn/pull/55) | Run [192 replayable histories](docs/stage-9-properties.md) in the proofs job. |
+| [#49](https://github.com/bazer/the-git-inn/issues/49) | [9B](https://github.com/bazer/the-git-inn/pull/58) | Validate arguments before migration. Keep [generated help and completions](docs/stage-9-cli.md) experimental because duplicate options behave differently. |
+| [#50](https://github.com/bazer/the-git-inn/issues/50) | [9C](https://github.com/bazer/the-git-inn/pull/56) | [Hash in Bend and reduce filesystem subprocesses](docs/stage-9-helpers.md) while preserving lock and import identities. |
+| [#51](https://github.com/bazer/the-git-inn/issues/51) | [9D](https://github.com/bazer/the-git-inn/pull/60) | [Inspect up to four rooms](docs/stage-9-inspection.md) in native status and doctor when direct Git probes support parent-death cleanup. |
+| [#52](https://github.com/bazer/the-git-inn/issues/52) | [9E](https://github.com/bazer/the-git-inn/pull/59) | Keep the [MCP prototype](docs/stage-9-mcp.md) separate. Require a trusted per-worker launcher and opt-in writes. |
+| [#53](https://github.com/bazer/the-git-inn/issues/53) | [9F](https://github.com/bazer/the-git-inn/pull/57) | [Update process and TTY](docs/stage-9-dependencies.md), keep one Unicode table version and retain SQLite. |
 
-Start 9F's inventory alongside 9A and share proposed pins early. Work on
-9B–9E can proceed against 0.6.0 while that review runs. Coordinate CLI
-registration between 9B and 9E, and filesystem and process interfaces
-between 9C, 9D and 9F. Retest the combined changes before adopting shared
-dependency updates.
+The six branches share the 0.6.0 runtime baseline. The integration branch
+combines their commits and reruns the tests against one client. The
+experiments stay outside normal builds, installation and editor settings.
 
 ## 9A — Generate reproducible reservation tests
 

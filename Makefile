@@ -10,7 +10,7 @@ REFERENCE_CLI ?=
 
 .PHONY: mutation test verify demo build install integration integration-native integration-cli compare
 
-test:
+test: properties
 	$(BEND) proofs/PROOF.bend
 	$(BEND) proofs/SYNC_PROOF.bend
 	$(BEND) proofs/SESSION_PROOF.bend
@@ -18,13 +18,23 @@ test:
 	$(BEND) tests/session.bend
 	$(BEND) tests/cleanup.bend
 
-verify:
+verify: properties
 	$(BEND) proofs/PROOF.bend --verdict
 	$(BEND) proofs/SYNC_PROOF.bend --verdict
 	$(BEND) proofs/SESSION_PROOF.bend --verdict
 	$(BEND) tests/tests.bend
 	$(BEND) tests/session.bend
 	$(BEND) tests/cleanup.bend
+
+.PHONY: properties replay-properties property-mutation
+properties:
+	$(BEND) tests/properties.bend
+
+replay-properties:
+	$(BEND) tests/properties.bend -- "$$STEPS"
+
+property-mutation:
+	bash tests/property-mutation.sh "$(BEND)"
 
 mutation:
 	bash tests/mutation.sh "$(BEND)"
@@ -60,7 +70,7 @@ integration-native: build
 	$(MAKE) integration-cli CLI=./bin/git-inn
 
 CLI ?= ./git-inn
-SUITES := integration sessions session-integrity sync fetch migrations import views discovery zones watch policies setup expand recovery instructions sandbox room t3 output maintenance set-sync
+SUITES := integration sessions session-integrity sync fetch migrations import views discovery zones watch policies setup expand recovery instructions sandbox room t3 output maintenance set-sync cli helpers inspection
 CHECKS := $(addprefix check-,$(SUITES))
 .PHONY: $(CHECKS) list-suites
 
@@ -93,3 +103,24 @@ package: build
 
 check-package: build
 	bash tests/package.sh "$(BEND)"
+
+# Opt-in experiment. Keep cli and its generators out of the shipped binary.
+.PHONY: check-cli-probe
+check-cli-probe: bin/cli-probe
+	bash tests/cli-probe.sh ./bin/cli-probe
+
+bin/cli-probe: experiments/cli/main.bend
+	mkdir -p bin
+	PATH="$(CURDIR)/.tools/bin:$$PATH" $(BEND) $< -o $@
+
+# Separate experiment. Keep MCP imports outside the CLI source tree.
+.PHONY: build-mcp check-mcp
+build-mcp: bin/mcp.js
+
+bin/mcp.js: $(wildcard experiments/mcp/*.bend) $(RUNTIME)
+	mkdir -p bin
+	$(BEND) experiments/mcp/main.bend -o $@
+
+check-mcp: build
+	$(MAKE) build-mcp
+	python3 tests/mcp.py

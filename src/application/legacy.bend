@@ -1,4 +1,5 @@
 import Base
+import ./digest.bend as Digest
 import ../cli/args.bend as A
 import ./common.bend as C
 import ../storage/db.bend as D
@@ -246,9 +247,7 @@ def run(+db: U32, +a: A.Args, +file: String) -> C.TaskIO(String):
     C.usage(dir && regular, "Expected a checkout directory and a JSON file.")
     +doc : String <- read(file)
     C.require(Bool.not(String.is_empty(doc) || String.contains(doc, "\u{0}")), 2, "invalid_import", "Empty or invalid import file.")
-    digest : Git.Output <- Git.process("sha256sum", [], doc, 15000)
-    +hash : String = String.take(Git.line(digest), 64n)
-    C.require(Nat.is_eq(String.length(hash), 64n), 1, "io_error", "Cannot hash import file.")
+    +hash : String = Digest.sum(doc)
     # Commit the upgrade and import together. On failure or preview,
     # closing the connection rolls both back. A repeat on v5 is read-only.
     D.exec(db, "PRAGMA temp_store=MEMORY")

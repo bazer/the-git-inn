@@ -1,4 +1,6 @@
 import Base
+# bend-kit-files 0.5.0.0
+import 0x65df81c37d98f9197002df5c678ce535/files.bend as Fs
 import ../domain/readiness.bend as G
 import ../application/common.bend as C
 
@@ -35,10 +37,34 @@ def line(r: Output) -> String:
   +s = text(r)
   String.take(s, Nat.sub(String.length(s), 1n))
 
-def test(flag: String, path: String) -> C.TaskIO(Bool):
+# stat follows links, just like test -e/-f/-d. Keep the independent
+# no-follow, effective owner and write access checks in coreutils.
+def matches(directory: Bool, info: Result<&1, &1, U32 & String, Fs.Info>) -> Bool:
+  match info:
+    case Done{Fs.Info{Fs.Directory{}, _, _}}:
+      directory
+    case Done{Fs.Info{Fs.Regular{}, _, _}}:
+      Bool.not(directory)
+    case _:
+      False{}
+
+def kind(path: String, directory: Bool) -> C.TaskIO(Bool):
   do C.TaskIO<Bool>:
-    r : Output <- run("test", [flag, path])
-    return ok(r)
+    info : Result<&1, &1, U32 & String, Fs.Info> <- C.lift(Result<&1, &1, U32 & String, Fs.Info>, Fs.stat(path))
+    return matches(directory, info)
+
+def test(flag: String, path: String) -> C.TaskIO(Bool):
+  match flag:
+    case "-e":
+      C.lift(Bool, Fs.exists(path))
+    case "-f":
+      kind(path, False{})
+    case "-d":
+      kind(path, True{})
+    case other:
+      do C.TaskIO<Bool>:
+        r : Output <- run("test", [other, path])
+        return ok(r)
 
 def canonical(path: String) -> C.TaskIO(String):
   do C.TaskIO<String>:
@@ -66,6 +92,23 @@ def git_timeout(path: String, args: List<String>, timeout: U32) -> C.TaskIO(Outp
 def git(path: String, args: List<String>) -> C.TaskIO(Output):
   git_timeout(path, args, 15000)
 
+# Only read probes in a view opt into parent-death cleanup. setpriv and
+# env both exec in place, keeping Process.run's PID and deadline intact.
+type Reader is Data:
+  Reader{path: String, guarded: Bool}
+
+def guard_available() -> C.TaskIO(Bool):
+  do C.TaskIO<Bool>:
+    check : Output <- run("setpriv", ["--pdeathsig", "KILL", "--", "true"])
+    return ok(check)
+
+def read(reader: Reader, args: List<String>) -> C.TaskIO(Output):
+  match reader:
+    case Reader{path, False{}}:
+      git(path, args)
+    case Reader{path, True{}}:
+      run("setpriv", "--pdeathsig" <> "KILL" <> "--" <> "env" <> git_args(path, args, []))
+
 # SQLite releases the checkout gate if the CLI dies. Keep an independent
 # Linux flock in the Git process itself until that mutation has stopped.
 def mutate(+path: String, args: List<String>, timeout: U32) -> C.TaskIO(Output):
@@ -78,15 +121,19 @@ def validate_branch(+base: String) -> C.TaskIO(Unit):
     C.usage(ok(r) && Bool.not(String.starts_with(base, "-") || C.contains(["HEAD", "@"], base)), "Invalid base branch.")
 
 # The independent clone must still be at the registered canonical path.
-def independent(+path: String) -> C.TaskIO(Bool):
+def independent_read(+reader: Reader) -> C.TaskIO(Bool):
+  Reader{+path, _} = reader
   do C.TaskIO<Bool>:
     +dir : String = path ++ "/.git"
     directory : Bool <- test("-d", dir)
     link : Bool <- test("-L", dir)
     shared : Bool <- test("-e", dir ++ "/worktrees")
     other : Bool <- test("-e", dir ++ "/repo-pool.owner.json")
-    root : Output <- git(path, ["rev-parse", "--show-toplevel"])
+    root : Output <- read(reader, ["rev-parse", "--show-toplevel"])
     return directory && Bool.not(link || shared || other) && String.eq(line(root), path)
+
+def independent(path: String) -> C.TaskIO(Bool):
+  independent_read(Reader{path, False{}})
 
 def quiet(+path: String) -> C.TaskIO(Bool):
   do C.TaskIO<Bool>:
@@ -107,13 +154,14 @@ def assess(idle: Bool, attached: Bool, commits: Bool, +status: Output) -> G.Chec
     case True{} True{} True{}:
       Bool.pick(G.Check, ok(status), Bool.pick(G.Check, String.is_empty(text(status)), G.Eligible{}, G.Ineligible{G.DirtyCheckout{}}), G.Ineligible{G.GitFailed{}})
 
-def inspect(+path: String, base: String) -> C.TaskIO(G.Info):
+def inspect(+reader: Reader, base: String) -> C.TaskIO(G.Info):
+  Reader{path, _} = reader
   do C.TaskIO<G.Info>:
     idle : Bool <- quiet(path)
-    ref : Output <- git(path, ["symbolic-ref", "--quiet", "HEAD"])
+    ref : Output <- read(reader, ["symbolic-ref", "--quiet", "HEAD"])
     +target : String = line(ref)
-    +head : Output <- git(path, ["rev-parse", "--verify", "HEAD^{commit}"])
-    +first : Output <- git(path, ["rev-parse", "--verify", "refs/heads/" ++ base ++ "^{commit}"])
-    files : Output <- git(path, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none"])
+    +head : Output <- read(reader, ["rev-parse", "--verify", "HEAD^{commit}"])
+    +first : Output <- read(reader, ["rev-parse", "--verify", "refs/heads/" ++ base ++ "^{commit}"])
+    files : Output <- read(reader, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none"])
     return G.Info{String.drop(target, 11n), assess(idle, String.starts_with(target, "refs/heads/"),
       ok(head) && ok(first), files), line(head), line(first)}

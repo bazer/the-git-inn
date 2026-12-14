@@ -8,8 +8,9 @@ import ../git/local.bend as Git
 import ../storage/db.bend as D
 import ../storage/registry.bend as R
 import ./zone.bend as Zone
-import 0xd916b8d7dbe2b6ec06b01bff3ac75f31/tty.bend as T
-import 0xbce7c21ab5e884235ced466c8e5fe242/process.bend as Proc
+import 0x8d5f1a30a3a3ca63c64b43b43f3bed41/os.bend as TtyOs
+import 0x8d5f1a30a3a3ca63c64b43b43f3bed41/tty.bend as T
+import 0x8a70e484ba69c9c0d8a7bf246f460cfb/process.bend as Proc
 
 type Size is Data:
   Size{width: Nat, height: Nat}
@@ -222,7 +223,7 @@ def poll(fuel: Nat, +device: String, +deadline: Nat, +cap: Nat, +shape: Size) ->
         +read : String <- read_keys(opened)
         sig : U32 <- C.lift(U32, Proc.signal.poll())
         now : Nat <- C.lift(Nat, IO.now())
-        current : Maybe<&1, U32 & U32> <- C.lift(Maybe<&1, U32 & U32>, T.size())
+        current : Maybe<&1, U32 & U32> <- C.lift(Maybe<&1, U32 & U32>, TtyOs.size())
         +key : String = Bool.pick(String, U32.is_zero(sig) && Bool.not(String.contains(read, "\u{3}")), read, "\u{3}")
         again : Bool = String.is_empty(key) && Nat.is_lt(now, deadline) && Bool.not(resized(shape, size(current, cap)))
         Bool.pick(C.TaskIO(String), again, poll(n, device, deadline, cap, shape), C.TaskIO.pure(String, key))
@@ -276,7 +277,7 @@ def refresh(+db: U32, +query: S.Query, +term: Terminal, +cursor: Cursor, cache: 
   Terminal{_, _, cap, color, _, zone} = term
   Cursor{+anchor, +details, +opened, _} = cursor
   do C.TaskIO<Frame>:
-    dims : Maybe<&1, U32 & U32> <- C.lift(Maybe<&1, U32 & U32>, T.size())
+    dims : Maybe<&1, U32 & U32> <- C.lift(Maybe<&1, U32 & U32>, TtyOs.size())
     +shape : Size = size(dims, cap)
     +count : Nat = Nat.add(capacity(shape), 1n)
     valid : +List<F.Row> = Bool.pick(+List<F.Row>, Nat.is_eq(count, previous), cache, [])

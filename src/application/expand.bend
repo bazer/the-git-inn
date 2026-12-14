@@ -1,4 +1,5 @@
 import Base
+import ../storage/schema.bend as Schema
 import ./common.bend as C
 import ./views.bend as V
 import ./rooms.bend as Rooms
@@ -85,9 +86,12 @@ def expand(+db: U32, +a: A.Args) -> C.TaskIO(String):
     +table : Bool = A.has(a, "--table")
     C.usage(Bool.not(table && A.has(a, "--json")), "Choose one output format.")
     n : Nat <- Rooms.count(a)
+    +supplied : String = A.get(a, "--source")
+    Bool.pick(C.TaskIO(Unit), A.has(a, "--source"), Rooms.validate_source(supplied), C.TaskIO.pure(Unit, Unit{}))
+    Schema.ensure(db)
     +repo : String <- R.auto_repo(db, A.get(a, "--repo"))
     R.repo_exists(db, repo)
     +root : String <- D.scalar(db, "SELECT root FROM settings", [])
     result : Result<&1, &1, C.Problem, String> <- C.lift(Result<&1, &1, C.Problem, String>,
-      Rooms.serialized(root, run(db, repo, root, n, A.get(a, "--source"))))
+      Rooms.serialized(root, run(db, repo, root, n, supplied)))
     formatted(db, table, result)

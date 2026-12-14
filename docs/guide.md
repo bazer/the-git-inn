@@ -7,17 +7,29 @@ using a local remote. Run `git inn -h` for the command list.
 
 The Git Inn has been tested on Linux with
 [Bend 2.0.41](https://github.com/bendlang/bend/releases/tag/v2.0.41),
-Git 2.56.1, GNU coreutils (including `sha256sum`, `head` and `date`), `find`,
+Git 2.56.1, GNU coreutils (including `test`, `stat`, `realpath`, `head` and `date`), `find`,
 util-linux `flock` and the system `libsqlite3` with JSON support. Details and watch mode use
 `json_pretty`, available in SQLite 3.46 and later. Time zones other than UTC
 require `tzdata` under `/usr/share/zoneinfo`. Watch mode uses Linux `/proc`
 and `stty`.
 
+For parallel native inspection, put util-linux `setpriv` with `--pdeathsig`
+support and coreutils `true` on `PATH`. If the capability check fails, full
+status and ordinary doctor inspect one checkout at a time without parent-death
+cleanup. See [inspection limits](stage-9-inspection.md#interruption).
+
 On the first run or build, Bend downloads packages for
 [SQLite](https://github.com/paymog/bend-kit/tree/main/sqlite),
-[terminal text](https://github.com/paymog/bend-kit/tree/main/tty), Unicode
-and [processes](https://github.com/paymog/bend-kit/tree/main/process).
-The imports in the Bend source pin their content hashes.
+[terminal text](https://github.com/paymog/bend-kit/tree/main/tty), Unicode,
+[processes](https://github.com/paymog/bend-kit/tree/main/process),
+[file metadata](https://github.com/paymog/bend-kit/tree/main/files) and
+[SHA-256](https://hub.bend-lang.com/n/hhefesto-sha2).
+Direct imports pin content hashes. Bend also resolves versioned imports
+inside those packages. Keep the populated `~/.bend/lib` directory for
+offline builds with the same compiler and dependencies. See the
+[package inventory and offline build check](stage-9-dependencies.md).
+The installed executable needs neither that cache nor network access to
+download packages.
 
 Run the following commands from the repository root.
 
@@ -224,7 +236,9 @@ For example, growing from three to six adds `repo-3` through `repo-5`.
 
 The client checks the effective fetch URL of a bound clone against the
 stored identity. If it cannot find a safe match, pass `--source ADDRESS`.
-The supplied source must match that same identity. Older local-only
+The client checks the syntax of an explicit source before any schema
+upgrade, even when the pool already has enough rooms. To add rooms, the
+source must match the stored identity. Older local-only
 repositories without a registered identity cannot be expanded safely.
 Use setup with a new repository name and independent rooms.
 
@@ -253,7 +267,7 @@ git-inn doctor --sandbox --probe-remote
 ```
 
 The default check stays local. It checks pool discovery, execution of
-`git`, `flock` and `sha256sum`, session identity, SQLite writer access and
+`git` and `flock`, session identity, SQLite writer access and
 each registered clone's marker and local Git access. SQLite needs write
 access to the database, marker and their containing directories.
 Each writer probe rolls back immediately.
@@ -483,6 +497,13 @@ matching event, including when you set a limit or a sequence cursor.
 
 ## Status and history
 
+Full native status and ordinary doctor inspect up to four checkouts
+concurrently when the [host supports it](#requirements). Set
+`REPO_POOL_INSPECTION_WORKERS=1` for serial reads or `2` for a lower
+limit. Output follows the same order at every limit. The JavaScript
+runtime still executes one Git command at a time. See the
+[measurements and interruption behavior](stage-9-inspection.md).
+
 `git inn status --fast` lists reservations from SQLite. It skips per-room
 Git commands and marker checks. JSON marks `git.readiness` as `unchecked`
 and reports `unreserved` for a checkout without a lease. Its files may be
@@ -699,11 +720,19 @@ make integration-native
   [error handling during cleanup](../tests/cleanup.bend).
 - `make verify` also checks the proofs with the BendTT kernel. Use
   `.tools/bin/bendtt` or set `BENDTT`. Bend can build the kernel with Lean 4.34.0.
+- Both targets run [192 generated histories](stage-9-properties.md).
+  Run `make properties` for these alone or `make property-mutation` to
+  verify failure reporting and replay against a disposable regression.
 - `make demo` [simulates](../tests/example.bend) a failed fetch and recovery in
   memory without calling Git.
 - `make integration` runs the CLI from source. `make integration-native` tests
   the compiled executable and a [staged installation](../tests/install.sh).
-  Both suites need Bash, `jq`, `sqlite3` and Python 3 for the pseudoterminal.
+  Both suites need Bash, `sha256sum`, `jq`, `sqlite3` and Python 3.
+  The interruption test also needs working `setpriv --pdeathsig`
+  and permission to adopt orphaned test processes on Linux.
+- `make check-cli-probe` exercises [help and completion](stage-9-cli.md).
+  `make check-mcp` tests [two isolated MCP workers](stage-9-mcp.md).
+  These optional experiments stay outside the installed CLI.
 - `make sandbox` runs the [installed workflow](sandbox.md) in isolated Linux
   namespaces. It requires Bubblewrap and support for unprivileged user namespaces.
 - `make check-version check-package` checks the build identity and rehearses
@@ -800,6 +829,7 @@ bash scripts/ci.sh identity
 bash scripts/ci.sh archive
 bash scripts/ci.sh native-build
 bash scripts/ci.sh native
+bash scripts/ci.sh experiments
 bash scripts/ci.sh source 0 4
 bash scripts/ci.sh source 1 4
 bash scripts/ci.sh source 2 4
@@ -813,9 +843,11 @@ together, checks JSON support and compiles the bundled BendTT kernel. Use
 Setup and Bend's first package downloads need network access. The tests
 use local remotes and disposable pools.
 
-Run `native-build` before `native`. The latter checks the tested binary
-against the checkout revision and exercises all suites. On GitHub it
-downloads those inputs from the build job in the same workflow run.
+Run `native-build` before `native` and `experiments`. On GitHub both jobs
+download the tested executable from that build and verify its revision.
+The native job runs all integration suites. The experiments job builds the
+CLI and MCP prototypes separately and runs their fixtures. It needs Git's
+Bash completion script and util-linux `script`.
 The source jobs emit JavaScript once per runner and start a fresh copy of
 Bend's bundled Bun for every invocation. The identity job exercises the
 ordinary source launcher in both a checkout and an archive. To compile

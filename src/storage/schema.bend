@@ -87,3 +87,10 @@ def stage(+db: U32) -> C.TaskIO(Bool):
   do C.TaskIO<Bool>:
     v : String <- version(db)
     begin_upgrade(db, v)
+
+# Ordinary commands call this after argument validation, before using v5.
+# Import and set-sync manage their own transaction and preview semantics.
+def ensure(+db: U32) -> C.TaskIO(Unit):
+  do C.TaskIO<Unit>:
+    upgrading : Bool <- stage(db)
+    Bool.pick(C.TaskIO(Unit), upgrading, D.exec(db, "COMMIT"), C.TaskIO.pure(Unit, Unit{}))
