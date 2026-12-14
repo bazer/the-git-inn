@@ -236,7 +236,9 @@ For example, growing from three to six adds `repo-3` through `repo-5`.
 
 The client checks the effective fetch URL of a bound clone against the
 stored identity. If it cannot find a safe match, pass `--source ADDRESS`.
-The supplied source must match that same identity. Older local-only
+The client checks the syntax of an explicit source before any schema
+upgrade, even when the pool already has enough rooms. To add rooms, the
+source must match the stored identity. Older local-only
 repositories without a registered identity cannot be expanded safely.
 Use setup with a new repository name and independent rooms.
 

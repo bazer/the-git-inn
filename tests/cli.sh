@@ -2,10 +2,8 @@
 set -euo pipefail
 source "$(dirname "$0")/fixture.sh"
 
-repository room
-"$cli" init >/dev/null
-"$cli" repo add demo --sync none >/dev/null
-"$cli" checkout add demo room >/dev/null
+repository seed
+"$cli" setup seed --repo demo --rooms 1 --sync none >/dev/null
 sql "ALTER TABLE repositories RENAME COLUMN sync_mode TO saved;
      ALTER TABLE repositories ADD COLUMN sync_mode TEXT NOT NULL DEFAULT 'none' CHECK(sync_mode IN ('none','ff-only'));
      UPDATE repositories SET sync_mode=saved;
@@ -40,9 +38,12 @@ reject repo set-syn demo both
 reject repo set-sync demo invalid
 reject repo set-sync demo both --session private
 reject status --json --table
-reject release room
+reject release repo-0
 reject repo add test --sync invalid
 reject expand --rooms zero
+# Reject an invalid explicit source before migration, even for a no-op.
+reject expand --rooms 2 --source 'seed?synthetic'
+reject expand --rooms 1 --source 'seed#synthetic'
 reject instructions --repo 'invalid/name'
 
 # Check precedence and option placement with a real booking on the old pool.
