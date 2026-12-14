@@ -173,13 +173,16 @@ with tempfile.TemporaryDirectory(prefix="git-inn-terminal-") as temporary:
     finally:
         terminal.dispose()
 
-    terminal = Terminal(root, "history", "--watch")
-    try:
-        terminal.expect("LIVE")
-        terminal.close(key=b"\x03")
-        print("PASS Ctrl+C terminal restoration")
-    finally:
-        terminal.dispose()
+    # Watch turns off ISIG. An input byte and an externally delivered
+    # interrupt therefore reach two different paths in the runtime.
+    for sig in (None, signal.SIGINT):
+        terminal = Terminal(root, "history", "--watch")
+        try:
+            terminal.expect("LIVE")
+            terminal.close(sig=sig, key=b"\x03")
+        finally:
+            terminal.dispose()
+    print("PASS Ctrl+C and SIGINT terminal restoration")
 
     database = root / ".repo-pool-bend/pool.db"
     with sqlite3.connect(database) as db:
