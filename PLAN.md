@@ -18,8 +18,8 @@ the [0.6.0 release](docs/releases/v0.6.0.md) as the compatibility baseline.
 | [#63](https://github.com/bazer/the-git-inn/issues/63) | 10B — Handle short-lived Git locks on return | First priority, alongside 10A |
 | [#64](https://github.com/bazer/the-git-inn/issues/64) | 10C — Print the active checkout path | Independent of the T3 integration |
 | [#65](https://github.com/bazer/the-git-inn/issues/65) | 10D — Connect T3 workers to booked clones | Use the existing JSON lookup |
-| [#66](https://github.com/bazer/the-git-inn/issues/66) | 10E — Ship Bash, Zsh and Fish completions | Add new flags as 10A, 10C and 10F settle |
-| [#67](https://github.com/bazer/the-git-inn/issues/67) | 10F — Verify and roll back user upgrades | Use local release fixtures |
+| [#66](https://github.com/bazer/the-git-inn/issues/66) | 10E — Ship Bash, Zsh and Fish completions | Add new flags as 10A and 10C settle |
+| [#67](https://github.com/bazer/the-git-inn/issues/67) | 10F — Support installation and upgrades through mise | Test 0.6.0 now and coordinate release checks with 10G |
 | [#68](https://github.com/bazer/the-git-inn/issues/68) | 10G — Prepare version 0.7.0 | Rehearse early, verify after 10A–10F |
 
 ## 10A — Remove reviewed local branches
@@ -85,19 +85,21 @@ works without opening a pool, contacting a remote or exposing session
 data. Check suggestions against the integrated CLI, including new flags,
 mutually exclusive options and quoted paths.
 
-## 10F — Upgrade the user installation
+## 10F — Support installation and upgrades through mise
 
-Add `git inn upgrade` with a check-only mode for the supported
-[Linux installation](docs/releases.md#install-or-upgrade). Show the
-installed and target builds, including revisions when available. Handle
-development builds that share a release number. Verify the platform,
-asset, SHA-256 digest and build identity. Document the trust placed in
-the release source.
+Use the [mise GitHub backend](https://mise.jdx.dev/dev-tools/backends/github.html)
+to install the published Linux x86-64 binary as `git-inn`. Keep version
+management in mise. Document installation, checking for updates, upgrading
+and selecting a previous release. Keep the [manual installation](docs/releases.md#install-or-upgrade)
+and `make install` from `main` available. Explain how to check which
+executable Git finds when both are installed.
 
-Stage beside the executable and replace it atomically. Retain a verified
-copy for rollback. Test failed downloads, mismatched assets, concurrent
-updates, interruption and a running watch process in temporary prefixes.
-Keep pool data untouched and explain when to restart existing processes.
+Start with `mise use -g 'github:bazer/the-git-inn[bin=git-inn]@0.6.0'` in
+an isolated home. Verify the digest against `SHA256SUMS` and the revision
+against the release tag. Explain how mise's minimum release age affects
+automatic version selection. Check whether `git-inn` qualifies for a
+[registry shorthand](https://mise.jdx.dev/contributing/registry.html).
+Keep the direct GitHub command usable independently of registration.
 
 ## 10G — Prepare version 0.7.0
 
@@ -112,7 +114,10 @@ Run the full checks below on the integrated candidate. Repeat the
 Record the commit, checksums and test results in the release issue.
 Obtain explicit approval for the exact tag and commit before tagging or
 publishing. Follow the [release checklist](docs/releases.md#prepare-a-release)
-and verify a fresh download after publication.
+and verify a fresh download after publication. In an isolated mise home,
+upgrade from 0.6.0 to 0.7.0 and switch back. Verify the selected binary
+and revision at each step. Test pool restoration separately from binary
+selection.
 
 ## Verification for each change
 
