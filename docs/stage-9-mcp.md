@@ -38,9 +38,26 @@ startup and checks it on every call. It never accepts a caller's token.
 
 Send one UTF-8 JSON-RPC object per line, including a final LF, at most
 65,536 bytes including LF. Use Linux pipes. Opening `/dev/stdin` does not
-support socket pairs. Use MCP 2025-11-25, initialize, send
-`notifications/initialized`, then list or call tools. This prototype handles
-single requests only. For example,
+support socket pairs. This prototype handles single messages only, even
+for MCP 2025-03-26. Start a new [handshake](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)
+on every connection, including recovery after a lost reply.
+
+1. Send an `initialize` request with a nonblank string `protocolVersion`,
+   a `capabilities` object and a `clientInfo` object with nonblank string
+   `name` and `version` fields. The worker accepts 2025-03-26, 2025-06-18
+   and 2025-11-25. For other versions it proposes 2025-11-25. Check the
+   reply and disconnect if the selected version is unsupported.
+2. Send `notifications/initialized` without an ID. Omit `params` or send
+   an object containing only optional `_meta`.
+3. List or call tools. For 2025-03-26, read the JSON text content block.
+   Later revisions also include `structuredContent`.
+
+A `ping` request works in every phase and leaves the handshake unchanged.
+Early tool requests and repeated initialization requests fail with
+`-32600`. Invalid initialization parameters return `-32602` and allow a
+corrected request. Early or repeated initialized notifications have no
+effect. For example, send these frames in order, waiting for each request
+reply before continuing.
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}}
@@ -50,8 +67,11 @@ single requests only. For example,
 ```
 
 All tools take zero arguments. Omit `arguments` or send an empty object.
-Extra call parameters, including metadata, are rejected. Only protocol
-frames go to stdout. Request IDs are echoed, so keep them public. Tool
+The worker accepts an optional `params._meta` object, including a string
+or numeric `progressToken`. It ignores metadata, sends no progress updates
+and never uses metadata to select a worker or supply arguments. Other
+call parameters beyond `name`, `arguments` and `_meta` are rejected.
+Only protocol frames go to stdout. Request IDs are echoed, so keep them public. Tool
 failures expose an allowlisted code or `operation_failed`. Inspect details
 privately through the CLI.
 

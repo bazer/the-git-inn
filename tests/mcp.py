@@ -13,6 +13,8 @@ SERVER = Path("experiments/mcp/serve").resolve()
 RED = "worker-secret-red"
 BLUE = "worker-secret-blue"
 TASK = "private task α"
+INIT = dict(protocolVersion="2025-11-25", capabilities={}, clientInfo=dict(name="fixture", version="1"))
+INITIALIZED = dict(jsonrpc="2.0", method="notifications/initialized")
 READ = {"current_room", "pool_status", "pool_maintenance"}
 WRITE = {"book_room", "resume_room", "leave_room"}
 
@@ -66,21 +68,11 @@ class Client:
 
 
 @contextmanager
-def worker(session, write=False):
+def connection(session, write=False):
     with sp.Popen(launch(session, write), stdin=sp.PIPE, stdout=sp.PIPE,
                   stderr=sp.PIPE, bufsize=0) as p:
         try:
-            client = Client(p)
-            init = client.request("initialize", dict(protocolVersion="2025-11-25",
-                capabilities={}, clientInfo=dict(name="fixture", version="1")))
-            assert init["result"]["protocolVersion"] == "2025-11-25"
-            client.send(dict(jsonrpc="2.0", method="notifications/initialized"))
-            assert client.request("ping", {})["result"] == {}
-            tools = client.request("tools/list", {})["result"]["tools"]
-            assert {t["name"] for t in tools} == (READ | WRITE if write else READ)
-            for t in tools:
-                assert t["inputSchema"] == dict(type="object", properties={}, additionalProperties=False)
-            yield client
+            yield Client(p)
             p.stdin.close()
             assert p.wait(timeout=10) == 0
             assert not p.stdout.read() and not p.stderr.read()
@@ -89,10 +81,74 @@ def worker(session, write=False):
                 p.kill()
 
 
+@contextmanager
+def worker(session, write=False):
+    with connection(session, write) as client:
+        init = client.request("initialize", INIT)
+        assert init["result"]["protocolVersion"] == INIT["protocolVersion"]
+        client.send(INITIALIZED)
+        assert client.request("ping", {})["result"] == {}
+        tools = client.request("tools/list", {})["result"]["tools"]
+        assert {t["name"] for t in tools} == (READ | WRITE if write else READ)
+        for t in tools:
+            assert t["inputSchema"] == dict(type="object", properties={}, additionalProperties=False)
+        yield client
+
+
 def snapshot():
     return (list(db.iterdump()), [(run("git", "-C", path, "show-ref"),
             run("git", "-C", path, "symbolic-ref", "HEAD"),
             [f.read_bytes() for f in path.glob(".git/FETCH_HEAD")]) for path in rooms])
+
+
+def gated(client):
+    assert client.request("ping", {})["result"] == {}
+    assert client.request("tools/list", {})["error"]["code"] == -32600
+    for name in READ | WRITE:
+        assert client.request("tools/call", dict(name=name))["error"]["code"] == -32600
+
+
+def lifecycle():
+    before = snapshot()
+    with connection(RED, True) as client:
+        gated(client)
+        client.send(dict(jsonrpc="2.0", id="probe", method="ping"))
+        assert client.receive() == dict(jsonrpc="2.0", id="probe", result={})
+        client.send(INITIALIZED)
+        client.send(dict(jsonrpc="2.0", method="initialize", params=INIT))
+        client.send(dict(jsonrpc="2.0", id="missing", method="initialize"))
+        assert client.receive()["error"]["code"] == -32602
+        for bad in [{}, None, [], dict(INIT, protocolVersion=""), dict(INIT, protocolVersion=1),
+                    dict(INIT, capabilities=[]), dict(INIT, clientInfo={}),
+                    dict(INIT, clientInfo=dict(name="fixture", version=False)),
+                    *[{k: v for k, v in INIT.items() if k != key} for key in INIT]]:
+            assert client.request("initialize", bad)["error"]["code"] == -32602
+        client.send(dict(jsonrpc="2.0", id=0, method="initialize", params=INIT, result={}))
+        assert client.receive()["error"]["code"] == -32600
+        client.send(INITIALIZED)
+        gated(client)
+        assert client.request("initialize", INIT)["result"]["protocolVersion"] == INIT["protocolVersion"]
+        assert client.request("initialize", INIT)["error"]["code"] == -32600
+        assert client.request("notifications/initialized", {})["error"]["code"] == -32600
+        for extra in [dict(params=None), dict(params=[]), dict(params={"_meta": 1}),
+                      dict(params={"session": BLUE}), dict(result={})]:
+            client.send(dict(INITIALIZED, **extra))
+        gated(client)
+        client.send(dict(INITIALIZED, params={"_meta": {}}))
+        client.call("current_room", "no_session")
+    assert snapshot() == before
+
+    for version in ["2025-03-26", "2025-06-18", "future"]:
+        with connection(RED, True) as client:
+            init = client.request("initialize", dict(INIT, protocolVersion=version, _meta={}))
+            expected = INIT["protocolVersion"] if version == "future" else version
+            assert init["result"]["protocolVersion"] == expected
+            client.send(INITIALIZED)
+            client.send(INITIALIZED)
+            assert client.request("initialize", INIT)["error"]["code"] == -32600
+            result = client.request("tools/call", dict(name="current_room", _meta={"progressToken": 0}))["result"]
+            assert result["isError"] and ("structuredContent" in result) == (version != "2025-03-26")
+    assert snapshot() == before
 
 
 def exercise():
@@ -101,6 +157,7 @@ def exercise():
         p = sp.run(args, input=b"", capture_output=True, timeout=10)
         assert p.returncode == 2 and not p.stdout and p.stderr.strip() == b"Invalid worker binding."
 
+    lifecycle()
     partial = json.dumps(dict(jsonrpc="2.0", id=1, method="tools/call",
                               params=dict(name="book_room"))).encode()
     for data in [partial, b" " * 65536 + partial + b"\n"]:
@@ -121,6 +178,12 @@ def exercise():
         assert red.p.stdout.readline()
     first = db.execute("SELECT reservation_id FROM leases").fetchone()
     assert first
+    before = snapshot()
+    with connection(RED, True) as reconnect:
+        gated(reconnect)
+        reconnect.request("initialize", INIT)
+        gated(reconnect)
+    assert snapshot() == before
     with worker(RED, True) as red, worker(BLUE, True) as blue:
         assert red.call("book_room") == {"state": "claimed"}
         assert db.execute("SELECT reservation_id FROM leases").fetchall() == [first]
@@ -135,6 +198,13 @@ def exercise():
             assert client.call("current_room") == dict(status, path=str(path), repository="backend", base="main")
             assert client.call("pool_status") == status
             assert client.call("pool_maintenance") == dict(checkout=path.name, reason="reserved", candidates=[])
+        for token in [42, "progress", 1.5]:
+            meta = {"progressToken": token, "example.org/context": {"session": BLUE}, "session": BLUE}
+            result = red.request("tools/call", dict(name="current_room", arguments={}, _meta=meta))["result"]
+            assert result["structuredContent"]["path"] == str(rooms[0])
+        for meta in [None, [], {"progressToken": True}, {"progressToken": {}}]:
+            assert red.request("tools/call", dict(name="leave_room", _meta=meta))["error"]["code"] == -32602
+        assert red.request("tools/call", dict(name="leave_room", arguments={"_meta": {}}))["error"]["code"] == -32602
         for name in READ | WRITE:
             for key in ["session", "pool", "repo", "owner", "token", "task", "checkout"]:
                 for params in [dict(name=name, arguments={key: BLUE}), {"name": name, key: BLUE}]:

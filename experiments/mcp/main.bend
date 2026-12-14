@@ -1,4 +1,5 @@
 import Base
+import ../../src/domain/pool.bend as P
 import ./worker.bend as W
 import 0x244a8dc4388b93088fc9417f57a9eccb/src/server.bend as MCP
 import 0x244a8dc4388b93088fc9417f57a9eccb/src/rpc.bend as Rpc
@@ -74,28 +75,99 @@ def answer(worker: W.Worker, rev: String, id: V.Json, step: MCP.Step, valid: Boo
     case _ _:
       IO.print(J.print(Rpc.reply(id, Rpc.Err{Rpc.InvalidParams{}, "Invalid tool or parameters"})))
 
-def request(+worker: W.Worker, +rev: String, +msg: Rpc.Msg, valid: Bool) -> IO(String):
-  match msg:
-    case Rpc.Ask{id, +method, +params}:
-      do IO<String>:
-        ok : Bool = valid && (Bool.not(String.eq(method, "tools/call")) || fields(params, ["name", "arguments"]))
-        answer(worker, rev, id, MCP.dispatch(server(W.writable(worker)), method, params), ok)
-        return MCP.session(rev, msg)
-    case Rpc.Junk{id, _}:
-      do IO<String>:
-        IO.print(J.print(Rpc.reply(id, Rpc.Err{Rpc.InvalidRequest{}, "Invalid request"})))
-        return rev
-    case _:
-      IO.pure(String, rev)
+type Phase is Data:
+  Fresh{}
+  Waiting{revision: String}
+  Initialized{revision: String}
 
-def message(worker: W.Worker, rev: String, doc: Maybe<&2, V.Json>) -> IO(String):
+def nonempty(value: Maybe<&2, String>) -> Bool:
+  match value:
+    case Some{text}:
+      P.present(text)
+    case None{}:
+      False{}
+
+def token(+value: V.Json) -> Bool:
+  match value:
+    case V.JNum{_}:
+      True{}
+    case _:
+      Rpc.id.ok(value)
+
+# Metadata is never passed to the worker or merged into arguments.
+def metadata(+params: V.Json) -> Bool:
+  +meta = J.get(params, "_meta")
+  Bool.not(J.has(params, "_meta")) || (J.is_obj(meta) &&
+    (Bool.not(J.has(meta, "progressToken")) || token(J.get(meta, "progressToken"))))
+
+def initialization(+params: V.Json) -> Bool:
+  +info = J.get(params, "clientInfo")
+  fields(params, ["protocolVersion", "capabilities", "clientInfo", "_meta"]) &&
+    nonempty(J.as_str(J.get(params, "protocolVersion"))) && J.is_obj(J.get(params, "capabilities")) &&
+    nonempty(J.as_str(J.get(info, "name"))) && nonempty(J.as_str(J.get(info, "version")))
+
+def reply(phase: Phase, id: V.Json, out: Rpc.Out) -> IO(Phase):
+  do IO<Phase>:
+    IO.print(J.print(Rpc.reply(id, out)))
+    return phase
+
+def invalid(phase: Phase, id: V.Json) -> IO(Phase):
+  reply(phase, id, Rpc.Err{Rpc.InvalidParams{}, "Invalid parameters"})
+
+def begin(worker: W.Worker, id: V.Json, +params: V.Json, valid: Bool) -> IO(Phase):
+  match valid:
+    case False{}:
+      invalid(Fresh{}, id)
+    case True{}:
+      rev = MCP.negotiate(J.as_str(J.get(params, "protocolVersion")))
+      reply(Waiting{rev}, id, Rpc.Ok{MCP.init(server(W.writable(worker)), params)})
+
+def ask(+worker: W.Worker, +method: String, id: V.Json, +phase: Phase, +params: V.Json) -> IO(Phase):
+  match method phase:
+    case "ping" _:
+      reply(phase, id, Rpc.Ok{J.obj([])})
+    case "initialize" Fresh{}:
+      begin(worker, id, params, initialization(params))
+    case "initialize" _:
+      reply(phase, id, Rpc.Err{Rpc.InvalidRequest{}, "Already initialized"})
+    case "notifications/initialized" _:
+      reply(phase, id, Rpc.Err{Rpc.InvalidRequest{}, "Expected a notification"})
+    case _ Initialized{+rev}:
+      do IO<Phase>:
+        ok : Bool = Bool.not(String.eq(method, "tools/call")) || fields(params, ["name", "arguments", "_meta"])
+        answer(worker, rev, id, MCP.dispatch(server(W.writable(worker)), method, params), ok)
+        return Initialized{rev}
+    case _ _:
+      reply(phase, id, Rpc.Err{Rpc.InvalidRequest{}, "Initialization required"})
+
+def request(worker: W.Worker, msg: Rpc.Msg, valid: Bool, params_ok: Bool, +phase: Phase) -> IO(Phase):
+  match msg valid params_ok:
+    case Rpc.Ask{id, method, params} True{} True{}:
+      ask(worker, method, id, phase, params)
+    case Rpc.Ask{id, _, _} True{} False{}:
+      invalid(phase, id)
+    case Rpc.Ask{id, _, _} False{} _:
+      reply(phase, id, Rpc.Err{Rpc.InvalidRequest{}, "Invalid request"})
+    case Rpc.Junk{id, _} _ _:
+      reply(phase, id, Rpc.Err{Rpc.InvalidRequest{}, "Invalid request"})
+    case Rpc.Tell{"notifications/initialized", params} True{} True{}:
+      match phase:
+        case Waiting{+rev}:
+          IO.pure(Phase, Bool.pick(Phase, fields(params, ["_meta"]), Initialized{rev}, Waiting{rev}))
+        case _:
+          IO.pure(Phase, phase)
+    case _ _ _:
+      IO.pure(Phase, phase)
+
+def message(worker: W.Worker, phase: Phase, doc: Maybe<&2, V.Json>) -> IO(Phase):
   match doc:
     case Some{+value}:
-      request(worker, rev, Rpc.classify(value), fields(value, ["jsonrpc", "id", "method", "params"]))
+      +params = J.get(value, "params")
+      valid = fields(value, ["jsonrpc", "id", "method", "params"])
+      params_ok = Bool.not(J.has(value, "params")) || (J.is_obj(params) && metadata(params))
+      request(worker, Rpc.classify(value), valid, params_ok, phase)
     case None{}:
-      do IO<String>:
-        IO.print(J.print(Rpc.reply(J.null(), Rpc.Err{Rpc.ParseError{}, "Invalid JSON"})))
-        return rev
+      reply(phase, J.null(), Rpc.Err{Rpc.ParseError{}, "Invalid JSON"})
 
 def finish_line(file: File, line: String, again: String -> File -> IO(Unit), complete: Bool) -> IO(Unit):
   match complete:
@@ -120,15 +192,15 @@ def received(pair: File & Result<&1, &1, U32 & String, String>, again: String ->
 
 # Require a complete newline-delimited frame. Never interpret the suffix
 # of a truncated or oversized frame as a separate command.
-@unsafe def loop(+worker: W.Worker, rev: String, input: File) -> IO(Unit):
+@unsafe def loop(+worker: W.Worker, phase: Phase, input: File) -> IO(Unit):
   IO.bind(File & Result<&1, &1, U32 & String, String>, Unit, File.read_line(input, 65536),
-    pair => received(pair, line => file => IO.bind(String, Unit, message(worker, rev, J.parse(line)),
+    pair => received(pair, line => file => IO.bind(Phase, Unit, message(worker, phase, J.parse(line)),
       next => loop(worker, next, file))))
 
 def opened(worker: W.Worker, result: Result<&1, &1, U32 & String, File>) -> IO(Unit):
   match result:
     case Done{file}:
-      loop(worker, MCP.latest(), file)
+      loop(worker, Fresh{}, file)
     case Fail{_}:
       IO.die(Unit, 1, "Expected a stdin pipe.")
 
