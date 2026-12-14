@@ -93,3 +93,15 @@ package: build
 
 check-package: build
 	bash tests/package.sh "$(BEND)"
+
+# Separate experiment. Keep MCP imports outside the CLI source tree.
+.PHONY: build-mcp check-mcp
+build-mcp: bin/mcp.js
+
+bin/mcp.js: $(wildcard experiments/mcp/*.bend) $(RUNTIME)
+	mkdir -p bin
+	$(BEND) experiments/mcp/main.bend -o $@
+
+check-mcp: build
+	$(MAKE) build-mcp
+	python3 tests/mcp.py
