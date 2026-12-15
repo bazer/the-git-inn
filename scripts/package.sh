@@ -29,18 +29,19 @@ install -Dm755 bin/git-inn "$tmp/dist/$asset"
     [[ $(command -v git-inn) == "$tmp/prefix/bin/git-inn" ]]
     short=$(git inn --version)
     [[ $short == "git-inn $version" ]]
-    git inn init --name packaged >/dev/null
-    git inn doctor --json | jq -e '.healthy' >/dev/null
-    git inn status --json | jq -e '. == []' >/dev/null
     git init -q -b main seed
     git -C seed -c user.name=Pilot -c user.email=pilot@example.invalid commit -qm initial --allow-empty
-    git inn --pool "$tmp/trial" setup "$tmp/seed" --rooms 1 >/dev/null
+    git clone -q --bare seed server.git
+    git inn --pool "$tmp/trial" pool create "$tmp/server.git" --name packaged --json |
+        jq -e '.healthy and .total==1 and .sync_mode=="on-book"' >/dev/null
     cd "$tmp/trial"
+    git inn doctor --json | jq -e '.healthy' >/dev/null
+    git inn status --json | jq -e 'length==1 and .[0].status=="free"' >/dev/null
     git inn book smoke --session package | jq -e '.state=="claimed"' >/dev/null
     git inn resume --session package | jq -e '.state=="claimed" and .branch=="main"' >/dev/null
     git inn leave --session package | jq -e '.status=="free"' >/dev/null
     cd "$tmp"
-    schema=$("$sqlite" "$tmp/.repo-pool-bend/pool.db" 'PRAGMA user_version')
+    schema=$("$sqlite" "$tmp/trial/.repo-pool-bend/pool.db" 'PRAGMA user_version')
     expected="git-inn $version
 commit $revision
 $compiler

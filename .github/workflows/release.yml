@@ -26,9 +26,14 @@ jobs:
       - run: make build check-version
       - name: Check the source launcher in a disposable pool
         run: |
-          pool=$(mktemp -d)
-          ./git-inn --pool "$pool" init --name release
-          ./git-inn --pool "$pool" doctor --json | jq -e '.healthy'
+          set -o pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          git init -q -b main "$tmp/seed"
+          git -C "$tmp/seed" -c user.name=Pilot -c user.email=pilot@example.invalid commit -qm initial --allow-empty
+          git clone -q --bare "$tmp/seed" "$tmp/server.git"
+          ./git-inn --pool "$tmp/pool" pool create "$tmp/server.git" --name release
+          ./git-inn --pool "$tmp/pool" doctor --json | jq -e '.healthy'
       - name: Run every source suite from one fresh Bend JavaScript build
         run: bash scripts/ci.sh source 0 1
       - name: Test the optimized executable and staged installation
