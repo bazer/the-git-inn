@@ -46,7 +46,7 @@ def pilot(root, source, base, binary):
             raise SystemExit(f"FAIL {step} (invalid JSON)") from None
 
     print(run("identity", root, binary, "--version", "--details").strip())
-    for topic in ("commands", "pool create", "book", "room", "resume", "leave", "retry"):
+    for topic in ("commands", "pool", "status", "pool create", "book", "room", "resume", "leave", "retry"):
         help_text = run("help " + topic, root, "sh", "-c", 'exec "$@"', "pilot",
                         binary, "help", *topic.split())
         check(("book" if topic == "commands" else topic) in help_text, "help " + topic)
@@ -64,8 +64,8 @@ def pilot(root, source, base, binary):
         second = workers.submit(book, "two")
         lost.result()
         other = second.result()
-    before = inn("inspect leases", "status")
-    check(len(before) == 2 and all(row["status"] == "claimed" for row in before), "two leases")
+    before = inn("inspect bookings", "status")
+    check(len(before) == 2 and all(row["status"] == "claimed" for row in before), "two bookings")
     check(inn("booked configuration", "pool") == inventory, "unchanged configuration")
     first = book("one")
     rooms = {}
@@ -73,11 +73,17 @@ def pilot(root, source, base, binary):
         path = Path(booking["path"])
         check(path in (pool / "repo-0", pool / "repo-1") and not path.is_symlink()
               and (path / ".git").is_dir() and booking["state"] == "claimed"
-              and any(row["lease"]["owner"] == worker and
+              and any(row["path"] == str(path) and row["checkout"] == booking["checkout"]
+                      and row["lease"]["owner"] == worker and
                       row["lease"]["reservation_id"] == booking["reservation_id"]
                       for row in before), "booking continuity")
         rooms[worker] = path
     check(len(set(rooms.values())) == 2, "independent rooms")
+
+    for worker, path in rooms.items():
+        selected = inn("initial room " + worker, "room", session=worker)
+        check(selected["path"] == str(path) and selected["branch"] == base,
+              "verify booked clone before editing")
 
     def work(worker):
         path = rooms[worker]
@@ -99,19 +105,23 @@ def pilot(root, source, base, binary):
                       and row["lease"]["reservation_id"] == first["reservation_id"]
                       for row in inn("blocked lease", "status")), "retained lease")
         run("save " + worker, path, "git", "commit", "-qm", "Save pilot note")
+        return run("saved commit " + worker, path, "git", "rev-parse", "HEAD").strip()
 
     with ThreadPoolExecutor(2) as workers:
-        list(workers.map(work, rooms))
+        commits = dict(zip(rooms, workers.map(work, rooms)))
+    check(inn("blocked configuration", "pool") == inventory, "unchanged while blocked")
     mirror.rename(root / "offline")
     for worker, path in rooms.items():
         action = "retry" if worker == "one" else "leave"
         check(inn("offline " + action, action, session=worker)["status"] == "free", action)
         check(run("branch", path, "git", "branch", "--show-current").strip() == base
               and run("head", path, "git", "rev-parse", "HEAD").strip() == head
+              and run("task tip", path, "git", "rev-parse", f"refs/heads/pilot-{worker}").strip() == commits[worker]
               and run("saved note", path, "git", "show", f"pilot-{worker}:pilot-note.txt") == worker,
               "base and saved branch")
     final = inn("final status", "status")
-    check(len(final) == 2 and all(row["status"] == "free" for row in final)
+    check(len(final) == 2 and all(row["status"] == "free" and row["lease"] is None for row in final)
+          and inn("returned configuration", "pool") == inventory
           and inn("doctor", "doctor")["healthy"], "final pool")
     print("PASS two workers, lost reply, fresh shells, blocked retry, offline returns and saved work")
 

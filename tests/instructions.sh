@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+example=$(realpath "$(dirname "$0")/../AGENTS.example.md")
 source "$(dirname "$0")/fixture.sh"
 
 expect_failure() {
@@ -30,7 +31,7 @@ cmp guide selected
 printf 'local instructions\n' | cmp - "$REPO_POOL/AGENTS.md"
 
 # Parse the five exact shell invocations as data. Do not evaluate generated text.
-python3 - "$REPO_POOL" "$cli" <<'PY'
+python3 - "$REPO_POOL" "$cli" "$example" <<'PY'
 from pathlib import Path
 import os
 import re
@@ -38,7 +39,12 @@ import shlex
 import subprocess
 import sys
 
-commands = [shlex.split(text) for text in re.findall(r"`(git inn [^`]+)`", Path("guide").read_text())]
+guide = Path("guide").read_text()
+template = Path(sys.argv[3]).read_text()
+pool = sys.argv[1].replace("'", r"'\''")
+assert guide == template.replace("--repo REPO", "--repo backend").replace("POOL_ROOT", pool)
+
+commands = [shlex.split(text) for text in re.findall(r"`(git inn [^`]+)`", guide)]
 prefix = ["git", "inn", "--pool", sys.argv[1]]
 assert commands == [prefix + args for args in (
     ["book", "Describe the task", "--repo", "backend"], ["room"], ["resume"], ["leave"], ["retry"])]
