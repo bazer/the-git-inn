@@ -1,6 +1,6 @@
 # Stage 11 CLI
 
-The [Stage 11 plan](../PLAN.md) explains the command structure. The
+The [Stage 11 plan](stage-11-plan.md) explains the command structure. The
 [user guide](guide.md) covers the source CLI. For a published 0.7.0
 binary, use the [0.7.0 guide](https://github.com/bazer/the-git-inn/blob/v0.7.0/docs/guide.md).
 
@@ -75,7 +75,7 @@ git inn [--pool PATH]
 ```
 
 `room` always looks up one session. `status` reports live availability.
-`pool` alone shows the [registered paths and settings](../PLAN.md#three-questions)
+`pool` alone shows the [registered paths and settings](stage-11-plan.md#three-questions)
 even if a clone is missing. Booking a room never changes that inventory.
 
 ## Everyday use
