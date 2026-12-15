@@ -183,8 +183,10 @@ claims, crashes and the terminal.
 - [0.7.0 release notes](docs/releases/v0.7.0.md) cover changes since 0.6.0
   and how to upgrade a pool.
 - [T3 Code](docs/t3.md) shows how to verify the booked clone before Git or PR actions.
-- [Stage 10](PLAN.md) covers pool maintenance, room returns, shell and T3
-  integration, user upgrades and preparation for 0.7.0.
+- [Stage 11](PLAN.md) proposes a [simpler CLI](docs/stage-11-cli.md) for booking,
+  finding and returning rooms. [Stage 10](docs/stage-10-plan.md) covers pool
+  maintenance, room returns, shell and T3 integration, upgrades and preparation
+  for 0.7.0.
   [Stage 9](docs/stage-9-plan.md) records the Bend library evaluations,
   including the optional CLI and MCP experiments.
   The [Stage 8 plan](docs/stage-8-plan.md) covers pool operations and the first

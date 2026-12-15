@@ -214,8 +214,8 @@ Before tagging, confirm all of the following.
   including the sandbox, then repeat the [pilot](pilot.md) with the package.
 - Verify `sha256sum --check SHA256SUMS` in the output directory. Compare
   `--version --details` with VERSION, the full SHA, Bend 2.0.41 and schema 5.
-  Record results and resolve blockers in the release issue listed in the
-  [current plan](../PLAN.md#work-items).
+  Record results and resolve blockers in the issue for that release, as in
+  [0.7.0](https://github.com/bazer/the-git-inn/issues/68).
   Obtain explicit approval for that exact tag and commit.
 
 After approval, create the matching tag at the tested commit. Explicitly
@@ -260,5 +260,5 @@ bash tests/mise.sh 0.6.0 0.7.0
 
 At each step check the release digest, tag commit and both CLI entry points.
 Record the release and workflow URLs, downloaded SHA-256, identity, mise
-version and sanitized results in the [current release issue](../PLAN.md#work-items).
+version and sanitized results in the issue for the tested release.
 A local rehearsal cannot verify a published asset.
