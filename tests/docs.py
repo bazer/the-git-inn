@@ -28,18 +28,24 @@ def anchors(prose):
     return names | set(re.findall(r'<a\s+(?:name|id)="([^"]+)"', prose))
 
 
-def check_links(pages):
-    prose = {p: re.sub(r"^```.*?^```[ \t]*$", "", body, flags=re.M | re.S)
+def check_links(pages, tracked):
+    # Release notes also appear on GitHub, so they use links to the future tag.
+    version = Path("VERSION").read_text().strip()
+    tag = f"https://github.com/bazer/the-git-inn/blob/v{version}/"
+    targets = tracked | {parent for p in tracked for parent in p.parents}
+    prose = {p: re.sub(r"^ {0,3}```.*?^ {0,3}```[ \t]*$", "", body, flags=re.M | re.S)
              for p, body in pages.items()}
     headings = {p: anchors(body) for p, body in prose.items()}
     for path, body in prose.items():
         for link in re.findall(r"(?:\]\(|^\[[^]]+\]:\s*)<?([^\s)>]+)", body, re.M):
-            url = urlsplit(link)
+            tagged = link.startswith(tag)
+            url = urlsplit(link.removeprefix(tag))
             if url.scheme or url.netloc:
                 continue
-            target = Path(os.path.normpath(path.parent / unquote(url.path))) if url.path else path
-            if not target.exists() or (url.fragment and target in headings
-                                       and unquote(url.fragment) not in headings[target]):
+            base = Path(".") if tagged else path.parent
+            target = Path(os.path.normpath(base / unquote(url.path))) if url.path else path
+            if target not in targets or not target.exists() or (
+                    url.fragment and target in headings and unquote(url.fragment) not in headings[target]):
                 yield f"{path}: broken link {link}"
 
 
@@ -53,18 +59,19 @@ def catalog(cli):
             name = [words.pop(0)]
             if words and words[0].islower():
                 name.append(words.pop(0))
-            # Keep required literals such as "to" in "pool expand to N".
-            literal = words[0] if words and words[0].islower() else None
-            options, _ = commands.setdefault(tuple(name), (set(), literal))
+            options, _ = commands.setdefault(tuple(name), ({}, words))
         elif line.startswith("    --"):
-            options.update(word for word in line.split() if word.startswith("--"))
+            words = line.split()
+            for i, word in enumerate(words):
+                if word.startswith("--"):
+                    options[word] = i + 1 < len(words) and words[i + 1].isupper()
     return commands
 
 
 def validate(words, commands):
-    if words == ["X.Y.Z"]:  # Version output shown in prose.
-        return
     if words[:1] == ["--pool"]:
+        if len(words) < 2 or words[1].startswith("-"):
+            raise ValueError("missing value for --pool")
         words = words[2:]
     if words in (["-h"], ["--help"]):
         return
@@ -78,30 +85,40 @@ def validate(words, commands):
                key=len, default=())
     if not name:
         raise ValueError("unknown command")
-    options, literal = commands[name]
-    args = words[len(name):]
-    if (args and not args[0].startswith("-") and
-            any(key[:len(name)] == name and len(key) > len(name) for key in commands)):
-        raise ValueError("unknown subcommand")
-    if literal and args and not args[0].startswith("-") and args[0] != literal:
-        raise ValueError(f"expected {literal}")
+    options, synopsis = commands[name]
+    args = iter(words[len(name):])
+    operands = []
     for word in args:
-        if word.startswith("-") and word not in options | {"--pool", "-h", "--help"}:
+        if not word.startswith("-"):
+            operands.append(word)
+        elif word in ("-h", "--help"):
+            continue
+        elif word != "--pool" and word not in options:
             raise ValueError(f"unknown option {word}")
+        elif word == "--pool" or options[word]:
+            if next(args, "-").startswith("-"):
+                raise ValueError(f"missing value for {word}")
+    if not synopsis and operands:
+        raise ValueError(f"unexpected argument {operands[0]}")
+    if synopsis and synopsis[0].islower() and operands[:1] != synopsis[:1]:
+        raise ValueError(f"expected {synopsis[0]}")
 
 
 def check_examples(pages, commands):
+    notes = Path("docs/releases") / f"v{Path('VERSION').read_text().strip()}.md"
     for path, body in pages.items():
-        if path == Path("PLAN.md") or str(path).startswith(("docs/archive/", "docs/releases/")):
+        if path == Path("PLAN.md") or str(path).startswith("docs/archive/"):
+            continue
+        if path.parent == notes.parent and path != notes:
             continue
         # A marker excuses only the next code span or fenced example.
-        body = re.sub(r"<!-- docs:skip -->\s*(?:```.*?```|`[^`]*`)", "", body, flags=re.S)
-        for block in re.finditer(r"^```([^\n]*)\n(.*?)^```|`([^`\n]+)`", body, re.M | re.S):
+        body = re.sub(r"(?<!`)<!-- docs:skip -->\s*(?:```.*?```|`[^`]*`)", "", body, flags=re.S)
+        for block in re.finditer(r"^ {0,3}```([^\n]*)\n(.*?)^ {0,3}```|`([^`\n]+)`", body, re.M | re.S):
             lang, fence, inline = block.groups()
             if lang and lang.strip() not in ("sh", "bash", "shell", "console", "text"):
                 continue
             for line in (inline or fence).replace("\\\n", " ").splitlines():
-                pattern = r"(?:^|\$\(|\$ |&& |\| |-- )(?:\./(?:bin/)?)?git(?: inn|-inn)\s+([^|;&)>]+)"
+                pattern = r"(?:^|\$\(|\$ |&& |; |\| |-- )(?:\./(?:bin/)?)?git(?: inn|-inn)\s+([^|;&)>]+)"
                 for match in re.finditer(pattern, line.strip()):
                     try:
                         validate(shlex.split(match[1], comments=True), commands)
@@ -127,7 +144,10 @@ def quickstart(readme, cli, revision):
             subprocess.run(["install", "-Dm755", cli, f"{tmp}/.local/bin/git-inn"], check=True)
             script = f"""
 set -euo pipefail
-git inn --version --details | grep -Fx 'commit {revision}'
+git inn --version --details | grep -Fx 'commit {revision}' || {{
+    echo 'Expected a Git Inn binary built from {revision}' >&2
+    exit 1
+}}
 git config --global user.name Reader
 git config --global user.email reader@example.invalid
 git init -qb main seed
@@ -156,8 +176,9 @@ git inn status --json | jq -e 'length == 3 and all(.status == "free")'
 
 if __name__ == "__main__":
     cli = Path(sys.argv[1]).resolve()
-    pages = {Path(p): Path(p).read_text() for p in output("git", "ls-files", "-z", "*.md").split("\0") if p}
-    errors = [*check_links(pages), *check_examples(pages, catalog(cli))]
+    tracked = {Path(p) for p in output("git", "ls-files", "-z").split("\0") if p}
+    pages = {p: p.read_text() for p in sorted(tracked) if p.suffix == ".md"}
+    errors = [*check_links(pages, tracked), *check_examples(pages, catalog(cli))]
     if errors:
         sys.exit("\n".join(errors))
     quickstart(pages[Path("README.md")], cli, output("git", "rev-parse", "HEAD").strip())

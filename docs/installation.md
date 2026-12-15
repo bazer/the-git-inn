@@ -98,7 +98,7 @@ git inn --version --details
 git inn -h
 ```
 
-`git inn --version` prints one line, `git-inn X.Y.Z`, using [VERSION](../VERSION).
+`git inn --version` prints the program name and version from [VERSION](../VERSION).
 Run `git inn --version --details` to see the full commit, Bend compiler
 version and latest supported database schema. Compare the release number
 with the tag without its leading `v` and the commit with
@@ -133,10 +133,11 @@ you can add it to your own shell startup file.
 - **Fish** — Run
   `source "$HOME/.local/share/git-inn/completions/git-inn.fish"`.
 
-With 0.8.0, try Tab after `git inn pool set-sync on` or
-<!-- docs:skip -->`git-inn book "my task" --ses`. All three shells use a static helper
-requiring Bash 4 or newer at `/bin/bash`. It never runs Git or Git Inn,
-reads a pool or contacts a remote. Type paths and session names yourself.
+With 0.8.0, type <!-- docs:skip -->`git inn pool set-sync on` and press Tab
+to complete `on-book`. Try <!-- docs:skip -->`git-inn book "my task" --ses`
+to complete `--session`. All three shells use a static helper that requires
+Bash 4 or newer at `/bin/bash`. It never runs Git or Git Inn, reads a pool
+or contacts a remote. Type paths and session names yourself.
 
 To update, copy the files again and start a fresh shell. To remove them,
 delete any source line you added, remove the copied files and start
@@ -177,9 +178,9 @@ git inn status --details
 git inn history --details --include-heartbeats --limit 0
 ```
 
-For inventory with **0.6.0 or 0.7.0**, use <!-- docs:skip -->`git inn repo list` and
-<!-- docs:skip -->`git inn checkout list`. With 0.8.0 use `git inn pool`. The usual history view
-shows only 30 final events.
+For inventory with **0.6.0 or 0.7.0**, use <!-- docs:skip -->`git inn repo list`
+and <!-- docs:skip -->`git inn checkout list`. With 0.8.0 use `git inn pool`.
+The usual history view shows only 30 final events.
 
 Stop all clients, watches, automation and Git processes using the
 pool or its clones. Keep them stopped until the checks below pass.

@@ -22,6 +22,12 @@ The launcher and Make prefer `.tools/bin/bend` over `bend` on PATH. Use
 Clang 14 or newer and C development files. Source watch mode also needs
 C development files for its signal handler.
 
+On a shared machine, coordinate builds across clones. A single native
+build can use several GiB of RAM, and each `./git-inn` invocation compiles
+the source again. Build one revision at a time. Workers testing the same
+revision can use a copy of the compiled binary in separate disposable
+pools. Check `--version --details` before reusing a build.
+
 Keep direct package imports pinned by content hash. Bend also resolves
 versioned transitive imports. The first build needs network access. Preserve
 `~/.bend/lib` for offline builds with the same dependencies and compiler.
@@ -76,6 +82,7 @@ The source launcher recompiles on each call. To narrow a run, use
 
 | Change | Additional checks |
 | --- | --- |
+| Documentation | Run `make check-docs` to check links, command examples and the README walkthrough in two session environments. |
 | Commands and help | Update the [command catalog](src/cli/catalog.bend). Run `make check-cli` and `make check-completions CLI=./bin/git-inn` after building. Shell tests need Git's Bash completion (override with `GIT_COMPLETION`), Zsh with standard functions, Fish 3.5+ and util-linux `script`. |
 | Build or distribution | Run `make check-version check-package` in a clean checkout. See the [release checklist](docs/releases.md) for publication and asset verification. |
 | Host access | Run `make sandbox` with Bubblewrap and unprivileged user namespaces. See the [sandbox trial](docs/integrations/sandbox.md). |
@@ -84,6 +91,21 @@ The source launcher recompiles on each call. To narrow a run, use
 For a manual end-to-end check, follow the [two-worker pilot](docs/pilot.md).
 With the original .NET Repo Pool CLI, `make compare REFERENCE_CLI=/path/to/repo-pool`
 also compares shared outcomes in separate pools. The regular suites need no .NET runtime.
+
+### Documentation checks
+
+[The documentation test](tests/docs.py) checks tracked Markdown links and
+heading anchors. It reads command names and options from `git inn help commands`
+for current guides and the release notes matching `VERSION`. Plans, archives
+and older releases keep their original commands. For a deliberately invalid
+or historical example in a current guide, put `<!-- docs:skip -->` immediately
+before that one code span or fence.
+
+Keep the README's `quickstart` markers with their shell examples. The test
+executes those blocks with the built binary, a temporary home and a local
+remote. It substitutes the URL and the actual booked path, makes a sample
+commit and checks the return. One run sets a named session, the other uses
+a Codex thread ID. The release workflow repeats both with the package.
 
 ## Reproduce Linux CI
 
