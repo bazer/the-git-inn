@@ -1,167 +1,196 @@
 # The Git Inn — Stage 11 plan
 
-Make it possible to book a room, find it in a fresh shell and return it
-using only built-in help. In a pool with one repository and a stable
-session, the everyday workflow needs no flags.
+Give each command one scope. A developer should be able to book, find
+and return a room without learning how the pool is configured. This is a
+breaking redesign of [0.7.0](docs/releases/v0.7.0.md). The [user guide](docs/guide.md)
+describes the commands available today.
+
+## Three questions
+
+| Question | Command | Answer |
+| --- | --- | --- |
+| Where am I working? | `git inn room` | My verified booking, branch and directory. |
+| What is available now? | `git inn status` | Current reservations and Git readiness across the pool. |
+| How is this pool set up? | `git inn pool` | Configured repositories, their shared settings and registered room paths. |
+
+A room is an independent Git clone. A repository can have several rooms.
+For example, a pool with two clones of `api` and one of `web` might show
+the following configuration.
+
+```text
+$ git inn pool
+api  ·  main  ·  origin  ·  fetch on booking
+  repo-0  /work/team/repo-0
+  repo-1  /work/team/repo-1
+web  ·  main  ·  origin  ·  fetch on booking
+  repo-2  /work/team/repo-2
+```
+
+Booking `repo-0` changes `room` for that session and `status` for everyone.
+The output of `pool` stays the same. Changing the sync policy for `api`
+affects both of its rooms and leaves `web` alone. The repository name
+selects a group of rooms. It needs no command of its own.
+
+## My booking
+
+In a pool with one repository and a stable session, use plain commands.
 
 ```sh
-git inn status
 git inn book "Fix login"
 git inn room
 git inn resume
 git inn leave
 ```
 
-`room` looks up the current booking without changing it. `resume` also
-refreshes the heartbeat. Save work on a task branch before `leave`.
-Use `retry` only for an interrupted or blocked booking or return, after
-fixing the cause and confirming the previous command and Git have stopped.
+- `book` reserves one ready room. Repeating the task after a lost reply
+  returns the same booking. With multiple repositories, select one when
+  booking, for example `git inn book "Fix login" --repo api`.
+- `room` only looks up the current session's booking. Keep `room --path`
+  and `room --json` for scripts. A missing, stale or blocked booking
+  returns an error. Never fall back to a list or another session's room.
+- `resume` refreshes the heartbeat and shows the branch and path.
+- `leave` returns the room. Save work on a task branch first.
+- `retry` finishes the saved booking or return. Fix the cause and confirm
+  the previous command and Git have stopped before retrying.
 
-Stage 11 proposes changes to [0.7.0](docs/releases/v0.7.0.md). See the
-[user guide](docs/guide.md) for commands available today.
+After booking, use the saved repository. These commands never change
+pool configuration. Scripts use the same commands with a distinct session
+for each concurrent task.
 
-## One name for each concept
+## Shared configuration
 
-A **pool** contains repositories. A **repo** holds shared settings such as
-the base branch, remote and sync policy. A **room** is one registered,
-independent clone of a repo. A **booking** assigns a room to a session.
+Put all registration and policy changes under `git inn pool`. The scope
+is the selected pool, even when the caller has no booking. The existing
+`--pool PATH` option selects that pool explicitly.
 
-For example, the `api` repo might have two rooms, `repo-0` and `repo-1`.
-A third room, `repo-2`, might belong to `web`. Changing the sync policy for
-`api` affects both of its rooms. Booking `repo-0` leaves `repo-1` available
-to another worker if it is ready.
+| Proposed command | Effect |
+| --- | --- |
+| `pool` | Display the configuration grouped by repository without inspecting Git. |
+| `pool setup SOURCE --rooms N` | Create independent clones for a repository, initializing the pool if needed. |
+| `pool expand to N` | Grow the selected repository to N rooms in total. A smaller target removes nothing. |
+| `pool register PATH` | Register an existing independent clone as a room. |
+| `pool set-sync POLICY` | Set when the selected repository fetches. Preview with `--dry-run`. |
+| `pool import FILE` | Import an inactive legacy registry. Require a preview or confirmation that legacy writers have stopped. |
 
-Call each registered clone a *room* in help and terminal output. The current
-`checkout` commands register and list clones. They never switch branches.
-Keep `repo` for configuration shared by several rooms.
+`pool` replaces both inventory lists. It must include repositories with
+no rooms and registered paths that are currently unavailable. There is no
+`pool list`, `room list` or `room add`. A missing session must never prevent
+an operator from inspecting configuration. A session must never select
+a repository on behalf of an administrative command.
 
-| Question | Proposed command | What it does |
-| --- | --- | --- |
-| Where am I booked? | `room` | Verify the session's room and show its branch and path. |
-| Which rooms can I use? | `status` | Inspect readiness and reservations across the pool. |
-| Why is one room blocked? | `status repo-0` | Show that room's details and next step. |
-| Which clones are registered? | `room list` | List names, repos and paths without inspecting Git. |
-| How do I register an existing clone? | `room add PATH` | Register it with the sole repo, or require `--repo NAME` to choose one. |
-| Which repos are configured? | `repo` | List repos and their settings, like `repo list`. |
+Fold initialization into setup, first registration and import. For manual
+registration or import into a new pool, require an explicit destination
+with `--pool PATH`. Keep pool naming and time zone options on creation.
+A plain `git inn pool` never creates a pool.
 
-For new clones, teach `setup` and `expand`. People who use them can skip
-manual registration. Keep `checkout list` and `checkout add REPO PATH`
-working with their original arguments and output. Reuse the
-[registration checks](src/storage/registry.bend) and optional `--name`
-for `room add`. Keep stored room names and JSON keys such as
-`checkout` unchanged. Never interpret `room list` or `room add` as a
-session lookup or accept `--path` with them.
+For existing clones, `pool register /work/clone-a --repo api` establishes
+`api`. With one repository, `pool register /work/clone-b` can use it
+directly. Require an explicit name to introduce another group. Validate
+the clone, remote identity, base and [pool binding](src/storage/registry.bend)
+before committing registration. Never change existing settings implicitly.
 
-## One booking workflow
+For operations on an existing group, infer it only when the pool has
+exactly one. With two groups, `git inn pool expand to 4 --repo api` grows
+`api` alone. Omitting `--repo` must explain the choices and change nothing,
+even when the caller has a booking in `api`.
 
-Use the existing [session commands](docs/guide.md#session-commands) for all
-booking examples in the quick start and short help.
+## Remove the old interfaces
 
-| Session command | Existing script command | Responsibility |
-| --- | --- | --- |
-| `book "Task"` | `claim auto --task "Task"` | Choose and reserve a ready room. |
-| `resume` | `heartbeat` | Refresh the reservation. A session also reports the branch and path. |
-| `leave` | `release` | Return the room after Git checks. |
-| `retry` | `recover` | Finish the saved operation. A session knows which action was pending. |
+Delete the following command paths from dispatch, help, completions,
+examples and release builds. Ship no aliases or deprecation period.
 
-These pairs share [reservation logic](src/application/service.bend).
-They differ in who keeps the credentials. A session has one private
-[binding](src/storage/sessions.bend) per pool. Scripts can manage several
-rooms with the same owner and different tokens. A reservation from a
-[legacy import](docs/guide.md#importing-legacy-json) can lack a session
-binding entirely. `claim` can select an exact room or try a preferred
-room first and fall back to another.
+| Remove | Use instead |
+| --- | --- |
+| `claim`, `heartbeat`, `release`, `recover` | `book`, `resume`, `leave`, `retry` respectively |
+| `repo list`, `checkout list` | One combined `pool` view |
+| `repo add`, `checkout add` | `pool setup` for new clones or `pool register` for existing ones |
+| `repo set-sync` | `pool set-sync` |
+| `init` | Initialize during setup, registration or import. |
+| Top-level `setup`, `expand`, `import` | The corresponding operations under `pool` |
 
-Keep all four script commands working in Stage 11. Move their examples to
-the script reference. Keep tokens and owner overrides out of session
-commands. Never infer ownership from a name, directory or stale heartbeat.
-Before retiring any command, demonstrate a migration for existing and
-imported reservations, including interrupted operations. Assess exact room
-selection separately if a real session workflow needs it. A request for
-one exact room must never silently fall back to another.
+Remove the `repo` and `checkout` command groups entirely. Remove manual
+token input and disclosure, including `--token`, `--show-tokens` and
+`REPO_POOL_OWNER`. Drop `--action`, `--task` and `--prefer`. Keep `--owner`
+only as a history filter. Do not copy manual room selection or credential
+management into `book`.
+
+The [reservation model](src/domain/pool.bend) still needs ownership checks,
+heartbeats and recovery. Keep credentials private to the [session binding](src/storage/sessions.bend).
+Preserve pending operations for `retry`. An old reservation without a
+verified binding remains occupied. Report it for inspection and never
+adopt or free it automatically. Reject [legacy imports](docs/guide.md#importing-legacy-json)
+containing active reservations before writing anything.
 
 ## Work items
 
 ### 11A — Fix surprising behavior first
 
-Add regressions for the following 0.7.0 cases.
+- Reject `book Test --session -h` before booking. A help switch cannot
+  supply a missing option value.
+- Reject `book Test --version`. Keep `--version --details` for build identity.
+- Check command syntax before pool discovery and schema changes. Outside a
+  pool, `boook` should suggest `book` and `book` should show the missing task.
+  Use known spellings and fixed examples. Never echo arbitrary arguments or
+  run a suggested correction.
+- After setup or expansion, quote the canonical `--pool` path and select
+  the intended repository in the suggested booking command. Test a caller
+  outside the pool with `REPO_POOL` pointing to another pool that also
+  contains a repository named `api`.
+- After a blocked return, report the cause, whether the room is still
+  booked and one safe next step. Avoid duplicate retry instructions.
 
-- `book Test --session -h` currently books a room for the session `-h`.
-  Reject the missing value before any action. Preserve explicit token
-  values and cover recovery of existing bookings with that name via
-  `CODEX_THREAD_ID=-h git inn resume`.
-- `book Test --version` reports success without booking. Reject version
-  requests mixed with commands. Retain `--version --details`.
-- Outside a pool, `boook`, `book` without a task and invalid option
-  combinations can report a missing pool. Check syntax before discovery
-  or schema changes. Suggest only known spellings, never echo arbitrary
-  arguments or automatically run a correction.
-- After `setup` or `expand`, make the suggested command work from the
-  caller's directory. Quote the canonical `--pool` path and select the repo
-  explicitly, following the [agent instructions](src/application/instructions.bend).
-  Test with spaces, quotes and `REPO_POOL` pointing to a different pool
-  containing a repo of the same name.
-- After a blocked return, `resume` can repeat the advice to retry. Report
-  the cause, whether the booking remains active and one safe next step.
-
-### 11B — Make help the starting point
+### 11B — Define commands and help together
 
 In 0.7.0 all 24 command forms return the same 31 lines for `-h`.
 Keep `git inn`, `git inn -h` and `git inn help` within one 80×24 terminal.
-Lead with the five session commands, `status`, `history`, `setup` and
-`doctor`. Give each a one-line purpose. Keep commands short and group them
-in `git inn help commands` by task.
+Lead with the booking workflow and give a one-line purpose for each group.
+Use `git inn help commands` for the full index.
 
-| Group | Commands |
+| Scope | Commands |
 | --- | --- |
-| Your work | `book`, `room`, `resume`, `leave`, `retry` |
-| Inspect the pool | `status`, `history`, `doctor` |
-| Set up and maintain | `setup`, `expand`, `instructions`, `maintenance`, `maintenance remove` |
-| Configure repos and rooms | `repo`, `repo add`, `repo set-sync`, `room list`, `room add`, `init`, `import` |
-| Script compatibility | `checkout list`, `checkout add`, `claim`, `heartbeat`, `release`, `recover` |
+| My booking | `book`, `room`, `resume`, `leave`, `retry` |
+| Inspect the pool | `status`, `history`, `doctor`, `instructions` |
+| Configure the pool | `pool` and its subcommands |
+| Review and remove merged branches | `maintenance`, `maintenance remove` |
 
 `git inn book -h` and `git inn help book` should explain the task, defaults,
-examples and relevant options. Cover nested commands such as `repo set-sync`.
+examples and relevant options. Cover nested commands such as `pool set-sync`.
 Help must work without a pool or session. Git may intercept `git inn --help`.
 Document `git inn -h` and `git-inn --help`.
 
-Describe accepted command forms, options, constraints and examples together
-in Bend. Use that definition for help, validation and static completions.
-Keep the [strict parser](src/cli/args.bend) and the compatibility cases
-from [Stage 9](docs/stage-9-cli.md). Reject duplicate options, allow
-interleaved flags and preserve inline tokens.
+Describe commands, scopes, options, constraints and examples together in
+Bend. Use that definition for help, validation and static completions.
+Keep the [strict parser](src/cli/args.bend). Reject duplicate options and
+allow interleaved flags as tested in [Stage 9](docs/stage-9-cli.md).
 
-### 11C — Give people readable answers and preserve script output
+### 11C — Give people readable answers
 
-Use concise text or tables in a terminal for `room`, `doctor`, `setup`,
-`expand` and registry listings. Show the absolute room path on its own
-line when safe. Send short, actionable errors to stderr even for parsing
-and discovery failures. Keep structured errors on stderr in JSON mode
-and health reports on stdout. Preserve redaction and exit codes.
+Use concise text or tables in a terminal. Show the absolute room path on
+its own line when safe. Use JSON for redirected booking commands and views
+or explicit `--json`. Keep the single verified path from `room --path` and
+Markdown from `instructions`. Keep explicit confirmation for branch removal
+and legacy import.
 
-Keep JSON for redirected session commands and views and for explicit
-`--json` where supported. Preserve Markdown instructions, text maintenance
-previews, sandbox diagnostics, token command JSON and the single verified
-path from `room --path`. Keep explicit confirmation for branch removal and
-legacy import. Showing tokens still requires `status --json --show-tokens`.
+Send actionable errors to stderr, including parsing and discovery failures.
+Keep structured errors on stderr in JSON mode and health reports on stdout.
+Keep credentials out of terminal text, JSON, history and diagnostics.
 
-### 11D — Make choices visible only when needed
+### 11D — Separate booking, inspection and configuration
 
-Implement the room and repo vocabulary above. Show the repo in `status`
-when multiple repos exist. When a new booking needs `--repo`, list valid
-choices. Reuse the saved repo on later session commands. Keep `--repo`
-available as an explicit check. Distinguish an empty pool from a choice
-between several repos.
+Implement the command map above and remove the old interfaces. Show the
+repository in `status` when several exist. Allow
+`status repo-0` to explain a single room's readiness. Show valid choices
+when `--repo` is needed. Distinguish an empty pool from an ambiguous choice.
 
-Explain that `expand --rooms 3` adds one room when the repo has two.
-Test whether `expand to 3` is clearer before adding another spelling.
+Explain that `pool expand to 3` adds one room when the repo has two.
 Explain that `history --limit 0` includes all matching events and
 `status --fast` skips Git checks. An unreserved room can still be unready.
 
-Teach `both`, `on-claim` and `none` by when they fetch. Accept `ff-only`
-as an alias for `both`. Preserve existing policies and the different
-defaults for `setup` (`on-claim`) and `repo add` (`ff-only`). Evaluate a
-common default for new repos separately.
+Use `on-book`, `both` and `none` for fetching on booking, on booking and
+return, or never. Use one default for new repositories, `on-book`.
+Translate stored policy names at the CLI boundary without changing when
+an existing pool fetches. Require all rooms in the target repository to
+be returned before a policy change.
 
 ### 11E — Make fresh shells easier
 
@@ -187,19 +216,18 @@ Try an optional `inn-cd` shell function that performs both steps without
 replacing `git` or editing shell profiles. Keep agents able to work with
 the absolute path directly.
 
-### 11F — Check completion, documentation and migration
+### 11F — Check completion and real workflows
 
 The 0.7.0 completion helper offers 54 candidates after `git inn`. Show
 common commands first and match other commands as the user types. Suggest
-options after a dash. Keep Bash, Zsh and Fish completion offline and
-independent of private pool data. Check conflicts and required values
-against the same definitions used by help.
+options after a dash. Keep Bash, Zsh and Fish completion offline. Only
+`pool` offers configuration verbs. Never suggest private values.
 
-Update the README, guide, generated instructions and agent example with
-the new workflow and a mapping for existing callers. Move the low-level
-token walkthrough out of the README. Repeat the [two-worker pilot](docs/pilot.md)
-using built-in help from a fresh shell, including a lost reply, blocked
-return and successful retry.
+Replace the token walkthrough with a session example. Update the README,
+guide, generated instructions, agent example, installation checks and
+pilot. Repeat the [two-worker pilot](docs/pilot.md) using built-in help
+from a fresh shell, including a lost reply, blocked return and successful
+retry.
 
 ## Verification for each change
 
@@ -208,13 +236,18 @@ Keep application logic in Bend and proofs independent of Git and SQLite.
 Test changed behavior on both launchers. Review each change, fix findings
 and repeat the relevant checks. Record the revision and results in its PR.
 
-- Check help and invalid requests outside a pool and against an old schema.
-  Verify that neither can book a room or migrate the database.
-- Compare terminal, pipe and explicit JSON results with 0.7.0. Exercise
-  both old and new spellings, token recovery and imported leases.
-- Test paths with spaces, quotes, Unicode and controls. A failed
-  `room --path` must leave stdout empty and the shell in its original
-  directory. Verify that lookup never refreshes a booking or fetches.
+- Verify help, invalid requests and removed commands outside a pool and
+  against an old schema. They must never book, migrate or change the pool.
+- In a two-repository pool, compare `pool` output before and after a booking.
+  Check `room` from both sessions and `status` from a third shell without a
+  session. Reject `room list` and `room add` with no side effects. Check
+  that a booking cannot resolve an ambiguous configuration change.
+- Test concurrent bookings, missing bindings, interrupted returns and
+  imports with active reservations. Port process tests to sessions while
+  retaining model coverage of ownership, heartbeat and recovery.
+- Test terminal, pipe and JSON results. Cover paths with spaces, quotes,
+  Unicode and controls. A failed `room --path` must leave stdout empty and
+  the shell in its original directory. Lookup never refreshes or fetches.
 
 Keep [Linux CI](docs/ci.md) coverage and the target of at most one minute
 per regular job, preferably under 30 seconds. Before release, run the full
