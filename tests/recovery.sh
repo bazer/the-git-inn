@@ -5,9 +5,7 @@ source "$(dirname "$0")/fixture.sh"
 repository seed
 git clone -q --bare seed origin.git
 git clone -q "$tmp/origin.git" room
-"$cli" init >/dev/null
-"$cli" repo add demo >/dev/null
-"$cli" checkout add demo room >/dev/null
+register_room room --repo demo
 
 check() {
     jq -e --argjson active "$1" --arg text "$2" '
@@ -16,44 +14,44 @@ check() {
 }
 
 touch room/draft
-expect_error 4 not_ready claim room --task "Dirty preflight"
-check false 'Save your changes'
+expect_error 3 no_checkout book "Dirty preflight"
+"$cli" status | jq -e '.[0].note=="dirty_checkout" and .[0].lease==null' >/dev/null
 rm room/draft
 mv room hidden
-expect_error 4 unavailable claim room --task "Missing clone"
-check false 'git inn doctor'
+expect_error 3 no_checkout book "Missing clone"
+"$cli" status | jq -e '.[0].status=="unavailable" and .[0].lease==null' >/dev/null
 mv hidden room
-echo 'PASS unavailable and dirty checkout advice without a reservation'
+echo 'PASS unavailable and dirty checkout preflight without a reservation'
 
-token=$("$cli" claim room --task "Keep files" | jq -er .token)
-expect_error 3 not_owner release room --token wrong
-check true 'original owner'
+"$cli" book "Keep files" >/dev/null
+token=$(sql 'SELECT token FROM leases')
+expect_error 3 no_session leave --session stranger
+[[ $(sql 'SELECT state FROM leases') == claimed ]]
 printf 'save me' >'room/draft file'
 touch $'room/unsafe\033[2Jname'
-expect_error 4 release_blocked release room --token "$token"
+expect_error 4 release_blocked leave
 check true 'Save your changes'
 jq -e '.error.details.reason=="dirty_checkout" and (.error.details.changes|contains("draft file"))
-    and (.error.details.next|contains("--action release"))' err >/dev/null
+    and (.error.details.next|contains("git inn retry"))' err >/dev/null
 if grep -Fq -e "$token" -e $'\033' err; then fail 'unsafe release error'; fi
 touch "room/$token"
-expect_error 4 release_blocked recover room --action release --token "$token"
+expect_error 4 release_blocked retry
 if grep -Fq "$token" err; then fail 'credential in changed filenames'; fi
 rm "room/$token" $'room/unsafe\033[2Jname'
 git -C room switch -q -c work
 git -C room add 'draft file'
 git -C room commit -qm 'Keep draft'
-"$cli" recover room --action release --token "$token" | jq -e '.status=="free"' >/dev/null
+"$cli" retry | jq -e '.status=="free"' >/dev/null
 [[ $(git -C room show 'work:draft file') == 'save me' ]]
-echo 'PASS ownership advice, redacted filenames, preservation and release recovery'
+echo 'PASS session isolation, redacted filenames, preservation and release recovery'
 
 mv origin.git offline
-expect_error 4 claim_blocked claim room --task "Offline"
+expect_error 4 claim_blocked book "Offline"
 check true 'Check remote access'
-jq -e '.error.details.reason=="fetch_failed" and (.error.details.next|contains("--action claim"))' err >/dev/null
-token=$(jq -er .error.details.reservation.token err)
+jq -e '.error.details.reason=="fetch_failed" and (.error.details.next|contains("git inn retry"))' err >/dev/null
 mv offline origin.git
-"$cli" recover room --action claim --token "$token" >/dev/null
-"$cli" release room --token "$token" >/dev/null
+"$cli" retry >/dev/null
+"$cli" leave >/dev/null
 "$cli" doctor | jq -e .healthy >/dev/null
 echo 'PASS fetch failure, original claim response and successful recovery'
 
@@ -90,7 +88,8 @@ try:
         assert info["code"] == "busy" and info["details"]["reservation_active"]
     Path("room/important").write_text("keep")
     message = error("leave", expected=4)
-    assert all(x in message for x in ("room", "Save your changes", "important", "git inn retry"))
+    assert message.count("git inn retry") == 1
+    assert all(x in message for x in ("room", "Save your changes", "important"))
     assert not message.startswith("{") and secret not in message and "recover with" not in message
     pending = json.loads(error("resume", "--json", expected=4))["error"]
     assert pending["code"] == "session_pending" and "git inn retry" in pending["details"]["next"]

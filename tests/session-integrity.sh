@@ -6,9 +6,7 @@ repository local
 echo tracked >local/notes
 git -C local add notes
 git -C local commit -qm base
-"$cli" init >/dev/null
-"$cli" repo add backend --sync none >/dev/null
-"$cli" checkout add backend local >/dev/null
+register_room local --repo backend --sync none
 "$cli" book first >/dev/null
 sql 'CREATE TABLE previous AS SELECT * FROM sessions'
 "$cli" leave >/dev/null

@@ -3,29 +3,27 @@ set -euo pipefail
 source "$(dirname "$0")/fixture.sh"
 
 export TZ=America/New_York
+repository seed
 for zone in Europe/Nowhere ../etc/localtime /etc/localtime zone.tab 'UTC0,M3,M10'; do
-    expect_error 2 invalid_time_zone init --time-zone "$zone"
+    expect_error 2 invalid_time_zone --pool "$REPO_POOL" pool create "$tmp/seed" --time-zone "$zone"
 done
 [[ ! -e $REPO_POOL ]]
-"$cli" init --name local --time-zone Europe/Madrid | jq -e '.time_zone=="Europe/Madrid"' >/dev/null
-"$cli" init | jq -e '.time_zone=="Europe/Madrid"' >/dev/null
-expect_error 2 usage init --time-zone UTC
+"$cli" --pool "$REPO_POOL" pool create "$tmp/seed" --name local --time-zone Europe/Madrid >/dev/null
+"$cli" doctor | jq -e '.time_zone=="Europe/Madrid" and .name=="local"' >/dev/null
+expect_error 2 usage --pool "$REPO_POOL" pool create "$tmp/seed" --time-zone UTC
 expect_error 2 usage status --time-zone Europe/Madrid
-repository clone
-"$cli" repo add backend --sync none >/dev/null
-"$cli" checkout add backend clone >/dev/null
 "$cli" status --table --width 110 >table
 grep -q 'Europe/Madrid' table
 grep -q 'Active$' table
 grep -Eq 'free .*-$' table
 echo 'PASS zone validation, immutable initialization and missing activity'
 
-token=$("$cli" claim clone --task clock | jq -er .token)
+"$cli" book clock >/dev/null
 sql "UPDATE leases SET updated_at=unixepoch('2025-03-30T01:00:00Z')*1000"
 "$cli" status --table --width 110 >table
 grep -q '03-30 03:00:00' table
 "$cli" status --json | jq -e '.[0].lease.updated_at=="2025-03-30T01:00:00.000Z"' >/dev/null
-"$cli" release clone --token "$token" >/dev/null
+"$cli" leave >/dev/null
 sql "UPDATE events SET at=unixepoch('2025-03-30T00:59:59Z')*1000 WHERE kind='claimed';
      UPDATE events SET at=unixepoch('2025-03-30T01:00:00Z')*1000 WHERE kind='released';"
 "$cli" history --table --width 120 >table
@@ -33,13 +31,13 @@ grep -q 'Time$' table
 grep -q 'claimed .*03-30 01:59:59' table
 grep -q 'released .*03-30 03:00:00' table
 "$cli" history --json | jq -e '.[0].at=="2025-03-30T01:00:00.000Z" and .[1].at=="2025-03-30T00:59:59.000Z"' >/dev/null
-"$cli" history --width 40 >table
+"$cli" history --table --width 40 >table
 ! grep -q 'Europe/Madrid' table || fail 'zone without time column'
 echo 'PASS UTC JSON and correct local times across the spring DST transition'
 
 sql "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<4100)
      INSERT INTO events(at,kind,checkout,reservation_id,owner,task,operation)
-     SELECT unixepoch('2025-12-01T23:59:59Z')*1000,'claimed','clone','r','o','batch','' FROM n;"
+     SELECT unixepoch('2025-12-01T23:59:59Z')*1000,'claimed','repo-0','r','o','batch','' FROM n;"
 "$cli" history --limit 0 --table --width 120 >table
 [[ $(grep -c '12-02 00:59:59' table) == 4100 ]]
 grep -q 'claimed .*03-30 01:59:59' table

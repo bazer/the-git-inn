@@ -33,12 +33,12 @@ for v in 1 2 3 4; do
     export REPO_POOL="$tmp/v$v"
     db="$REPO_POOL/.repo-pool-bend/pool.db"
     repository "room$v"
-    "$cli" init >/dev/null
-    "$cli" repo add demo --sync none >/dev/null
-    "$cli" repo add empty --sync none >/dev/null
-    "$cli" checkout add demo "room$v" >/dev/null
-    token=$("$cli" claim auto --repo demo --task upgrade | jq -er .token)
-    "$cli" heartbeat "room$v" --token "$token" >/dev/null
+    register_room "room$v" --repo demo --sync none
+    sql "INSERT INTO repositories(name,base_branch) VALUES('empty','main')"
+    "$cli" book upgrade --repo demo >/dev/null
+    "$cli" resume >/dev/null
+    # Historical manual leases have no private session binding.
+    sql 'DROP TABLE sessions'
     snapshot >fresh
     sql 'SELECT checkout,reservation_id,owner,token,task,claimed_at,updated_at,state,operation FROM leases;
          SELECT sequence,at,kind,checkout,reservation_id,owner,task,operation FROM events ORDER BY sequence;' >saved
@@ -62,23 +62,27 @@ for v in 1 2 3 4; do
     "$cli" doctor --sandbox --json | jq -e '.healthy and any(.checks[]; .capability=="marker_write" and .status=="ok")' >/dev/null
     [[ $(sql "PRAGMA user_version") == "$v" ]]
     snapshot | cmp old -
-    "$cli" import input.json --repo empty --root empty --dry-run >/dev/null
+    "$cli" --pool "$REPO_POOL" pool import input.json --repo empty --root empty >/dev/null
     [[ $(sql 'PRAGMA user_version') == "$v" ]]
     snapshot | cmp old -
-    for mode in --dry-run --legacy-stopped; do
-        expect_error 2 invalid_import import invalid.json --repo empty --root empty "$mode"
+    for mode in preview cutover; do
+        options=()
+        if [[ $mode == cutover ]]; then options+=(--legacy-stopped); fi
+        expect_error 2 invalid_import --pool "$REPO_POOL" pool import invalid.json --repo empty --root empty "${options[@]}"
         [[ $(sql 'PRAGMA user_version') == "$v" ]] || fail "rejected $mode upgraded v$v"
         snapshot | cmp old -
     done
-    "$cli" import input.json --repo empty --root empty --legacy-stopped | jq -e '.dry_run==false' >/dev/null
+    "$cli" --pool "$REPO_POOL" pool import input.json --repo empty --root empty --legacy-stopped | jq -e '.dry_run==false' >/dev/null
     [[ $(sql 'PRAGMA user_version') == 5 && $(sql 'SELECT count(*) FROM imports') == 1 ]]
     "$cli" status | jq -e '.[0].status=="claimed"' >/dev/null
     [[ $(sql 'PRAGMA user_version') == 5 && -z $(sql 'PRAGMA foreign_key_check') ]]
     snapshot | cmp fresh -
     sql 'SELECT checkout,reservation_id,owner,token,task,claimed_at,updated_at,state,operation FROM leases;
          SELECT sequence,at,kind,checkout,reservation_id,owner,task,operation FROM events ORDER BY sequence;' | cmp saved -
-    "$cli" release "room$v" --token "$token" >/dev/null
-    [[ $(sql 'SELECT max(sequence) FROM events') == 5 ]]
+    expect_error 3 no_session leave
+    expect_error 3 session_changed book upgrade --repo demo
+    expect_error 3 no_checkout book unrelated --repo demo --session stranger
+    [[ $(sql 'SELECT max(sequence) FROM events') == 3 && $(sql 'SELECT count(*) FROM leases') == 1 ]]
     echo "PASS v$v preview and rejection rollback, v5 import, schema equivalence and lease continuity"
 done
 
@@ -96,10 +100,10 @@ db="$REPO_POOL/.repo-pool-bend/pool.db"
 repository seed
 git clone -q --bare seed server.git
 git clone -q server.git guest
-"$cli" init >/dev/null
-"$cli" repo add demo --sync ff-only >/dev/null
-"$cli" repo add empty --sync none >/dev/null
-"$cli" checkout add demo guest >/dev/null
+register_room guest --repo demo --sync both
+# Simulate the original spelling stored by a v4 client.
+sql "UPDATE repositories SET sync_mode='ff-only';
+     INSERT INTO repositories(name,base_branch) VALUES('empty','main')"
 "$cli" book upgrade --repo demo >booking
 [[ $(sql 'SELECT count(*) FROM sessions') == 1 ]]
 snapshot >fresh
@@ -107,7 +111,7 @@ booking_rows >booked
 legacy_repositories
 sql 'PRAGMA user_version=4'
 snapshot >old
-expect_error 2 invalid_import import invalid.json --repo empty --root empty --legacy-stopped
+expect_error 2 invalid_import --pool "$REPO_POOL" pool import invalid.json --repo empty --root empty --legacy-stopped
 [[ $(sql 'PRAGMA user_version') == 4 && $(sql 'SELECT count(*) FROM imports') == 0 ]]
 snapshot | cmp old -
 booking_rows | cmp booked -
@@ -115,7 +119,7 @@ booking_rows | cmp booked -
 # All clients have exited. Save the private pool and external clone together.
 mkdir -m 700 backup
 cp -a -- "$REPO_POOL" guest backup/
-"$cli" status --json | jq -e '.[0].status=="claimed" and .[0].git.sync_mode=="ff-only"' >/dev/null
+"$cli" status --json | jq -e '.[0].status=="claimed" and .[0].git.sync_mode=="both"' >/dev/null
 [[ $(sql 'PRAGMA user_version') == 5 && -z $(sql 'PRAGMA foreign_key_check') ]]
 snapshot | cmp fresh -
 booking_rows | cmp booked -

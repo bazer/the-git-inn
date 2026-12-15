@@ -4,11 +4,9 @@ source "$(dirname "$0")/fixture.sh"
 
 repository seed
 git clone -q --bare seed origin.git
-"$cli" init >/dev/null
-"$cli" repo add demo --sync none >/dev/null
 for name in a b; do
     git clone -q "$tmp/origin.git" "$name"
-    "$cli" checkout add demo "$name" >/dev/null
+    register_room "$name" --repo demo --sync none
 done
 
 # Interpose only in the returning process. The second scan proves the
@@ -57,12 +55,10 @@ def run(*args):
 def lease():
     return db.execute("SELECT state,operation,reservation_id,owner,token FROM leases WHERE checkout='a'").fetchone()
 
-def reserve(session):
-    if session:
-        assert run("book", "Return")["checkout"] == "a"
-        return ["leave"], ["retry"]
-    token = run("claim", "a", "--task", "Return")["token"]
-    return ["release", "a", "--token", token], ["recover", "a", "--action", "release", "--token", token]
+def reserve(implicit=True):
+    identity = [] if implicit else ["--session", "explicit"]
+    assert run("book", "Return", *identity)["checkout"] == "a"
+    return ["leave", *identity], ["retry", *identity]
 
 def attempt(args, action=None, reason=None):
     original = lease()[2:]
@@ -106,20 +102,20 @@ def attempt(args, action=None, reason=None):
         assert p.returncode == 0 and json.loads(out)["status"] == "free" and not lease(), err
     return elapsed
 
-for session in (True, False):
-    args, recover = reserve(session)
+for implicit in (True, False):
+    args, recover = reserve(implicit)
     clear = attempt(args)
-    args, recover = reserve(session)
+    args, recover = reserve(implicit)
     lock.write_text("held")
     transient = attempt(args, lock.unlink)
-    args, recover = reserve(session)
+    args, recover = reserve(implicit)
     lock.write_text("held")
     persistent = attempt(args, reason="git_in_progress")
     assert persistent >= 480 and 2 <= scans.stat().st_size <= 26 and lock.read_text() == "held"
     lock.unlink()
     assert run(*recover)["status"] == "free"
     print(f"PASS {args[0]} elapsed ms: clear={clear}, transient={transient}, persistent={persistent}")
-    args, recover = reserve(session)
+    args, recover = reserve(implicit)
     lock.write_text("held")
     attempt(args, "interrupt")
     assert lock.read_text() == "held"
@@ -128,17 +124,16 @@ for session in (True, False):
     print("PASS interrupted", args[0], "retains original reservation through recovery")
 
 def other_room():
-    assert run("claim", "b", "--task", "Independent")["state"] == "claimed"
+    assert run("book", "Independent", "--session", "sibling")["checkout"] == "b"
     lock.unlink()
     Path("a/draft").write_text("keep")
 
-args, recover = reserve(True)
+args, recover = reserve()
 git("switch", "-qc", "topic")
 lock.write_text("held")
 attempt(args, other_room, "dirty_checkout")
 assert git("branch", "--show-current") == "topic" and Path("a/draft").read_text() == "keep"
-token = db.execute("SELECT token FROM leases WHERE checkout='b'").fetchone()[0]
-assert run("release", "b", "--token", token)["status"] == "free"
+assert run("leave", "--session", "sibling")["status"] == "free"
 lock.write_text("held")
 attempt(recover, reason="git_in_progress")
 assert scans.read_text() == "x" and lock.read_text() == "held"
@@ -214,8 +209,8 @@ def swap_while_gated(args, source, transient):
     Path("saved-a").rename("a")
     shutil.rmtree("replacement")
 
-for session in (True, False):
-    args, recover = reserve(session)
+for implicit in (True, False):
+    args, recover = reserve(implicit)
     swap_while_gated(args, marker, True)
     if lease()[0] == "claimed":
         Path("a/draft").touch()
@@ -230,7 +225,7 @@ def replace():
     shutil.copyfile("original", marker)
     lock.unlink()
 
-args, recover = reserve(True)
+args, recover = reserve()
 git("switch", "-q", "topic")
 lock.write_text("held")
 attempt(args, replace, "binding_changed")
@@ -261,7 +256,7 @@ print("PASS neither clearing nor timing out changes a replacement reservation")
 
 # A second lock after switching cannot start a second wait window. The
 # hook deliberately runs past the deadline and counts actual mutations.
-args, recover = reserve(True)
+args, recover = reserve()
 git("switch", "-q", "topic")
 hook = Path("a/.git/hooks/post-checkout")
 hook.write_text('#!/bin/sh\necho switched >>"$BARRIER/switches"\nsleep .55\nprintf held >.git/index.lock\n')

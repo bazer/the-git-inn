@@ -27,3 +27,8 @@ repository() {
     git init --quiet -b main "$1"
     git -C "$1" commit --quiet --allow-empty -m initial
 }
+
+# Use an explicit destination even for the first registration.
+register_room() {
+    "$cli" --pool "$REPO_POOL" pool register "$@" >/dev/null
+}
