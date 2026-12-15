@@ -1,9 +1,13 @@
 # The Git Inn — Stage 11 plan
 
 Give each command one scope. A developer should be able to book, find
-and return a room without learning how the pool is configured. This is a
-breaking redesign of [0.7.0](docs/releases/v0.7.0.md). The [user guide](docs/guide.md)
-describes the commands available today.
+and return a room without learning how the pool is configured.
+
+[Stage 10](docs/stage-10-plan.md) landed in [PR #76](https://github.com/bazer/the-git-inn/pull/76)
+at the commit tagged [v0.7.0](https://github.com/bazer/the-git-inn/tree/v0.7.0).
+Stage 11 proposes a breaking CLI redesign for the next round of work.
+The [command tree and examples](docs/stage-11-cli.md) describe the proposal.
+The [user guide](docs/guide.md) describes the commands available today.
 
 ## Three questions
 
@@ -66,11 +70,11 @@ is the selected pool, even when the caller has no booking. The existing
 | Proposed command | Effect |
 | --- | --- |
 | `pool` | Display the configuration grouped by repository without inspecting Git. |
-| `pool setup SOURCE --rooms N` | Create independent clones for a repository, initializing the pool if needed. |
+| `pool create SOURCE [N]` | Create one room by default or N in total. Initialize the pool if needed. |
 | `pool expand to N` | Grow the selected repository to N rooms in total. A smaller target removes nothing. |
 | `pool register PATH` | Register an existing independent clone as a room. |
 | `pool set-sync POLICY` | Set when the selected repository fetches. Preview with `--dry-run`. |
-| `pool import FILE` | Import an inactive legacy registry. Require a preview or confirmation that legacy writers have stopped. |
+| `pool import FILE` | Preview a Python Repo Pool v1 JSON file. Require explicit confirmation for cutover. |
 
 `pool` replaces both inventory lists. It must include repositories with
 no rooms and registered paths that are currently unavailable. There is no
@@ -78,10 +82,15 @@ no rooms and registered paths that are currently unavailable. There is no
 an operator from inspecting configuration. A session must never select
 a repository on behalf of an administrative command.
 
-Fold initialization into setup, first registration and import. For manual
+Fold initialization into creation, first registration and import. For manual
 registration or import into a new pool, require an explicit destination
 with `--pool PATH`. Keep pool naming and time zone options on creation.
 A plain `git inn pool` never creates a pool.
+
+Use `git inn pool create https://github.com/bazer/the-git-inn.git 4` to
+create four rooms. Use the same command without the final count for one.
+The count is a target, so repeating the command after an interruption
+cannot add another four rooms. Use `pool expand to 6` for later growth.
 
 For existing clones, `pool register /work/clone-a --repo api` establishes
 `api`. With one repository, `pool register /work/clone-b` can use it
@@ -103,10 +112,11 @@ examples and release builds. Ship no aliases or deprecation period.
 | --- | --- |
 | `claim`, `heartbeat`, `release`, `recover` | `book`, `resume`, `leave`, `retry` respectively |
 | `repo list`, `checkout list` | One combined `pool` view |
-| `repo add`, `checkout add` | `pool setup` for new clones or `pool register` for existing ones |
+| `repo add`, `checkout add` | `pool create` for new clones or `pool register` for existing ones |
 | `repo set-sync` | `pool set-sync` |
-| `init` | Initialize during setup, registration or import. |
-| Top-level `setup`, `expand`, `import` | The corresponding operations under `pool` |
+| `init` | Initialize during creation, registration or import. |
+| `setup SOURCE --rooms N` | `pool create SOURCE [N]` |
+| Top-level `expand`, `import` | `pool expand to N`, `pool import FILE` |
 
 Remove the `repo` and `checkout` command groups entirely. Remove manual
 token input and disclosure, including `--token`, `--show-tokens` and
@@ -118,8 +128,8 @@ The [reservation model](src/domain/pool.bend) still needs ownership checks,
 heartbeats and recovery. Keep credentials private to the [session binding](src/storage/sessions.bend).
 Preserve pending operations for `retry`. An old reservation without a
 verified binding remains occupied. Report it for inspection and never
-adopt or free it automatically. Reject [legacy imports](docs/guide.md#importing-legacy-json)
-containing active reservations before writing anything.
+adopt or free it automatically. Allow a read-only preview of a live Python
+pool. Require all reservations to be settled before cutover.
 
 ## Work items
 
@@ -132,7 +142,7 @@ containing active reservations before writing anything.
   pool, `boook` should suggest `book` and `book` should show the missing task.
   Use known spellings and fixed examples. Never echo arbitrary arguments or
   run a suggested correction.
-- After setup or expansion, quote the canonical `--pool` path and select
+- After creation or expansion, quote the canonical `--pool` path and select
   the intended repository in the suggested booking command. Test a caller
   outside the pool with `REPO_POOL` pointing to another pool that also
   contains a repository named `api`.
@@ -143,15 +153,15 @@ containing active reservations before writing anything.
 
 In 0.7.0 all 24 command forms return the same 31 lines for `-h`.
 Keep `git inn`, `git inn -h` and `git inn help` within one 80×24 terminal.
-Lead with the booking workflow and give a one-line purpose for each group.
-Use `git inn help commands` for the full index.
+Use the [short help](docs/stage-11-cli.md#short-help) for the first screen
+and `git inn help commands` for the full index.
 
 | Scope | Commands |
 | --- | --- |
 | My booking | `book`, `room`, `resume`, `leave`, `retry` |
-| Inspect the pool | `status`, `history`, `doctor`, `instructions` |
-| Configure the pool | `pool` and its subcommands |
-| Review and remove merged branches | `maintenance`, `maintenance remove` |
+| Overview | `status`, `history`, `doctor` |
+| Administration | `pool`, `maintenance`, `instructions` |
+| Help | `help`, `help commands`, `--version` |
 
 `git inn book -h` and `git inn help book` should explain the task, defaults,
 examples and relevant options. Cover nested commands such as `pool set-sync`.
@@ -178,9 +188,9 @@ Keep credentials out of terminal text, JSON, history and diagnostics.
 ### 11D — Separate booking, inspection and configuration
 
 Implement the command map above and remove the old interfaces. Show the
-repository in `status` when several exist. Allow
-`status repo-0` to explain a single room's readiness. Show valid choices
-when `--repo` is needed. Distinguish an empty pool from an ambiguous choice.
+repository in `status` when several exist. Allow `status repo-0` to explain
+a single room's readiness. Show valid choices when `--repo` is needed.
+Distinguish an empty pool from an ambiguous choice.
 
 Explain that `pool expand to 3` adds one room when the repo has two.
 Explain that `history --limit 0` includes all matching events and
@@ -228,6 +238,34 @@ guide, generated instructions, agent example, installation checks and
 pilot. Repeat the [two-worker pilot](docs/pilot.md) using built-in help
 from a fresh shell, including a lost reply, blocked return and successful
 retry.
+
+### 11G — Select merged branches by number or name
+
+Keep `maintenance` read-only. In a terminal, let `maintenance remove`
+[offer a numbered selection](docs/stage-11-cli.md#remove-merged-branches)
+and ask for confirmation. Also accept a room and short branch name.
+Keep the exact ref and full commit ID from the displayed selection.
+Release all locks before prompting. Recheck each item under the room gate
+and use the [guarded Git transaction](src/application/cleanup.bend).
+Scripts still supply exact selections and an explicit mode.
+
+Test cancellation, invalid input, non-interactive use, duplicate branch
+names across rooms and changes while the question is open. A moved tip or
+new booking must protect that branch. Report skips and partial results.
+
+### 11H — Keep Python JSON import available
+
+Retain `pool import` for pools still using the Python Repo Pool client.
+Use the [v1 importer](src/application/legacy.bend) and document the
+[preview and cutover](docs/stage-11-cli.md#import-a-python-pool).
+Remove the need to run separate initialization and registration commands.
+A preview must work before the new database exists and create no markers.
+
+Exercise a disposable v1 file with history, occupied and missing rooms
+and names discovered from the clone directory. Report outstanding leases
+in preview. Refuse cutover while any remain. Repeat with the settled file,
+verify history and redaction, retry after interruption and check that a
+second import of the same bytes creates no duplicates.
 
 ## Verification for each change
 
