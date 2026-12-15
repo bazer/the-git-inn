@@ -103,6 +103,7 @@ for command in [("book", task), ("retry",)]:
 assert "git inn retry" in run("resume", code=4)
 offline.rename(origin)
 assert run("retry") == booked
+switch("-c", "saved-task")
 draft = room / "unsaved"
 draft.touch()
 assert "before returning the room" in run("status", "c1")
@@ -112,6 +113,10 @@ assert "unsaved" in blocked and "still booked" in blocked and blocked.count("git
 assert "git inn retry" in run("retry", git=True, code=4)
 assert json.loads(run("retry", "--json", code=4))["error"]["code"] == "release_blocked"
 draft.unlink()
+# A clean task branch is expected during retry. The saved return error
+# still explains why the reservation is blocked.
+blocked = run("status", "c1")
+assert "Reason  dirty checkout" in blocked and "wrong branch" not in blocked
 assert run("retry", git=True) == returned
 assert run("book", task) == booked
 assert json.loads(run("leave", pipe=True, git=True))["status"] == "free"
@@ -130,6 +135,14 @@ assert "book TASK --repo api" in growth
 growth = run("--pool", "fresh", "pool", "expand", "to", "2")
 assert "api  2 rooms\n" in growth and "repo-1" in growth and "Added [" not in growth
 assert "Added" not in run("--pool", "fresh", "pool", "expand", "to", "1")
+# Room numbers remain legible even when the repository needs clipping.
+run("--pool", "fresh", "pool", "create", str(origin.resolve()), "2", "--repo", "backend")
+for width in (40, 52, 70, 80, 100, 120):
+    table = run("--pool", "fresh", "status", "--table", "--width", str(width), pipe=True)
+    lines = table.splitlines()
+    assert "Repo" in lines[0] and all(len(line) <= width for line in lines), table
+    assert [line.split()[0] for line in lines[1:]] == [f"repo-{i}" for i in range(4)], table
+    assert all(line.split()[1] == "backend" for line in lines[-2:]), table
 os.close(slave)
 os.close(master)
 PY

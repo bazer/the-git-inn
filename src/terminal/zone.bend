@@ -42,16 +42,16 @@ def timestamps(rows: +List<F.Row>) -> +List<String>:
   match rows:
     case Nil{}:
       []
-    case F.Row{_, _, _, _, _, _, +stamp, _} <> rest:
+    case F.Row{_, _, _, _, _, _, _, +stamp, _} <> rest:
       Bool.pick(String, String.eq(stamp, "-"), "1970-01-01 00:00:00Z", stamp) <> timestamps(rest)
 
 def combine(rows: +List<F.Row>, times: +List<String>, acc: +List<F.Row>) -> C.TaskIO(+List<F.Row>):
   match rows times:
     case Nil{} Nil{}:
       C.TaskIO.pure(+List<F.Row>, List.reverse(&2, F.Row, acc))
-    case F.Row{k, name, state, context, owner, task, stamp, json} <> rest local <> tail:
+    case F.Row{k, name, repo, state, context, owner, task, stamp, json} <> rest local <> tail:
       value = Bool.pick(String, String.eq(stamp, "-"), "-", local)
-      combine(rest, tail, F.Row{k, name, state, context, owner, task, value, json} <> acc)
+      combine(rest, tail, F.Row{k, name, repo, state, context, owner, task, value, json} <> acc)
     case _ _:
       C.fail(+List<F.Row>, 1, "time_conversion", "Wrong number of table times.")
 

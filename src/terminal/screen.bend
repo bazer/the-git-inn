@@ -29,11 +29,11 @@ def data(db: U32, query: Query, details: Bool) -> C.TaskIO(String):
 def projection(history: Bool) -> String:
   match history:
     case True{}:
-      "CAST(value->>'sequence' AS TEXT),value->>'checkout',value->>'event','#'||(value->>'sequence'),"
+      "CAST(value->>'sequence' AS TEXT),value->>'checkout','',value->>'event','#'||(value->>'sequence'),"
       ++ "value->>'owner',value->>'task',coalesce(strftime('%Y-%m-%d %H:%M:%SZ',value->>'at'),'-')"
     case False{}:
-      "value->>'checkout',CASE WHEN (SELECT count(*) FROM repositories)>1 THEN (value->>'repository')||'/' ELSE '' END||"
-      ++ "(value->>'checkout'),(value->>'status')||CASE WHEN value->>'stale' THEN '*' ELSE '' END,"
+      "value->>'checkout',value->>'checkout',CASE WHEN (SELECT count(*) FROM repositories)>1 THEN value->>'repository' ELSE '' END,"
+      ++ "(value->>'status')||CASE WHEN value->>'stale' THEN '*' ELSE '' END,"
       ++ "coalesce(value->>'$.git.readiness',nullif(value->>'$.git.branch',''),'-')||coalesce(' +'||(value->>'$.git.ahead')||'/-'||(value->>'$.git.behind'),''),"
       ++ "coalesce(value->>'$.lease.owner','-'),CASE WHEN value->>'note'='unverified_session' THEN 'Unverified session' "
       ++ "ELSE coalesce(value->>'$.lease.error',value->>'$.lease.task',value->>'note','-') END,"
@@ -41,8 +41,8 @@ def projection(history: Bool) -> String:
 
 def decode(fields: List<String>) -> C.TaskIO(F.Row):
   match fields:
-    case key <> name <> state <> context <> owner <> task <> at <> json <> Nil{}:
-      C.TaskIO.pure(F.Row, F.Row{key, name, state, context, owner, task, at, json})
+    case key <> name <> repo <> state <> context <> owner <> task <> at <> json <> Nil{}:
+      C.TaskIO.pure(F.Row, F.Row{key, name, repo, state, context, owner, task, at, json})
     case _:
       C.fail(F.Row, 1, "invalid_data", "Cannot read display row.")
 
@@ -50,7 +50,7 @@ def read_rows(fuel: Nat, +stmt: U32, acc: +List<F.Row>, found: Bool) -> C.TaskIO
   match fuel found:
     case 1n+n True{}:
       do C.TaskIO<+List<F.Row>>:
-        fields : List<String> <- D.columns(8n, stmt, 0)
+        fields : List<String> <- D.columns(9n, stmt, 0)
         row : F.Row <- decode(fields)
         more : Bool <- D.step(stmt)
         read_rows(n, stmt, row <> acc, more)
@@ -113,7 +113,9 @@ def room(db: U32, json: String) -> C.TaskIO(String):
   do C.TaskIO<String>:
     fields : List<String> <- D.row(db, "SELECT value->>'checkout',value->>'repository',value->>'status',"
       ++ "coalesce(value->>'$.git.branch',''),value->>'path',coalesce(value->>'$.lease.task',''),"
-      ++ "CASE WHEN value->>'status'='claimed' AND value->>'note'='wrong_branch' THEN '' "
+      ++ "CASE WHEN value->>'note'='unverified_session' THEN 'unverified_session' "
+      ++ "WHEN value->>'status'='blocked' THEN coalesce(value->>'$.lease.error',value->>'note','') "
+      ++ "WHEN value->>'status'='claimed' AND value->>'note'='wrong_branch' THEN '' "
       ++ "ELSE coalesce(value->>'note',value->>'$.lease.error','') END,coalesce(value->>'$.git.changes',''),"
       ++ "CASE WHEN value->>'stale' THEN ' (stale heartbeat)' ELSE '' END FROM json_each(?)", [json], 9n)
     return describe(fields)

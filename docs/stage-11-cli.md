@@ -80,26 +80,29 @@ even if a clone is missing. Booking a room never changes that inventory.
 
 ## Everyday use
 
-Keep the common case in command help. For example, `git inn book -h`
-should explain when the user needs a repository or a session.
+Run `git inn book -h` for examples and the options that apply when booking.
 
 ```text
-git inn book "TASK" [--repo NAME] [--session NAME] [--json]
+git inn book TASK
 
-Book a clean room for this session.
+Book a clean room
 Repeat the same task after a lost reply to get the same room.
+Choose --repo NAME when the pool has several repositories.
+Use a distinct --session NAME for each worker outside a Codex thread.
 
   git inn book "Fix login"
   git inn book "Fix login" --repo api
 
-  --repo NAME      Choose a repository when the pool has several
-  --session NAME   Give this worker a stable name outside a Codex thread
-  --json           Print a structured result
+  --pool PATH           Select the pool instead of using REPO_POOL or discovery
+  --repo NAME           Select a repository
+  --session NAME        Override CODEX_THREAD_ID and GIT_INN_SESSION
+  --json                Print a structured result
 ```
 
 After booking, use the saved repository. `room` verifies the booking
 without refreshing it. `resume` refreshes it. Show the absolute path on
-its own line when safe, so a person can use an ordinary `cd`.
+its own line when safe, so a person can use an ordinary `cd`. The table
+below shows a selection of the columns available on wider terminals.
 
 ```text
 $ git inn room
@@ -107,16 +110,18 @@ repo-0  api  fix/login
 /work/team/repo-0
 
 $ git inn status
-Room    Repo  State    Task
-repo-0  api   booked   Fix login
-repo-1  api   free
-repo-2  web   blocked  Update menu
+  Room        Repo      State        Task / note
+  repo-0      api       claimed      Fix login
+  repo-1      api       free         -
+  repo-2      web       blocked      dirty_checkout
 
 $ git inn status repo-2
-repo-2  web  blocked during return
-Uncommitted changes in menu.html. The room is still booked.
-The owner should save the work on a task branch, then run git inn retry
-once the previous return and Git processes have stopped.
+repo-2  web  blocked  docs/menu
+/work/team/repo-2
+Task  Update menu
+Reason  dirty checkout
+ M menu.html
+The room is still booked. Resolve the cause and confirm Git has stopped before the owner runs git inn retry.
 ```
 
 A missing booking never falls back to another room. For scripts,

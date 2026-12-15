@@ -56,7 +56,7 @@ def entry(item: Maybe<&2, F.Row>) -> F.Row:
     case Some{row}:
       row
     case None{}:
-      F.Row{"", "", "", "", "", "", "", ""}
+      F.Row{"", "", "", "", "", "", "", "", ""}
 
 def at(rows: +List<F.Row>, n: Nat) -> F.Row:
   entry(List.get(&2, F.Row, rows, n))

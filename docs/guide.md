@@ -564,6 +564,11 @@ Unless you specify `--json`, setting `--width` (40–4096) or
 `NO_COLOR` and `TERM=dumb`. Details include the changed filenames for
 `dirty_checkout`. An asterisk next to the state indicates a stale heartbeat.
 
+In pools with multiple repositories, `status` gives the room and repository
+separate columns. Use `status ROOM` for the path, current changes and next
+step. For a blocked return the reason describes the failed attempt, even
+if the working tree has changed since then.
+
 Use `--time-zone Europe/Madrid` on `pool create` to select a [time zone](../src/terminal/zone.bend).
 Use `--name NAME` to name the new pool. UTC is the default.
 At 100 columns or wider the table shows local times, applying the UTC offset at each event.

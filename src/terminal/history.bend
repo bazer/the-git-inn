@@ -7,7 +7,7 @@ import ../application/views.bend as V
 # Keep sequence numbers as decimal text across the runtime boundary. Seek
 # using SQLite integers and format only the rows needed for navigation.
 def columns() -> String:
-  "SELECT cast(sequence AS TEXT),checkout,kind,'#'||sequence,owner,task,"
+  "SELECT cast(sequence AS TEXT),checkout,'',kind,'#'||sequence,owner,task,"
   ++ "coalesce(strftime('%Y-%m-%d %H:%M:%SZ',at/1000.0,'unixepoch'),'-'),'' FROM "
 
 def source() -> String:
