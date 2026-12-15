@@ -1,5 +1,7 @@
 # The Git Inn — Stage 8 plan
 
+> Archived for [Stage 8](https://github.com/bazer/the-git-inn/tree/8df8a676449ebfc74f33255eef6abe6c70a87837). See the [current guides](../../README.md) for usage.
+
 Make existing pools easier to operate and prepare the first verified Linux
 release. Start by letting a team with six working clones return rooms
 offline without rebuilding the pool.
@@ -7,9 +9,9 @@ offline without rebuilding the pool.
 ## Work items
 
 Each row links to an issue with acceptance criteria. The
-[user guide](guide.md) describes the 0.6.0 candidate. See the
-[two-worker pilot](pilot.md), [T3 example](t3.md) and
-[CI measurements](ci.md) for verification details. Publication
+[user guide](https://github.com/bazer/the-git-inn/blob/78a41b9948e00ad14cde1039a0dc46326fdb3110/docs/guide.md) describes the 0.6.0 candidate. See the
+[two-worker pilot](https://github.com/bazer/the-git-inn/blob/78a41b9948e00ad14cde1039a0dc46326fdb3110/docs/pilot.md), [T3 example](https://github.com/bazer/the-git-inn/blob/78a41b9948e00ad14cde1039a0dc46326fdb3110/docs/t3.md) and
+[CI measurements](../stage-9/ci.md) for verification details. Publication
 requires separate approval of the release commit.
 
 | Issue | Deliverable | When to start |
@@ -23,7 +25,7 @@ requires separate approval of the release commit.
 
 ## Pilot on another project
 
-Before finalizing the designs, try the [Stage 7 workflow](guide.md#session-commands)
+Before finalizing the designs, try the [Stage 7 workflow](https://github.com/bazer/the-git-inn/blob/78a41b9948e00ad14cde1039a0dc46326fdb3110/docs/guide.md#session-commands)
 on a second real project in a separate pool of independent clones. Use
 two workers with distinct sessions. Repeat a booking after a lost response,
 resume in a new shell and verify the selected checkout from the pool root.
@@ -38,7 +40,7 @@ candidate before publishing.
 ## 8A — Change the synchronization policy in place
 
 An existing `ff-only` repository fetches on both booking and return.
-Use [the policy command](guide.md#fast-forward-synchronization)
+Use [the policy command](https://github.com/bazer/the-git-inn/blob/78a41b9948e00ad14cde1039a0dc46326fdb3110/docs/guide.md#fast-forward-synchronization)
 to switch an existing repository to offline returns.
 
 ```sh
@@ -60,7 +62,7 @@ git inn repo set-sync backend on-claim
 ## 8B — Select the booked clone in T3 Code
 
 Several independent clones can share one remote. Use
-[`git inn room --json`](guide.md#finding-the-active-checkout) to
+[`git inn room --json`](https://github.com/bazer/the-git-inn/blob/78a41b9948e00ad14cde1039a0dc46326fdb3110/docs/guide.md#finding-the-active-checkout) to
 resolve the current session's canonical path and branch. Verify the target
 again before an operation that changes Git or opens a PR.
 
@@ -91,11 +93,11 @@ operation `retry` completed. Keep actionable recovery guidance on stderr.
 Preserve redirected output, explicit `--json`, exit codes, low-level commands
 and the 8B lookup contract. Test both launchers in a terminal and through
 pipes, including narrow windows, spaces, Unicode, detached HEAD and errors.
-Keep the [agent example](../AGENTS.example.md) accurate and free of secrets.
+Keep the [agent example](../../../AGENTS.example.md) accurate and free of secrets.
 
 ## 8D — Reduce Linux CI time and memory use
 
-The [Linux workflow](../.github/workflows/ci.yml) runs eight native claims
+The [Linux workflow](../../../.github/workflows/ci.yml) runs eight native claims
 together and batches hosted source claims in pairs. A Stage 7 runner shut
 down during the eight-process source test. One local source invocation
 peaked near 2.4 GiB. The runner's shutdown cause was never confirmed.
@@ -108,7 +110,7 @@ trade-offs and before-and-after results with links to the runs.
 Keep real source invocations, all existing suites, native contention,
 mutation tests, staged installation and package checks. Show that newly
 registered suites run and failures propagate. Keep PR jobs read-only and
-[release publication](../.github/workflows/release.yml) separate.
+[release publication](../../../.github/workflows/release.yml) separate.
 
 ## 8E — Preview pool maintenance and cleanup
 
@@ -129,8 +131,8 @@ without a safe procedure advisory.
 
 ## 8F — Verify and publish the first Linux release
 
-Use the [release checklist](releases.md) and existing manual workflow.
-The approved candidate [version](../VERSION) is `0.6.0`. Record
+Use the [release checklist](https://github.com/bazer/the-git-inn/blob/78a41b9948e00ad14cde1039a0dc46326fdb3110/docs/releases.md) and existing manual workflow.
+The approved candidate [version](../../../VERSION) is `0.6.0`. Record
 compatibility, dependencies, backup and restore
 steps, including the schema 4 to 5 upgrade and older client limitations.
 
@@ -148,7 +150,7 @@ Keep application logic in Bend and proofs independent of SQLite and Git.
 Use disposable pools and local remotes for regression tests. Keep network
 calls outside pool write transactions. Review each change, fix findings
 and repeat the relevant checks. Before release, run the full suite including
-the [isolated sandbox trial](sandbox.md).
+the [isolated sandbox trial](https://github.com/bazer/the-git-inn/blob/78a41b9948e00ad14cde1039a0dc46326fdb3110/docs/sandbox.md).
 
 ```sh
 make test verify demo mutation
@@ -160,5 +162,5 @@ make sandbox
 
 ## Previous work
 
-[Stage 7 plan](stage-7-plan.md) · [Sandbox results](sandbox.md#trial-results) ·
-[Status measurements](fast-status.md) · [Stage 6 plan](stage-6-plan.md)
+[Stage 7 plan](../stage-7/plan.md) · [Sandbox results](https://github.com/bazer/the-git-inn/blob/78a41b9948e00ad14cde1039a0dc46326fdb3110/docs/sandbox.md#trial-results) ·
+[Status measurements](../stage-7/fast-status.md) · [Stage 6 plan](../stage-6/plan.md)

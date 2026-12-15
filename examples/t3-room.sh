@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Opt-in agent example. Supply the session and path from your own booking
-# and the checkout, repository and branch names you expect. See docs/t3.md.
+# and the checkout, repository and branch names you expect. See docs/integrations/t3.md.
 set -euo pipefail
 if (( $# != 6 && $# != 7 )); then
     echo 'Usage: t3-room.sh POOL SESSION CHECKOUT REPOSITORY BOOKED_PATH BRANCH [REVIEWED_HEAD]' >&2

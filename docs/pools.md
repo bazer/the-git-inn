@@ -216,7 +216,7 @@ fields.
 `status` never fetches. The `git.ahead` and `git.behind` fields compare the
 base branch with the last fetched upstream, even on a work branch. They are
 `null` without tracking. The `lease.pulled_at` field records a successful
-fast-forward mode claim. History records the commit in `head`. Values may
+booking with synchronization enabled. History records the commit in `head`. Values may
 change between reads. After 60 minutes without an update, or the threshold
 set with `--stale-minutes N`, `stale` becomes true. Leases never expire
 automatically.

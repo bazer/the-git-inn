@@ -1,11 +1,13 @@
 # Stage 9D — Bounded checkout inspection
 
+> Archived for [Stage 9](https://github.com/bazer/the-git-inn/tree/2475ea2214f0f674fb14dd01ba547b470a4f319c). See the [current guides](../../README.md) for usage.
+
 Full `status` (including watch refreshes) and ordinary `doctor` inspect up
 to **four rooms per batch**. Set `REPO_POOL_INSPECTION_WORKERS=1` for serial
 inspection or `2` for a lower cap. Other values use four. This is a per-client
 limit. A single room runs inline.
 
-[Views](../src/application/views.bend) uses Bend Base `IO.fork` and `IO.join`.
+[Views](../../../src/application/views.bend) uses Bend Base `IO.fork` and `IO.join`.
 Native `Process.run` uses IO helper threads, so Git processes overlap without
 a separate scheduler. In Bend 2.0.41's JavaScript runtime the call blocks the
 event loop. A three-room trace of the emitted source build showed one
@@ -57,7 +59,7 @@ their own marker lock and never use this guard.
 ## Native measurements
 
 The combined client at `01cfb5b` includes parent-death cleanup and the
-[filesystem and hash changes](stage-9-helpers.md). These measurements
+[filesystem and hash changes](helpers.md). These measurements
 used Linux, Git 2.56.1, Bend 2.0.41 and default native optimization.
 Other builds shared the machine, particularly during the 50-room tests.
 Compare limits within each row. Each triple lists **one / two / four**
@@ -106,14 +108,14 @@ INN_TEST_INSPECTION_TIMEOUT=1 bash tests/inspection.sh bin/git-inn
 INN_TEST_INSPECTION_TIMEOUT=1 bash tests/inspection.sh tests/git-inn
 ```
 
-The [inspection suite](../tests/inspection.sh) compares filtered and detailed
+The [inspection suite](../../../tests/inspection.sh) compares filtered and detailed
 status and unhealthy doctor reports with a hidden clone, a dirty filename,
 an active lease and a Git child terminated by signal. The native test also
-checks minimal-PATH output. Both runtimes [terminate only the reader](../tests/inspection-interrupt.py)
+checks minimal-PATH output. Both runtimes [terminate only the reader](../../../tests/inspection-interrupt.py)
 with active probes asleep, four for native and one for JavaScript. The test
 verifies that every probe exits and checks SQLite and marker locks.
 It changes a tracking ref between enumeration and verification, then pauses a probe while the
 same room is booked and returned. It checks pool and marker lock availability
 and a healthy follow-up report. The optional timeout case exercises the real
-15-second deadline outside the regular CI budget. [Views tests](../tests/views.sh)
+15-second deadline outside the regular CI budget. [Views tests](../../../tests/views.sh)
 also reject any Git probe during fast status.

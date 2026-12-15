@@ -74,7 +74,7 @@ Read every result. Items run independently, so earlier removals survive
 a later failure. After interruption or timeout, confirm the CLI and Git
 have stopped, then inspect the refs and preview again. Git may have
 committed a removal before the reply arrived. Keep all locks in place.
-For pipes or JSON, see [scripted removal](automation.md).
+For pipes or JSON, see [scripted removal](automation.md#remove-reviewed-local-branches).
 
 ## What the checks cover
 

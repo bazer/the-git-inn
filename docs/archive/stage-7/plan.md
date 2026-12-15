@@ -1,11 +1,13 @@
 # The Git Inn — Stage 7 plan
 
+> Archived for [Stage 7](https://github.com/bazer/the-git-inn/tree/37825da235100a28a6e825499cce4032d5e7e887). See the [current guides](../../README.md) for usage.
+
 An agent should be able to book a room, resume work in a fresh shell and
 return the room with three commands. The target is a seven-line project
 guide with no caller-managed token, JSON parsing, temporary file or script.
 
-The [user guide](guide.md#session-commands) describes the Stage 7
-commands. See the [isolated trial](sandbox.md) for the tested workflow
+The [user guide](https://github.com/bazer/the-git-inn/blob/78a41b9948e00ad14cde1039a0dc46326fdb3110/docs/guide.md#session-commands) describes the Stage 7
+commands. See the [isolated trial](https://github.com/bazer/the-git-inn/blob/78a41b9948e00ad14cde1039a0dc46326fdb3110/docs/sandbox.md) for the tested workflow
 and [status measurements](fast-status.md) for the performance comparison.
 
 ```sh
@@ -160,7 +162,7 @@ work and completed additions without exceeding the target.
 
 Print concise, project-specific English Markdown to stdout. Cover booking,
 the returned path, heartbeat, task branches, return, recovery and respect
-for other sessions. Update [the example](../AGENTS.example.md), the quick
+for other sessions. Update [the example](../../../AGENTS.example.md), the quick
 start and the guide. Never overwrite local instructions automatically.
 
 ## 7F — Recovery messages
@@ -187,7 +189,7 @@ diagnostics and credentials private.
 
 ## 7H — Status and integrations
 
-The [Stage 6 measurements](stage-6.md#measurements) recorded 2,105
+The [Stage 6 measurements](../stage-6/verification.md#measurements) recorded 2,105
 child processes for full status with 100 clones. Add `git inn status --fast`
 to read reservations from SQLite without inspecting each clone. Mark Git
 readiness as unchecked. Retain the full checks for booking and diagnosis.
@@ -232,4 +234,4 @@ those consumers are outside this plan.
 
 ## Previous work
 
-[Stage 6 checklist](stage-6-plan.md) · [Verification and benchmarks](stage-6.md)
+[Stage 6 checklist](../stage-6/plan.md) · [Verification and benchmarks](../stage-6/verification.md)

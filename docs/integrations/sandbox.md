@@ -50,9 +50,9 @@ hooks, filters, transports and credential helpers.
 | Full status and ordinary doctor | Local Git, checkout files and markers. Optional `setpriv --pdeathsig` and `true` enable [bounded parallel reads](../archive/stage-9/inspection.md#interruption). Without them, inspection runs serially. Use `status --fast` for reservations without per-room probes. |
 | Room | Read access to the private binding, marker, checkout and local Git configuration. No fetch or heartbeat. |
 | Pool creation and expansion | Write access to the destination, private staging area and new clones. Read access to the clone source, including network access for network remotes. |
-| Book and retry a claim | Write access to pool data, checkout marker and lock files, worktree and Git directory. Access to the configured remote for synchronized repositories. |
+| Book and retry a booking | Write access to pool data, checkout marker and lock files, worktree and Git directory. Access to the configured remote for synchronized repositories. |
 | Resume | Write access to the pool database and checkout lock, plus local Git inspection. |
-| Leave and retry a return | Local writes as for booking. Only `ff-only` needs the remote during return. |
+| Leave and retry a return | Local writes as for booking. Only `both` needs the remote during return. |
 
 The client computes SHA-256 internally. Only tests and release verification
 need `sha256sum`. See the [helper measurements](../archive/stage-9/helpers.md) for
