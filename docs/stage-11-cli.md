@@ -1,12 +1,13 @@
-# Proposed Stage 11 CLI
+# Stage 11 CLI
 
-This is the interface proposed in the [Stage 11 plan](../PLAN.md).
-For the commands in 0.7.0, use the [current guide](guide.md).
+The [Stage 11 plan](../PLAN.md) explains the command structure. The
+[user guide](guide.md) covers the source CLI. For a published 0.7.0
+binary, use the [0.7.0 guide](https://github.com/bazer/the-git-inn/blob/v0.7.0/docs/guide.md).
 
 ## Short help
 
-Show this screen for `git inn`, `git inn -h` and `git inn help`.
-It should fit an 80×24 terminal without scrolling.
+`git inn`, `git inn -h` and `git inn help` show the same screen.
+It fits an 80×24 terminal without scrolling.
 
 ```text
 The Git Inn — A Bend & Breakfast for Git clones.
@@ -155,7 +156,7 @@ $ git inn maintenance remove
 1   repo-0  fix/login      9f43e12
 2   repo-2  docs/menu      3c7895a
 
-Select branches (Enter to cancel) > 1
+Select branches by number (Enter to cancel) > 1
 
 repo-0  fix/login  9f43e12a6c58eabce904b8b66391a8a33f7b50c6
 Remove this local branch and its reflog? [y/N] y
@@ -198,8 +199,8 @@ Never infer approval from a pipe.
 Keep `pool import` available for users of the Python Repo Pool tool.
 Accept its version 1 `repo-pool.json` directly. The file contains a
 `leases` object and may include a `history` array and extra metadata.
-See the [0.7.0 importer](guide.md#importing-legacy-json) for the existing
-format and the separate .NET storage format.
+See the [import guide](guide.md#importing-legacy-json) for supported fields
+and the separate .NET storage format.
 
 ```sh
 git inn --pool ./team pool import ./old/repo-pool.json --root ./old --repo api
@@ -243,7 +244,7 @@ options off the first screen.
 | Where | Options and defaults |
 | --- | --- |
 | Select a pool | `--pool PATH` overrides `REPO_POOL` and local discovery. |
-| Personal commands | `--session NAME` overrides `CODEX_THREAD_ID`. Use one stable identity per worker. |
+| Personal commands | Use `--session NAME`, then `CODEX_THREAD_ID`, then `GIT_INN_SESSION` in order of precedence. Keep a distinct identity per worker. |
 | `book` | `--repo NAME` chooses among multiple repositories. Subsequent commands use the booking. |
 | `room` | `--path` and `--json` are mutually exclusive. |
 | `status`, `history` | `--repo NAME`, `--details`, `--table`, `--json`, `--watch` with optional `--interval SECONDS` (default 3). Choose one of table, JSON or watch mode. |

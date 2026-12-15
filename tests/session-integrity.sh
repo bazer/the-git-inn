@@ -54,7 +54,8 @@ expect_error 3 no_session retry
 [[ $(sql 'SELECT count(*) FROM (SELECT * FROM pending INTERSECT SELECT * FROM leases)') == 1 ]]
 "$cli" status --json >status
 "$cli" history --details --json >history
-jq -e '.[0].status=="blocked" and .[0].lease.owner=="second"' status >/dev/null
+jq -e '.[0].status=="blocked" and .[0].lease.owner=="second" and .[0].note=="unverified_session"' status >/dev/null
+"$cli" status --table --width 150 | grep -q "Unverified session"
 jq -e 'any(.[]; .event=="blocked" and .owner=="second")' history >/dev/null
 jq -se 'all(.. | objects; has("token") | not)' status history >/dev/null
 if grep -Fq -f <(sql 'SELECT token FROM pending') status history; then

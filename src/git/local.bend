@@ -121,7 +121,7 @@ def mutate(+path: String, args: List<String>, timeout: U32) -> C.TaskIO(Output):
 def validate_branch(+base: String) -> C.TaskIO(Unit):
   do C.TaskIO<Unit>:
     r : Output <- run("git", ["check-ref-format", "refs/heads/" ++ base])
-    C.usage(ok(r) && Bool.not(String.starts_with(base, "-") || C.contains(["HEAD", "@"], base)), "Invalid base branch.")
+    C.usage(ok(r) && Bool.not(String.starts_with(base, "-") || C.contains(["HEAD", "@"], base)), "Invalid branch name.")
 
 # The independent clone must still be at the registered canonical path.
 def independent_read(+reader: Reader) -> C.TaskIO(Bool):

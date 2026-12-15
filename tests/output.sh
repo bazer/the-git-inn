@@ -46,7 +46,7 @@ def run(*args, git=False, pipe=False, code=0):
     text = (result.stderr if code else out).decode().replace("\r\n", "\n")
     assert "private-origin" not in text and (not secret or secret not in text)
     assert "\x1b" not in text and "\u202e" not in text
-    if not pipe and "--json" not in args and args[0] != "room":
+    if not pipe and "--json" not in args and args[0] not in ("room", "status"):
         assert task not in text and not text.startswith("{")
     return text
 
@@ -60,6 +60,11 @@ returned = "Returned c1 (free)\n"
 # Even an empty NO_COLOR disables automatic styling on a real terminal.
 os.environ.update(TERM="xterm-256color", NO_COLOR="")
 assert "free" in run("status")
+assert "Did you mean git inn book?" in run("boook", code=2)
+assert "Expected git inn book TASK" in run("book", code=2)
+assert "Healthy" in run("doctor")
+assert "Git unchecked" in run("status", "c1", "--fast")
+assert "c1  demo  free" in run("status", "c1")
 first = run("book", task, pipe=True)
 with sqlite3.connect(database) as db:
     secret = db.execute("SELECT token FROM leases").fetchone()[0]
@@ -75,7 +80,12 @@ assert run("resume") == f"Resumed c1 (claimed)\nBranch: topic/日本語\n{room}\
 lookup = run("room")
 assert str(room) in lookup.splitlines() and "topic/日本語" in lookup and "c1" in lookup
 assert json.loads(run("room", "--json", git=True))["branch"] == "topic/日本語"
+assert run("room") == f"c1  demo  topic/日本語\n{room}\n"
 switch("-c", "hidden-" + secret)
+assert "[private]" in run("room")
+assert json.loads(run("room", "--json"))["branch"] == "[private]"
+assert json.loads(run("resume", "--json"))["branch"] == "[private]"
+assert json.loads(run("status", "c1", "--json"))[0]["git"]["branch"] == "[private]"
 assert "[private]" in run("resume", git=True)
 switch("-c", "unsafe\u202ebranch")
 assert "unsafe branch" in run("resume")
@@ -95,7 +105,10 @@ offline.rename(origin)
 assert run("retry") == booked
 draft = room / "unsaved"
 draft.touch()
+assert "before returning the room" in run("status", "c1")
 assert "Save your changes" in run("leave", code=4)
+blocked = run("status", "c1")
+assert "unsaved" in blocked and "still booked" in blocked and blocked.count("git inn retry") == 1
 assert "git inn retry" in run("retry", git=True, code=4)
 assert json.loads(run("retry", "--json", code=4))["error"]["code"] == "release_blocked"
 draft.unlink()
@@ -110,6 +123,13 @@ subprocess.run([cli, "--pool", os.environ["REPO_POOL"], "pool", "register", unsa
 assert "Path contains controls" in run("book", task)
 assert json.loads(run("book", task, "--json"))["path"] == str(unsafe.resolve())
 assert run("leave") == "Returned a0 (free)\n"
+# A terminal gets readable growth summaries, including the no-op case.
+growth = run("--pool", "fresh", "pool", "create", str(origin.resolve()), "--repo", "api")
+assert "api  1 room\n" in growth and "Added  " in growth and "[]" not in growth
+assert "book TASK --repo api" in growth
+growth = run("--pool", "fresh", "pool", "expand", "to", "2")
+assert "api  2 rooms\n" in growth and "repo-1" in growth and "Added [" not in growth
+assert "Added" not in run("--pool", "fresh", "pool", "expand", "to", "1")
 os.close(slave)
 os.close(master)
 PY

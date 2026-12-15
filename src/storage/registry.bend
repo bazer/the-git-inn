@@ -229,14 +229,12 @@ def names(text: String) -> +List<String>:
     case value:
       String.split(value, '\n')
 
-def candidates(+db: U32, +repo: String, +prefer: String) -> C.TaskIO(+List<String>):
+def candidates(+db: U32, +repo: String) -> C.TaskIO(+List<String>):
   do C.TaskIO<+List<String>>:
     repo_exists(db, repo)
-    allowed : String <- D.scalar(db, "SELECT 'yes' WHERE ?1='' OR EXISTS(SELECT 1 FROM checkouts WHERE name=?1 AND repository=?2)", [prefer, repo])
-    C.require(String.eq(allowed, "yes"), 2, "invalid_preference", "Preferred checkout not in this repository.")
     # Names are restricted to ASCII letters, digits, dot, dash and underscore.
     joined : String <- D.scalar(db, "SELECT coalesce(group_concat(name,char(10)),'') FROM "
-      ++ "(SELECT name FROM checkouts WHERE ?1='' OR repository=?1 ORDER BY name=?2 DESC,name)", [repo, prefer])
+      ++ "(SELECT name FROM checkouts WHERE ?1='' OR repository=?1 ORDER BY name)", [repo])
     return names(joined)
 
 def selection_error(db: U32) -> C.TaskIO(Unit):

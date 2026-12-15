@@ -87,7 +87,7 @@ def change(+db: U32, +repo: String, +before: String, +mode: String, dry: Bool, r
     idle(db, repo)
     +enabled : Bool = Bool.not(String.eq(mode, "none"))
     +identity : String <- D.scalar(db, "SELECT ?->>2", [before])
-    +names : +List<String> <- R.candidates(db, repo, "")
+    +names : +List<String> <- R.candidates(db, repo)
     C.require(Bool.not(enabled) || Bool.not(String.is_empty(identity) || List.is_empty(&2, String, names)),
       2, "source_unbound", "No verifiable source. Restore the original bound rooms or use pool create with a new repository and independent clones.")
     remote : String <- D.scalar(db, "SELECT ?->>1", [before])

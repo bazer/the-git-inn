@@ -12,7 +12,6 @@ import ../git/sync.bend as Sync
 import ./return.bend as Return
 
 type Job is Data:
-  New{id: String, task: String}
   Book{id: String, task: String, repo: String}
   Resume{task: String}
   Heartbeat{}
@@ -31,8 +30,6 @@ def saved_task(s: P.State) -> String:
 def decide(job: Job, +before: P.State, key: P.Credentials, +now: Nat, ready: Bool) -> P.Decision:
   match job:
     case Book{id, task, _}:
-      P.claim(before, P.Lease{id, key, task, now}, ready)
-    case New{id, task}:
       P.claim(before, P.Lease{id, key, task, now}, ready)
     case Resume{task}:
       P.act(before, key, P.Resume{C.nonempty(task, saved_task(before)), ready}, now)
@@ -63,10 +60,10 @@ def is_release(op: P.Operation) -> Bool:
     case P.Release{}:
       True{}
 
-def result_json(db: U32, name: String, op: P.Operation, success: Bool, head: String, private: Bool) -> C.TaskIO(String):
+def result_json(db: U32, name: String, op: P.Operation, success: Bool, head: String) -> C.TaskIO(String):
   match op success:
     case P.Claim{} _:
-      L.output(db, name, private)
+      L.output(db, name)
     case P.Release{} True{}:
       D.scalar(db, "SELECT json_object('checkout',c.name,'path',c.path,'status','free','branch',r.base_branch,'head',?) "
         ++ "FROM checkouts c JOIN repositories r ON r.name=c.repository WHERE c.name=?", [head, name])
@@ -98,7 +95,7 @@ def finish(+probe: Return.Probe, +db: U32, +name: String, +id: String, +key: P.C
     +outcome : P.ResultOfSync = Bool.pick(P.ResultOfSync, success, P.Success{}, P.Failure{})
     B.complete(db, name, id, key, before, op, outcome)
     L.apply(db, name, at, P.act(before, key, P.Finish{op, outcome}, at), G.code(reason), head)
-    out : String <- result_json(db, name, op, success, head, String.is_empty(id))
+    out : String <- result_json(db, name, op, success, head)
     D.exec(db, "COMMIT")
     report(op, reason, out)
 
@@ -114,7 +111,7 @@ def complete(+db: U32, +name: String, +id: String, +target: Return.Target, +conf
 def committed(db: U32, name: String, id: String, target: Return.Target, config: G.Config, key: P.Credentials, job: Job) -> C.TaskIO(String):
   match job:
     case Heartbeat{}:
-      L.output(db, name, False{})
+      L.output(db, name)
     case Release{}:
       complete(db, name, id, target, config, key, P.Release{})
     case RetryRelease{}:
@@ -182,7 +179,7 @@ def authorize(+db: U32, name: String, id: String, +key: P.Credentials, +job: Job
     case "" Book{_, task, repo}:
       B.require_search(db, P.owner(key), repo, task)
     case "" _:
-      C.TaskIO.pure(Unit, Unit{})
+      C.fail(Unit, 3, "session_changed", "A verified booking is required.")
     case saved _:
       do C.TaskIO<Unit>:
         caller : M.SessionKey <- B.caller(db, P.owner(key))
@@ -237,20 +234,13 @@ def unavailable(auto: Bool, reason: G.Reason) -> C.TaskIO(Attempt):
     case False{} _:
       C.fail(Attempt, 4, "unavailable", "Checkout or pool binding is missing or changed.")
 
-def booking(job: Job) -> Bool:
-  match job:
-    case Book{_, _, _}:
-      True{}
-    case _:
-      False{}
-
 def with_gate(+db: U32, +name: String, +target: Return.Target,
               key: P.Credentials, +job: Job, auto: Bool, gate: R.Gate) -> C.TaskIO(Attempt):
   match gate:
     case R.Refused{reason}:
-      Recovery.guard(Attempt, db, name, Return.location(target), booking(job), unavailable(auto, reason))
+      Recovery.guard(Attempt, db, name, Return.location(target), unavailable(auto, reason))
     case R.Opened{+handle}:
-      C.finally(Attempt, Recovery.guard(Attempt, db, name, Return.location(target), booking(job), locked(db, name, target, key, job, auto)),
+      C.finally(Attempt, Recovery.guard(Attempt, db, name, Return.location(target), locked(db, name, target, key, job, auto)),
         C.finally(Unit, D.exec(handle, "ROLLBACK"), D.close(handle)))
 
 def candidate(+db: U32, checkout: R.Checkout, key: P.Credentials, +job: Job, auto: Bool) -> C.TaskIO(Attempt):
@@ -281,15 +271,7 @@ def search(xs: +List<String>, +db: U32, +key: P.Credentials, +job: Job) -> C.Tas
         out : Attempt <- candidate(db, checkout, key, job, True{})
         resolve(out, _ => search(rest, db, key, job))
 
-def request(+db: U32, name: String, repo: String, prefer: String, key: P.Credentials, job: Job) -> C.TaskIO(String):
-  match name:
-    case "auto":
-      do C.TaskIO<String>:
-        selected_repo : String <- R.auto_repo(db, repo)
-        names : +List<String> <- R.candidates(db, selected_repo, prefer)
-        search(names, db, key, job)
-    case explicit:
-      do C.TaskIO<String>:
-        checkout : R.Checkout <- R.checkout(db, explicit, repo)
-        out : Attempt <- candidate(db, checkout, key, job, False{})
-        resolve(out, _ => exhausted())
+def request(+db: U32, repo: String, key: P.Credentials, job: Job) -> C.TaskIO(String):
+  do C.TaskIO<String>:
+    names : +List<String> <- R.candidates(db, repo)
+    search(names, db, key, job)

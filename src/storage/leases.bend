@@ -57,7 +57,7 @@ def reject(-A: Type, reason: P.Reason) -> C.TaskIO(A):
     case P.NotReady{}:
       C.fail(A, 4, "not_ready", "Checkout must be clean and on its base branch.")
     case P.NotOwner{}:
-      C.fail(A, 3, "not_owner", "Owner or token does not match the reservation.")
+      C.fail(A, 3, "not_owner", "This session does not own the booking.")
     case P.CannotResume{}:
       C.fail(A, 3, "cannot_resume", "Only an interrupted claim for the same task can be resumed.")
     case P.UnexpectedResult{}:
@@ -109,13 +109,13 @@ def apply(+db: U32, +name: String, now: Nat, decision: P.Decision, error: String
     case P.Applied{state, event}:
       record(db, name, now, state, event, error, head)
 
-def object_sql(show: Bool) -> String:
+def object_sql() -> String:
   "json_object('checkout',l.checkout,'path',c.path,'reservation_id',l.reservation_id,'owner',l.owner,"
   ++ "'task',l.task,'state',l.state,'operation',l.operation,'error',nullif(l.error,''),"
   ++ "'pulled_at',strftime('%Y-%m-%dT%H:%M:%fZ',l.pulled_at/1000.0,'unixepoch'),"
   ++ "'claimed_at',strftime('%Y-%m-%dT%H:%M:%fZ',l.claimed_at/1000.0,'unixepoch'),"
   ++ "'updated_at',strftime('%Y-%m-%dT%H:%M:%fZ',l.updated_at/1000.0,'unixepoch')"
-  ++ View.token_column(View.status(show)) ++ ")"
+  ++ View.token_column(View.status()) ++ ")"
 
-def output(db: U32, name: String, show: Bool) -> C.TaskIO(String):
-  D.scalar(db, "SELECT " ++ object_sql(show) ++ " FROM leases l JOIN checkouts c ON c.name=l.checkout WHERE l.checkout=?", [name])
+def output(db: U32, name: String) -> C.TaskIO(String):
+  D.scalar(db, "SELECT " ++ object_sql() ++ " FROM leases l JOIN checkouts c ON c.name=l.checkout WHERE l.checkout=?", [name])

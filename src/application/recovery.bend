@@ -1,5 +1,4 @@
 import Base
-import 0x8d5f1a30a3a3ca63c64b43b43f3bed41/os.bend as TtyOs
 import ./common.bend as C
 import ../storage/db.bend as D
 import ../terminal/display.bend as F
@@ -30,14 +29,14 @@ def cause(reason: String) -> String:
     case _:
       "Inspect git inn status --details and resolve the reported problem."
 
-def advice(code: String, reason: String, session: Bool) -> String:
+def advice(code: String, reason: String) -> String:
   match code:
     case "busy":
       "Wait for the current operation to stop. Inspect git inn status before continuing."
     case "not_owner":
       "Check the original owner and session. Leave another session's reservation intact."
     case "reserved":
-      "Choose another room or wait for the owner to return this one."
+      "Wait for the owner to return the room."
     case "unavailable":
       "Verify the checkout path and pool binding with git inn doctor. Preserve the marker."
     case "cannot_resume":
@@ -47,11 +46,9 @@ def advice(code: String, reason: String, session: Bool) -> String:
     case "not_ready":
       cause(reason)
     case "claim_blocked":
-      cause(reason) ++ " Confirm the previous Git process has stopped. " ++
-        Bool.pick(String, session, "Run git inn retry.", "Use git inn recover with --action claim and the original credentials.")
+      cause(reason) ++ " Confirm the previous Git process has stopped. Run git inn retry."
     case "release_blocked":
-      cause(reason) ++ " Confirm the previous Git process has stopped. " ++
-        Bool.pick(String, session, "Run git inn retry.", "Use git inn recover with --action release and the original credentials.")
+      cause(reason) ++ " Confirm the previous Git process has stopped. Run git inn retry."
     case _:
       ""
 
@@ -64,11 +61,11 @@ def changes(+db: U32, name: String, path: String, needed: Bool) -> C.TaskIO(Stri
       ++ "SELECT 1 FROM leases WHERE checkout=?1 AND instr(?2,token)) THEN '' ELSE substr(?2,1,512) END",
       [name, F.safe(files)])
 
-def describe(+db: U32, +name: String, path: String, session: Bool, +message: String, fields: List<String>) -> C.TaskIO(String):
+def describe(+db: U32, +name: String, path: String, +message: String, fields: List<String>) -> C.TaskIO(String):
   match fields:
     case +code <> +reason <> Nil{}:
       do C.TaskIO<String>:
-        +hint : String = advice(code, reason, session)
+        +hint : String = advice(code, reason)
         # A blocked return is already committed. Do not start a Git process
         # on a rejected preflight inside the pool writer transaction.
         files : String <- changes(db, name, path, String.eq(code, "release_blocked") && String.eq(reason, "dirty_checkout"))
@@ -80,10 +77,10 @@ def describe(+db: U32, +name: String, path: String, session: Bool, +message: Str
     case _:
       C.TaskIO.pure(String, message)
 
-def detail(+db: U32, name: String, path: String, session: Bool, +message: String) -> C.TaskIO(String):
+def detail(+db: U32, name: String, path: String, +message: String) -> C.TaskIO(String):
   do C.TaskIO<String>:
     fields : List<String> <- D.row(db, "SELECT ?1->>'$.error.code',coalesce(?1->>'$.error.details.reason','')", [message], 2n)
-    describe(db, name, path, session, message, fields)
+    describe(db, name, path, message, fields)
 
 def prefer(original: String, result: Result<&1, &1, C.Problem, String>) -> String:
   match result:
@@ -92,30 +89,21 @@ def prefer(original: String, result: Result<&1, &1, C.Problem, String>) -> Strin
     case Fail{_}:
       original
 
-def explain(-A: Type, db: U32, name: String, path: String, session: Bool, result: Result<&1, &1, C.Problem, A>) -> C.TaskIO(A):
+def explain(-A: Type, db: U32, name: String, path: String, result: Result<&1, &1, C.Problem, A>) -> C.TaskIO(A):
   match result:
     case Fail{C.Diagnostic{status, +message}}:
       do C.TaskIO<A>:
-        decorated : Result<&1, &1, C.Problem, String> <- C.lift(Result<&1, &1, C.Problem, String>, detail(db, name, path, session, message))
+        decorated : Result<&1, &1, C.Problem, String> <- C.lift(Result<&1, &1, C.Problem, String>, detail(db, name, path, message))
         C.abort(A, status, prefer(message, decorated))
     case other:
       IO.pure(Result<&1, &1, C.Problem, A>, other)
 
-def guard(-A: Type, db: U32, name: String, path: String, session: Bool, action: C.TaskIO(A)) -> C.TaskIO(A):
-  IO.bind(Result<&1, &1, C.Problem, A>, Result<&1, &1, C.Problem, A>, action, explain(A, db, name, path, session))
+def guard(-A: Type, db: U32, name: String, path: String, action: C.TaskIO(A)) -> C.TaskIO(A):
+  IO.bind(Result<&1, &1, C.Problem, A>, Result<&1, &1, C.Problem, A>, action, explain(A, db, name, path))
 
-# Keep explicit JSON and redirected output stable. Interactive session
-# failures show a short, sanitized message on the original error stream.
-def interactive(words: +List<String>, json: Bool) -> C.TaskIO(Bool):
-  match words json:
-    case command <> _ False{}:
-      Bool.pick(C.TaskIO(Bool), C.contains(["book", "resume", "leave", "retry"], command),
-        C.lift(Bool, TtyOs.stdout_tty()), C.TaskIO.pure(Bool, False{}))
-    case _ _:
-      C.TaskIO.pure(Bool, False{})
-
+# Decode only the public fields, even when parsing failed before discovery.
 def failure_hint() -> String:
-  "Session command failed. Inspect git inn status --details before retrying."
+  "Command failed. Run git inn help commands."
 
 def text(db: U32, message: String) -> C.TaskIO(String):
   do C.TaskIO<String>:
@@ -126,14 +114,13 @@ def text(db: U32, message: String) -> C.TaskIO(String):
 # the whole path on its own line so the terminal can wrap it without clipping.
 def summary(fields: List<String>) -> String:
   match fields:
-    case room <> "free" <> _ <> _ <> Nil{}:
-      "Returned " ++ F.safe(room) ++ " (free)"
-    case room <> state <> +path <> +branch <> Nil{}:
+    case +room <> +state <> +path <> +branch <> Nil{}:
       +clean = F.safe(path)
       location = Bool.pick(String, String.eq(clean, path), clean, "Path contains controls. Use --json for the exact path.")
       action = Bool.pick(String, String.is_empty(branch), "Booked ", "Resumed ")
       ref = Bool.pick(String, String.is_empty(branch), "", "\nBranch: " ++ F.safe(branch))
-      action ++ F.safe(room) ++ " (" ++ F.safe(state) ++ ")" ++ ref ++ "\n" ++ location
+      Bool.pick(String, String.eq(state, "free"), "Returned " ++ F.safe(room) ++ " (free)",
+        action ++ F.safe(room) ++ " (" ++ F.safe(state) ++ ")" ++ ref ++ "\n" ++ location)
     case _:
       "Operation completed. Check git inn status."
 
@@ -152,15 +139,22 @@ def render(db: U32, enabled: Bool, result: Result<&1, &1, C.Problem, String>) ->
       do C.TaskIO<String>:
         line : Result<&1, &1, C.Problem, String> <- C.lift(Result<&1, &1, C.Problem, String>, success(db, message))
         return prefer("Operation completed. Check git inn status.", line)
-    case True{} Fail{C.Diagnostic{status, message}}:
-      do C.TaskIO<String>:
-        line : Result<&1, &1, C.Problem, String> <- C.lift(Result<&1, &1, C.Problem, String>, text(db, message))
-        C.abort(String, status, prefer(failure_hint(), line))
     case _ other:
       IO.pure(Result<&1, &1, C.Problem, String>, other)
 
-def display(db: U32, words: +List<String>, json: Bool, action: C.TaskIO(String)) -> C.TaskIO(String):
+def display(db: U32, json: Bool, action: C.TaskIO(String)) -> C.TaskIO(String):
+  IO.bind(Result<&1, &1, C.Problem, String>, Result<&1, &1, C.Problem, String>, action, render(db, Bool.not(json)))
+
+def decode(message: String) -> C.TaskIO(String):
   do C.TaskIO<String>:
-    enabled : Bool <- interactive(words, json)
-    result : Result<&1, &1, C.Problem, String> <- C.lift(Result<&1, &1, C.Problem, String>, action)
-    render(db, enabled, result)
+    +db : U32 <- D.open(":memory:")
+    C.finally(String, text(db, message), D.close(db))
+
+def diagnostic(result: Result<&1, &1, C.Problem, String>, json: Bool) -> C.TaskIO(String):
+  match result json:
+    case Fail{C.Diagnostic{status, message}} False{}:
+      do C.TaskIO<String>:
+        line : Result<&1, &1, C.Problem, String> <- C.lift(Result<&1, &1, C.Problem, String>, decode(message))
+        C.abort(String, status, prefer(failure_hint(), line))
+    case other _:
+      IO.pure(Result<&1, &1, C.Problem, String>, other)

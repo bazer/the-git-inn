@@ -40,7 +40,7 @@ def select(db: U32, repo: String, remote: String, identity: String, supplied: St
     case "":
       do C.TaskIO<String>:
         +handle : U32 = db
-        names : +List<String> <- R.candidates(handle, repo, "")
+        names : +List<String> <- R.candidates(handle, repo)
         find(names, handle, remote, identity)
     case raw:
       do C.TaskIO<String>:
@@ -63,9 +63,12 @@ def run(+db: U32, +repo: String, root: String, +n: Nat, supplied: String) -> C.T
 
 def render(db: U32, report: String, healthy: Bool) -> C.TaskIO(String):
   do C.TaskIO<String>:
-    out : String <- D.scalar(db, "SELECT (?1->>'repository')||'  '||(?1->>'total')||' rooms'||char(10)"
-      ++ "||'Pool '||(?1->'root')||char(10)||'Added '||(?1->'added')||char(10)||'Unavailable '||(?1->'unavailable')||char(10)"
-      ++ "||'Issues '||(?1->'issues')||char(10)||(?1->>'next')", [report])
+    out : String <- D.scalar(db, "SELECT (?1->>'repository')||'  '||(?1->>'total')||CASE WHEN (?1->>'total')=1 THEN ' room' ELSE ' rooms' END"
+      ++ "||char(10)||'Pool  '||(?1->'root')"
+      ++ "||coalesce((SELECT group_concat(char(10)||'Added  '||json_quote(value),'') FROM json_each(?1,'$.added')),'')"
+      ++ "||coalesce((SELECT group_concat(char(10)||'Unavailable  '||value,'') FROM json_each(?1,'$.unavailable')),'')"
+      ++ "||coalesce((SELECT group_concat(char(10)||'Issue  '||value,'') FROM json_each(?1,'$.issues')),'')"
+      ++ "||char(10)||(?1->>'next')", [report])
     V.diagnosis(F.sanitize(out, True{}, ""), healthy)
 
 def formatted(db: U32, table: Bool, result: Result<&1, &1, C.Problem, String>) -> C.TaskIO(String):

@@ -178,8 +178,8 @@ def act(state: State, key: Credentials, action: Action, now: Nat) -> Decision:
     case Held{+lease, phase, _}:
       check(matches(key_of(lease), key), lease, phase, action, now)
 
-# Candidates have already been filtered by repository and put in preference
-# order. Only pre-reservation rejections may advance the search.
+# Candidates have already been filtered by repository and sorted by name.
+# Only pre-reservation rejections may advance the search.
 type Candidate is Data:
   Candidate{name: String, state: State, ready: Bool}
 

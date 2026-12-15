@@ -37,16 +37,16 @@ def from_checkout(open_pool: String -> C.TaskIO(U32)) -> C.TaskIO(U32):
   do C.TaskIO<U32>:
     repo : Git.Output <- Git.git(".", ["rev-parse", "--show-toplevel"])
     +path : String = Git.line(repo)
-    C.require(Bool.not(String.is_empty(path)), 2, "pool_not_found", "No Git Inn pool here. Use --pool or init.")
+    C.require(Bool.not(String.is_empty(path)), 2, "pool_not_found", "No Git Inn pool here. Use --pool PATH or run git inn help pool create.")
     +file : String = R.marker(path)
     exists : Bool <- Git.test("-f", file)
-    C.require(exists, 2, "pool_not_found", "No Git Inn pool here. Use --pool or init.")
+    C.require(exists, 2, "pool_not_found", "No Git Inn pool here. Use --pool PATH or run git inn help pool create.")
     safe : Bool <- R.accessible(path)
     C.require(safe, 2, "binding_invalid", "Invalid checkout or marker.")
     +gate : U32 <- R.connect(file)
     fields : List<String> <- C.finally(List<String>, (do C.TaskIO<List<String>>:
       located : String <- D.scalar(gate, "SELECT name FROM sqlite_master WHERE type='table' AND name='location'", [])
-      C.require(String.eq(located, "location"), 2, "pool_location_missing", "Use --pool and repeat checkout add to update the marker.")
+      C.require(String.eq(located, "location"), 2, "pool_location_missing", "Use --pool and repeat pool register to update the marker.")
       result : List<String> <- D.row(gate, "SELECT root,pool_id,checkout FROM location JOIN binding USING(singleton) WHERE singleton=1", [], 3n)
       return result
     ), D.close(gate))

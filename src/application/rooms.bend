@@ -178,7 +178,7 @@ def suggestion(+root: String, +repo: String, healthy: Bool) -> String:
 
 def report(+db: U32, +repo: String, added: String) -> C.TaskIO(String):
   do C.TaskIO<String>:
-    +state : String <- V.status(db, repo, False{}, 60n, False{})
+    +state : String <- V.status(db, repo, "", 60n, False{})
     +issues : String <- V.health(db, state)
     +ok : Bool = String.eq(issues, "[]")
     root : String <- D.scalar(db, "SELECT root FROM settings", [])

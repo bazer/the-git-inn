@@ -69,9 +69,9 @@ def color(state: String) -> U32:
 def heading(history: Bool, utc: Bool) -> Row:
   match history:
     case True{}:
-      Row{"", "Checkout", "Event", "Sequence", "Owner", "Task", Bool.pick(String, utc, "Time (UTC)", "Time"), ""}
+      Row{"", "Room", "Event", "Sequence", "Owner", "Task", Bool.pick(String, utc, "Time (UTC)", "Time"), ""}
     case False{}:
-      Row{"", "Checkout", "State", "Branch  +/-", "Owner", "Task / note", Bool.pick(String, utc, "Active (UTC)", "Active"), ""}
+      Row{"", "Room", "State", "Branch  +/-", "Owner", "Task / note", Bool.pick(String, utc, "Active (UTC)", "Active"), ""}
 
 def short_time(stamp: String, header: Bool) -> String:
   match stamp header:

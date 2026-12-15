@@ -63,10 +63,10 @@ ZSH
             printf '%s %s --dry\t\n' "$form" "$removal"
             printf '%s %s --dry-run --ap\t\n' "$form" "$removal"
             printf '%s bo\t\n' "$form"
-            printf '%s repo set\t\n' "$form"
-            printf '%s --pool "missing pool" repo set-sync demo on\t\n' "$form"
+            printf '%s pool set\t\n' "$form"
+            printf '%s --pool "missing pool" pool set-sync on\t\n' "$form"
             printf '%s book "my task" --ses\t\n' "$form"
-            printf '%s recover demo --token=synthetic --action rel\t\n' "$form"
+            printf '%s pool expand t\t\n' "$form"
             printf '%s book --session priv\t\n' "$form"
             printf '%s status --fast --json --sho\t\n' "$form"
         done
@@ -84,10 +84,10 @@ ZSH
         check_line "$prefix $removal --dry-run"
         check_line "$prefix $removal --dry-run --ap"
         check_line "$prefix book"
-        check_line "$prefix repo set-sync"
-        check_line "$prefix --pool missing pool repo set-sync demo on-claim"
+        check_line "$prefix pool set-sync"
+        check_line "$prefix --pool missing pool pool set-sync on-book"
         check_line "$prefix book my task --session"
-        check_line "$prefix recover demo --token=synthetic --action release"
+        check_line "$prefix pool expand to"
         check_line "$prefix book --session priv"
         check_line "$prefix status --fast --json --sho"
     done
@@ -100,13 +100,13 @@ fish --no-config -c '
         for line in "room --pa" "room --json --pa" "room --path --js" "maintenance rem" "maintenance remove priv" "$removal --ap" "$removal --dry" "$removal --dry-run --ap"
             complete -C "$form $line"
         end
-        for line in bo "repo set" "--pool \"missing pool\" repo set-sync demo on" "book \"my task\" --ses" "recover demo --token=synthetic --action rel" "book --session priv" "status --fast --json --sho"
+        for line in bo "pool set" "--pool \"missing pool\" pool set-sync on" "book \"my task\" --ses" "pool expand t" "book --session priv" "status --fast --json --sho"
             complete -C "$form $line"
         end
     end
     complete -C "git statu"
 ' | cut -f1 >fish-results
-expected=(--path remove --apply --dry-run book set-sync on-claim --session release)
+expected=(--path remove --apply --dry-run book set-sync on-book --session to)
 printf '%s\n' "${expected[@]}" "${expected[@]}" status | cmp - fish-results
 [[ ! -e $REPO_POOL && ! -e invoked ]]
 echo 'PASS Bash, Zsh and Fish completion'

@@ -289,9 +289,8 @@ def pick(+db: U32, device: String, report: String, items: +List<String>) -> C.Ta
         numbers : String <- Bool.pick(C.TaskIO(String), String.is_empty(menu), C.TaskIO.pure(String, ""),
           ask(device, "     Room      Merged branch  Commit\n" ++ menu ++ "\nSelect branches by number (Enter to cancel) > "))
         choose(db, choices, String.split(numbers, ' '), [], [])
-    case +room <> branch <> Nil{}:
+    case room <> branch <> Nil{}:
       do C.TaskIO<+List<Item>>:
-        C.name(room)
         choices : String <- candidates(db, report, room, branch)
         choose(db, choices, ["1"], [], [])
     case _:
@@ -329,13 +328,30 @@ def approve(db: U32, device: String, items: +List<Item>) -> C.TaskIO(String):
         reply : String <- ask(device, review(first <> rest) ++ prompt ++ " [y/N] ")
         remove(db, first <> rest, C.contains(["y", "Y", "yes", "YES"], reply))
 
-def interactive(+db: U32, items: +List<String>) -> C.TaskIO(String):
+def short_selection(items: +List<String>) -> C.TaskIO(Unit):
+  match items:
+    case Nil{}:
+      C.TaskIO.pure(Unit, Unit{})
+    case room <> +branch <> Nil{}:
+      do C.TaskIO<Unit>:
+        C.name(room)
+        C.usage(Bool.not(String.starts_with(branch, "refs/heads/")), "Supply a short branch name for interactive removal.")
+        Git.validate_branch(branch)
+    case _:
+      C.fail(Unit, 2, "usage", "Supply ROOM BRANCH or exact selections with --dry-run or --apply.")
+
+def terminal(items: +List<String>) -> C.TaskIO(String):
   do C.TaskIO<String>:
+    short_selection(items)
     output : Bool <- C.lift(Bool, Tty.stdout_tty())
     pid : U32 <- C.lift(U32, Proc.pid())
     +device : String = "/proc/" ++ U32.show(pid) ++ "/fd/0"
     input : Git.Output <- Git.run("stty", ["-F", device, "-g"])
     C.usage(output && Git.ok(input), "Interactive removal requires terminal input and output.")
+    return device
+
+def interactive(+db: U32, +device: String, items: +List<String>) -> C.TaskIO(String):
+  do C.TaskIO<String>:
     # Maintenance commits its read transaction before either prompt.
     report : String <- M.run(db, "", True{})
     selected : +List<Item> <- pick(db, device, report, items)

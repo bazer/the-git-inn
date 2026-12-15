@@ -251,7 +251,7 @@ def load(+db: U32, +query: S.Query, +details: Bool, +count: Nat, open: Bool, his
       C.TaskIO.pure(+List<F.Row>, [])
     case False{} False{} _:
       do C.TaskIO<+List<F.Row>>:
-        json : String <- S.data(db, query, True{}, False{})
+        json : String <- S.data(db, query, True{})
         S.rows(db, False{}, json)
     case False{} True{} "":
       H.latest(db, query, details, count, cache)

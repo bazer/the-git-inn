@@ -168,7 +168,7 @@ def pool(+db: U32, git: Bool, probe: Bool) -> C.TaskIO(+List<Check>):
     write : Finding <- writer(db, True{})
     id : String <- R.pool_id(db)
     version : String <- Schema.version(db)
-    +names : +List<String> <- R.candidates(db, "", "")
+    +names : +List<String> <- R.candidates(db, "")
     details : +List<Check> <- rooms(db, id, names, git, probe, String.eq(version, "1"))
     return Check{"discovery", "", ok()} <> Check{"database_write", "", write} <>
       Bool.pick(+List<Check>, Nat.is_eq(List.length(&2, String, names), 0n), unchecked(), details)
@@ -211,8 +211,7 @@ def executable(+tool: String) -> C.TaskIO(Finding):
 
 def run(path: String, session: String, probe: Bool, json: Bool) -> C.TaskIO(String):
   do C.TaskIO<String>:
-    thread : String <- C.env("CODEX_THREAD_ID")
-    identity : Finding = Bool.pick(Finding, P.present(C.nonempty(session, thread)), ok(), unavailable("Supply --session NAME or set CODEX_THREAD_ID."))
+    identity : Finding = Bool.pick(Finding, P.present(session), ok(), unavailable("Supply --session NAME or set CODEX_THREAD_ID or GIT_INN_SESSION."))
     +git : Finding <- executable("git")
     flock : Finding <- executable("flock")
     result : Result<&1, &1, C.Problem, U32> <- C.lift(Result<&1, &1, C.Problem, U32>, Discovery.locate(path, root => open_pool(root)))

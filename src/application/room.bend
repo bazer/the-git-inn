@@ -77,8 +77,8 @@ def inspect(+db: U32, +session: String, +repo: String, binding: B.Binding, path_
         B.verify(db, name, id, key)
         validate(db, session, name)
         +out : String <- D.scalar(db, "SELECT json_object('checkout',c.name,'path',c.path,'repository',?,"
-          ++ "'branch',nullif(?,''),'base',r.base_branch,'state','claimed') FROM checkouts c JOIN repositories r "
-          ++ "ON c.repository=r.name WHERE c.name=? AND c.path=? AND r.name=? AND r.remote=? AND r.remote_identity=?",
+          ++ "'branch',CASE WHEN instr(?2,l.token)>0 THEN '[private]' ELSE nullif(?2,'') END,'base',r.base_branch,'state','claimed') FROM checkouts c JOIN repositories r "
+          ++ "ON c.repository=r.name JOIN leases l ON l.checkout=c.name WHERE c.name=? AND c.path=? AND r.name=? AND r.remote=? AND r.remote_identity=?",
           [repository, branch, name, path, saved, remote, expected])
         C.require(Bool.not(String.is_empty(out)), 3, "session_changed", "Checkout changed during lookup.")
         output(path_only, path, out)
@@ -92,3 +92,20 @@ def lookup(+db: U32, +session: String, repo: String, path_only: Bool) -> C.TaskI
 
 def run(db: U32, session: String, repo: String) -> C.TaskIO(String):
   lookup(db, session, repo, False{})
+
+def summary(fields: List<String>) -> String:
+  match fields:
+    case name <> repo <> branch <> +path <> Nil{}:
+      +clean = F.safe(path)
+      location = Bool.pick(String, String.eq(clean, path), clean, "Path contains controls. Use room --json for the exact path.")
+      F.safe(name) ++ "  " ++ F.safe(repo) ++ "  " ++ F.safe(branch) ++ "\n" ++ location
+    case _:
+      "Cannot display room. Use room --json."
+
+def display(+db: U32, session: String, +path_only: Bool, json: Bool) -> C.TaskIO(String):
+  do C.TaskIO<String>:
+    +report : String <- lookup(db, session, "", path_only)
+    Bool.pick(C.TaskIO(String), path_only || json, C.TaskIO.pure(String, report), (do C.TaskIO<String>:
+      fields : List<String> <- D.row(db, "SELECT ?1->>'checkout',?1->>'repository',coalesce(?1->>'branch','detached HEAD'),?1->>'path'", [report], 4n)
+      return summary(fields)
+    ))

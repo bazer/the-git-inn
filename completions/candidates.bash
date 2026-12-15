@@ -1,23 +1,46 @@
-# Read completed arguments only, NUL-separated on stdin. Never put the
-# command line (which may contain a token) in another process's argv.
-# Only literals from the vocabulary below can become candidates.
-flags='--json --path --apply --show-tokens --help -h --version --details --include-heartbeats --watch --table --fast --sandbox --probe-remote --dry-run --legacy-stopped'
-values='--rooms --source --pool --name --base-branch --remote --sync --repo --owner --task --session --prefer --token --action --limit --stale-minutes --before --root --interval --width --color --time-zone'
+# Completed arguments arrive NUL-separated on stdin. The adapter passes
+# only the type of the current prefix, never user input, in argv.
+# BEGIN GENERATED
+flags='--json --path --help -h --version --details --include-heartbeats --watch --table --fast --sandbox --probe-remote --dry-run --apply --legacy-stopped'
+values='--source --pool --name --base-branch --remote --sync --repo --owner --session --limit --stale-minutes --before --root --interval --width --color --time-zone'
+vocabulary() {
+    offer 'book TASK' '--repo --session --json'
+    offer 'room' '--path --session --json'
+    offer 'resume' '--session --json'
+    offer 'leave' '--session --json'
+    offer 'retry' '--session --json'
+    offer 'status [ROOM]' '--fast --stale-minutes --repo --details --table --json --watch --interval --width --color'
+    offer 'history [ROOM]' '--owner --limit --before --include-heartbeats --repo --details --table --json --watch --interval --width --color'
+    offer 'doctor' '--sandbox --session --probe-remote --json'
+    offer 'pool' '--json'
+    offer 'pool create SOURCE [N]' '--name --time-zone --repo --base-branch --remote --sync --json'
+    offer 'pool expand to N' '--repo --source --json'
+    offer 'pool register PATH' '--name --repo --base-branch --remote --sync --json'
+    offer 'pool set-sync POLICY' '--repo --dry-run --json'
+    offer 'pool import FILE' '--root --legacy-stopped --repo --base-branch --remote --sync --json'
+    offer 'maintenance' '--repo --json'
+    offer 'maintenance remove [ROOM BRANCH]' '--dry-run --apply --json'
+    offer 'instructions' '--repo'
+    offer 'help [COMMAND]' ''
+    offer 'help commands' ''
+    offer '--version' '--details'
+}
+# END GENERATED
+mode=${1:-all}
 used=' '
 pending=
 args=()
-policies='both on-claim none ff-only'
+policies='on-book both none'
 fixed_values() {
     case $1 in
         --sync) echo "$policies" ;;
-        --action) echo 'claim release' ;;
         --color) echo 'auto always never' ;;
     esac
 }
 has() { [[ $used == *" $1 "* ]]; }
 while IFS= read -r -d '' word; do
     if [[ $pending ]]; then
-        [[ $word && $word != --* ]] || exit 0
+        [[ $word && $word != --* && $word != -h ]] || exit 0
         choices=$(fixed_values "$pending")
         if [[ $choices ]]; then
             [[ $word != *[[:space:]]* && " $choices " == *" $word "* ]] || exit 0
@@ -26,7 +49,6 @@ while IFS= read -r -d '' word; do
         continue
     fi
     case $word in
-        --token=?*) word=--token ;;
         -*) [[ $word != *[[:space:]]* ]] || exit 0
             if [[ " $values " == *" $word "* ]]; then
                 pending=$word
@@ -38,13 +60,11 @@ while IFS= read -r -d '' word; do
     has "$word" && exit 0
     used+="$word "
 done
-if has --help || has -h || has --version; then
-    has --path && exit 0
-    if has --version && ! has --details; then echo --details; fi
+if has --help || has -h; then exit 0; fi
+if has --version; then
+    [[ $used == ' --version ' && ! $pending && ${#args[@]} == 0 && $mode != empty ]] && echo --details
     exit 0
 fi
-
-# Reject conflicting input and suppress every alternative to a chosen flag.
 excluded=$used
 exclusive() {
     local option chosen=
@@ -59,46 +79,66 @@ exclusive() {
 exclusive --path --json
 exclusive --apply --dry-run
 exclusive --json --watch --table
-exclusive --dry-run --legacy-stopped
-exclusive --show-tokens --fast
-exclusive --show-tokens --table --watch
 exclusive --interval --json --table
 
-# Match positional words separately because the CLI allows interleaved
-# options. A colon consumes one free argument without suggesting a value.
-# Only advertise dependent options once the prerequisite is present.
+# A help topic accepts command names only. Other patterns can include free
+# arguments, a fixed "to", a policy, or repeated selections for scripts.
+topic=
+if [[ ${args[0]} == help ]]; then
+    topic=1
+    args=("${args[@]:1}")
+fi
 offer() {
     local pattern=$1 options="--pool $2" i=0 part option next=
-    [[ $pattern == instructions ]] || options+=" --json"
-    for option in $used; do
+    [[ $pattern != --version ]] || return 0
+    if [[ $topic ]]; then
+        [[ $pattern != help* ]] || return 0
+        options='--pool'
+    fi
+    for option in $used $pending; do
         [[ " $options " == *" $option "* ]] || return 0
     done
+    if [[ $pattern == 'maintenance remove '* ]]; then
+        pattern='maintenance remove'
+        if (( ${#args[@]} > 1 )); then
+            [[ ${args[0]} == maintenance && ${args[1]} == remove ]] || return 0
+            [[ ! $topic ]] && (( ${#args[@]} > 2 && (${#args[@]} - 2) % 3 == 0 )) || return 0
+            i=${#args[@]}
+            pattern=
+        fi
+    fi
     for part in $pattern; do
+        case $part in
+            [A-Z]*|'['*) [[ ! $topic ]] || break ;;
+            to) [[ ! $topic ]] || break ;;
+        esac
         if (( i == ${#args[@]} )); then
-            [[ $part == : ]] || next=$part
+            case $part in
+                POLICY) next=$policies ;;
+                [A-Z]*|'['*) ;;
+                *) next=$part ;;
+            esac
             break
         fi
-        [[ $part == : || $part == "${args[i]}" ]] || return 0
+        case $part in
+            POLICY) [[ ${args[i]} != *[[:space:]]* && " $policies " == *" ${args[i]} "* ]] || return 0 ;;
+            [A-Z]*|'['*) ;;
+            *) [[ $part == "${args[i]}" ]] || return 0 ;;
+        esac
         ((++i))
     done
-    # Removal accepts any number of complete CHECKOUT REF TIP triples.
-    # Stay silent while the caller is typing a private selection.
-    if [[ $pattern == 'maintenance remove' && $i == 2 ]]; then
-        (( ${#args[@]} > 2 && (${#args[@]} - 2) % 3 == 0 )) || return 0
-    else
-        (( i == ${#args[@]} )) || return 0
-    fi
+    (( i == ${#args[@]} )) || return 0
     if [[ $pending ]]; then
         fixed_values "$pending"
         return 0
     fi
     [[ -z $next ]] || echo "$next"
+    [[ ! $topic ]] || return 0
     for option in $options; do
         [[ $excluded == *" $option "* ]] && continue
         case $option in
-            --apply|--dry-run) [[ $pattern != 'maintenance remove' || $i == 2 ]] || continue ;;
+            --apply|--dry-run) [[ $pattern != 'maintenance remove' ]] || continue ;;
             --interval) has --watch || continue ;;
-            --show-tokens) has --json || continue ;;
             --probe-remote) has --sandbox || continue ;;
             --session) [[ $pattern != doctor ]] || has --sandbox || continue ;;
         esac
@@ -106,39 +146,25 @@ offer() {
     done
 }
 
-vocabulary() {
-    if (( ! ${#args[@]} )) && [[ ! $pending ]] && ! has --path; then
-        echo '-h --help --version'
+choices() {
+    if (( ! ${#args[@]} )) && [[ ! $pending ]]; then
+        if [[ $topic ]]; then echo commands
+        elif [[ $used == ' ' ]]; then echo '-h --help --version'; fi
     fi
-    offer init '--name --time-zone'
-    offer 'setup :' '--rooms --repo --base-branch --remote --sync'
-    offer expand '--rooms --repo --source --table'
-    offer doctor '--sandbox --session --probe-remote'
-    offer maintenance '--repo'
-    offer 'maintenance remove' '--dry-run --apply'
-    offer instructions '--repo'
-    offer 'import :' '--root --repo --dry-run --legacy-stopped'
-    offer 'repo add :' '--base-branch --remote --sync'
-    offer 'repo list'
-    for policy in $policies; do offer "repo set-sync : $policy" '--dry-run'; done
-    offer 'checkout add : :' '--name'
-    offer 'checkout list'
-    offer 'book :' '--repo --session'
-    offer room '--repo --session --path'
-    for command in resume leave retry; do offer "$command" '--repo --session'; done
-    offer 'claim auto' '--task --repo --owner --prefer'
-    if [[ ${args[1]} != auto ]]; then offer 'claim :' '--task --repo --owner --token'; fi
-    offer 'heartbeat :' '--token --owner'
-    offer 'release :' '--token --owner'
-    offer 'recover :' '--action --token --owner'
-    local view='--repo --details --table --watch --interval --width --color'
-    offer status "$view --fast --show-tokens --stale-minutes"
-    offer 'history :' "$view --owner --limit --before --include-heartbeats"
+    vocabulary
 }
-
-# Multiple possible commands can offer the same flag.
 declare -A emitted
-for candidate in $(vocabulary); do
+for candidate in $(choices); do
+    if [[ ! $pending ]]; then
+        case $mode in
+            options) [[ $candidate == -* ]] || continue ;;
+            commands|empty)
+                [[ $candidate != -* ]] || continue
+                if [[ $mode == empty && ! $topic && ${#args[@]} == 0 && $used == ' ' ]]; then
+                    case $candidate in book|room|resume|leave|status|help) ;; *) continue ;; esac
+                fi ;;
+        esac
+    fi
     if [[ ! ${emitted[$candidate]} ]]; then
         printf '%s\n' "$candidate"
         emitted[$candidate]=1

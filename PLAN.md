@@ -5,9 +5,26 @@ and return a room without learning how the pool is configured.
 
 [Stage 10](docs/stage-10-plan.md) landed in [PR #76](https://github.com/bazer/the-git-inn/pull/76)
 at the commit tagged [v0.7.0](https://github.com/bazer/the-git-inn/tree/v0.7.0).
-Stage 11 proposes a breaking CLI redesign for the next round of work.
-The [command tree and examples](docs/stage-11-cli.md) describe the proposal.
-The [user guide](docs/guide.md) describes the commands available today.
+Stage 11 implements the [new CLI](docs/stage-11-cli.md) in this source
+tree. See the [user guide](docs/guide.md) for the new commands or the
+[0.7.0 guide](https://github.com/bazer/the-git-inn/blob/v0.7.0/docs/guide.md)
+for the previous release.
+
+## Implementation
+
+- **11A–B**. The [command catalog](src/cli/catalog.bend) supplies help,
+  [validation](src/cli/validate.bend) and the [offline completion
+  vocabulary](scripts/completion-vocabulary.bend).
+- **11C–D**. [Terminal output](src/terminal/screen.bend) separates live
+  availability from [pool configuration](src/application/config.bend)
+  and the [current booking](src/application/room.bend). Session commands
+  replace manual credentials. Existing sync policies retain their behavior.
+- **11E–F**. Outside a Codex thread, use a per-worker `GIT_INN_SESSION`
+  or pass `--session NAME`. The optional [Bash helper](completions/inn-cd.bash)
+  and [two-worker pilot](tests/pilot.py) exercise the new workflow.
+- **11G–H**. [Interactive removal](src/application/cleanup.bend) confirms
+  exact local refs. [Python import](src/application/legacy.bend) previews
+  v1 JSON before creating a pool and requires a settled file for cutover.
 
 ## Three questions
 
@@ -67,7 +84,7 @@ Put all registration and policy changes under `git inn pool`. The scope
 is the selected pool, even when the caller has no booking. The existing
 `--pool PATH` option selects that pool explicitly.
 
-| Proposed command | Effect |
+| Command | Effect |
 | --- | --- |
 | `pool` | Display the configuration grouped by repository without inspecting Git. |
 | `pool create SOURCE [N]` | Create one room by default or N in total. Initialize the pool if needed. |
@@ -204,7 +221,7 @@ be returned before a policy change.
 
 ### 11E — Make fresh shells easier
 
-Evaluate `GIT_INN_SESSION` for people without `CODEX_THREAD_ID`. Test
+Support `GIT_INN_SESSION` for people without `CODEX_THREAD_ID`. Test
 `--session` first, then the existing thread identity, then the opt-in
 fallback. Require a stable, distinct name per worker. Never pick the last
 active room or silently share an account-wide session.
@@ -222,7 +239,7 @@ runs `cd` only after a successful lookup. Quotes preserve spaces and
 `--` ends option parsing.
 
 A standalone executable cannot change its parent shell's directory.
-Try an optional `inn-cd` shell function that performs both steps without
+Offer an optional `inn-cd` shell function that performs both steps without
 replacing `git` or editing shell profiles. Keep agents able to work with
 the absolute path directly.
 
