@@ -22,6 +22,19 @@ and fresh shells. It runs no project code and pushes nothing. The names
 removes its own temporary directory. The input copy under `$sample` remains
 yours to remove. Ordinary suites need no public checkout.
 
+## Source workflow
+
+Before creating the pool, the harness runs `git inn help commands` and
+the help for `pool create`, `book`, `room`, `resume`, `leave` and `retry`
+in fresh shells. It uses `pool create SOURCE 2 --base-branch BRANCH`
+with the default `on-book` policy. It compares `pool --json` before and
+during two simultaneous bookings and checks live reservations with `status`.
+One worker repeats its booking after losing the reply. Both verify their
+paths and branches. One tries to return a dirty room, confirms the booking
+remains blocked and saves the work. With the mirror offline, that worker
+runs `retry` and the other runs `leave`. Both branches must survive and
+both rooms must be free. The earlier measurements below used older builds.
+
 ## Early rehearsal on 2026-12-14
 
 The public project's `master` was at

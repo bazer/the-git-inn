@@ -5,7 +5,7 @@ source "$(dirname "$0")/fixture.sh"
 
 repository seed
 git clone -q --bare seed server.git
-"$cli" setup "$tmp/server.git" --repo demo --rooms 2 >/dev/null
+"$cli" pool create "$tmp/server.git" 2 --repo demo >/dev/null
 mkdir bin
 ln -s "$cli" bin/git-inn
 export PATH="$tmp/bin:$PATH"
@@ -34,7 +34,7 @@ reject() {
 }
 check_pick() {
     local worker=$1 dir=$2
-    pick "$worker" demo demo "$dir" "topic/$worker"
+    pick "$worker" "${dir##*/}" demo "$dir" "topic/$worker"
     jq -e --arg dir "$dir" --arg branch "topic/$worker" --arg head "$(git -C "$dir" rev-parse HEAD)" '
         . == {checkout:($dir|split("/")|last), path:$dir, repository:"demo",
               branch:$branch, base:"main", head:$head}' "$tmp/result" >/dev/null
@@ -44,20 +44,20 @@ check_pick() {
 }
 
 before=$(sql .dump | sha256sum)
-GIT_DIR="$blue/.git" GIT_WORK_TREE="$blue" pick red demo demo "$red" topic/red
+GIT_DIR="$blue/.git" GIT_WORK_TREE="$blue" pick red "${red##*/}" demo "$red" topic/red
 check_pick red "$red"
 (cd "$red" && check_pick blue "$blue")
-reject red demo demo "$blue" topic/red
-reject blue demo demo "$red" topic/red
-reject '' demo demo "$blue" topic/blue
-reject missing demo demo "$red" topic/red
+reject red "${red##*/}" demo "$blue" topic/red
+reject blue "${blue##*/}" demo "$red" topic/red
+reject '' "${blue##*/}" demo "$blue" topic/blue
+reject missing "${red##*/}" demo "$red" topic/red
 reject red other demo "$red" topic/red
-reject red demo other "$red" topic/red
-reject red demo demo "$red" topic/red extra
+reject red "${red##*/}" other "$red" topic/red
+reject red "${red##*/}" demo "$red" topic/red extra
 [[ $(sql .dump | sha256sum) == "$before" ]]
 echo 'PASS explicit sessions and manual path selection across clones of one upstream'
 
-red_pick=(red demo demo "$red" topic/red)
+red_pick=(red "${red##*/}" demo "$red" topic/red)
 reviewed=$(git -C "$red" rev-parse HEAD)
 pick "${red_pick[@]}" "$reviewed"
 # A similarly named tag can satisfy rev-parse even when the branch is gone.
@@ -71,9 +71,9 @@ reject "${red_pick[@]}" "$reviewed"
 check_pick red "$red"
 git -C "$red" switch -qc topic/blue
 reject "${red_pick[@]}"
-reject red demo demo "$blue" topic/blue
+reject red "${red##*/}" demo "$blue" topic/blue
 git -C "$red" switch -q main
-reject red demo demo "$red" main
+reject red "${red##*/}" demo "$red" main
 git -C "$red" switch -q --detach
 reject "${red_pick[@]}"
 git -C "$red" switch -q topic/red
@@ -111,7 +111,7 @@ if [[ ${3:-} == show-ref && ${6:-} == refs/heads/topic/blue ]]; then
 fi
 SH
 chmod +x "$tmp/bin/git"
-reject blue demo demo "$blue" topic/blue
+reject blue "${blue##*/}" demo "$blue" topic/blue
 rm "$tmp/bin/git"
 [[ $(git -C "$blue" symbolic-ref HEAD) == refs/heads/main ]]
 git -C "$blue" symbolic-ref HEAD refs/heads/topic/blue
@@ -122,7 +122,7 @@ tip=$(git -C "$server" commit-tree 'main^{tree}' -p main -m unpublished)
 git -C "$server" update-ref refs/heads/main "$tip"
 git -C "$blue" config remote.origin.promisor true
 printf '%s\n' "$tip" >"$blue/.git/refs/heads/topic/blue"
-reject blue demo demo "$blue" topic/blue
+reject blue "${blue##*/}" demo "$blue" topic/blue
 [[ ! -s $tmp/errors ]] || fail 'private Git diagnostic'
 git -C "$blue" config --unset remote.origin.promisor
 if git -C "$blue" cat-file -e "$tip"; then
