@@ -43,7 +43,7 @@ def trial(root):
     git(root, "init", "-q", "-b", "main", "seed")
     git(root / "seed", "commit", "-q", "--allow-empty", "-m", "Initial")
     git(root, "clone", "-q", "--bare", "seed", remote)
-    setup("--pool", pool, "setup", remote, "--repo", "demo", "--rooms", "1")
+    setup("--pool", pool, "pool", "create", remote, "1", "--repo", "demo")
     rooms = [pool / "repo-0", pool / "repo-1"]
 
     def reservations():
@@ -83,7 +83,9 @@ def trial(root):
         return run.stdout
 
     a, b = rooms
-    assert b"database_write ok" in invoke("alpha", "doctor", "--sandbox")
+    report = json.loads(invoke("alpha", "doctor", "--sandbox"))
+    assert report["healthy"] and any(check["capability"] == "database_write" and check["status"] == "ok"
+                                     for check in report["checks"])
     instructions = invoke("alpha", "instructions")
     assert len(instructions.splitlines()) == 7 and bytes(pool) in instructions
     assert b"alpha" not in instructions
@@ -92,7 +94,7 @@ def trial(root):
     assert len(saved) == 1 and saved[0][:2] == (a.name, "claimed")
     assert bytes(a) in invoke("alpha", "book", "First task")
     assert reservations() == saved
-    assert bytes(b) in invoke("alpha", "expand", "--rooms", "2")
+    assert bytes(b) in invoke("alpha", "pool", "expand", "to", "2")
     assert reservations() == saved
     assert bytes(b) in invoke("beta", "book", "Second task")
     assert json.loads(invoke("beta", "room", "--json", cwd=a))["path"] == str(b)

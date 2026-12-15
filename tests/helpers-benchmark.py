@@ -25,7 +25,10 @@ with tempfile.TemporaryDirectory() as root:
     run("git", "init", "-qb", "main", "seed")
     run("git", "-C", "seed", "commit", "-q", "--allow-empty", "-m", "initial")
     run("git", "clone", "-q", "--bare", "seed", "server.git")
-    for args in [("setup", "server.git", "--rooms", "1"), ("book", "measure"),
+    version = subprocess.check_output([cli, "--version"], env=env, text=True).strip()
+    create = (("setup", "server.git", "--rooms", "1") if version == "git-inn 0.6.0"
+              else ("pool", "create", "server.git", "1"))
+    for args in [create, ("book", "measure"),
                  ("resume",), ("leave",), ("doctor", "--sandbox")]:
         samples = []
         for i in range(12):
@@ -37,7 +40,8 @@ with tempfile.TemporaryDirectory() as root:
                     p.unlink()
                 children = re.findall(r"^(?!.*CLONE_THREAD)(?:clone3?|[v]?fork)(?:\(| resumed>).* = (\d+)$", trace, re.M)
                 tools = Counter(Path(p).name for p in re.findall(r'execve\("([^"]+)".* = 0$', trace, re.M))
-                print(args[0], round(median(samples), 2), "ms", len(children), "children", dict(tools))
+                label = "pool create" if args[0] == "pool" else args[0]
+                print(label, round(median(samples), 2), "ms", len(children), "children", dict(tools))
             else:
                 start = time.monotonic()
                 run(*cmd)
