@@ -1,7 +1,7 @@
 import Base
 import ./common.bend as C
 import ./views.bend as V
-import ../cli/args.bend as A
+import ../terminal/display.bend as F
 import ../storage/db.bend as D
 import ../storage/registry.bend as R
 import ../git/local.bend as Git
@@ -9,12 +9,11 @@ import ../git/remote.bend as Remote
 import ../git/sync.bend as Sync
 import ../domain/readiness.bend as G
 
-def count(a: A.Args) -> C.TaskIO(Nat):
+def count(+raw: String) -> C.TaskIO(Nat):
   do C.TaskIO<Nat>:
-    +raw : String <- A.required(a, "--rooms")
-    C.usage(Nat.is_le(String.length(raw), 4n) && List.all(~&2, ~Char, ~Char.is_digit, String.to_list(raw)), "Use --rooms 1 to 1000.")
+    C.usage(Bool.not(String.is_empty(raw)) && Nat.is_le(String.length(raw), 4n) && List.all(~&2, ~Char, ~Char.is_digit, String.to_list(raw)), "Choose a total of 1 to 1000 rooms.")
     +n : Nat <- C.number(Nat.read(raw))
-    C.usage(Nat.is_gt(n, 0n) && Nat.is_le(n, 1000n), "Use --rooms 1 to 1000.")
+    C.usage(Nat.is_gt(n, 0n) && Nat.is_le(n, 1000n), "Choose a total of 1 to 1000 rooms.")
     return n
 
 # Never copy embedded credentials into new remotes or derive names from them.
@@ -143,7 +142,7 @@ def grow(fuel: Nat, +db: U32, +repo: String, +root: String, +url: String, +confi
          +target: Nat, +index: Nat, +added: String) -> C.TaskIO(String):
   match fuel:
     case 0n:
-      C.fail(String, 3, "busy", "Registration changed during setup. Retry.")
+      C.fail(String, 3, "busy", "Registration changed during pool creation. Retry.")
     case 1n+rest:
       do C.TaskIO<String>:
         total : String <- D.scalar(db, "SELECT CAST(count(*) AS TEXT) FROM checkouts WHERE repository=?", [repo])
@@ -162,18 +161,35 @@ def grow(fuel: Nat, +db: U32, +repo: String, +root: String, +url: String, +confi
             grow(rest, db, repo, root, url, config, target, Nat.add(index, 1n), next)
           ))
 
+def public_mode(mode: String) -> String:
+  match mode:
+    case "on-claim":
+      "on-book"
+    case "ff-only":
+      "both"
+    case other:
+      other
+
+def suggestion(+root: String, +repo: String, healthy: Bool) -> String:
+  quoted = "'" ++ String.join(String.split(root, '\u{27}'), "'\\''") ++ "'"
+  +action = Bool.pick(String, healthy, " book TASK --repo ", " status --details --repo ")
+  Bool.pick(String, String.eq(root, F.safe(root)), "git inn --pool " ++ quoted ++ action ++ repo,
+    "Use --json for the exact pool path. Supply it with --pool PATH when running git inn" ++ action ++ repo ++ ".")
+
 def report(+db: U32, +repo: String, added: String) -> C.TaskIO(String):
   do C.TaskIO<String>:
     +state : String <- V.status(db, repo, False{}, 60n, False{})
     +issues : String <- V.health(db, state)
     +ok : Bool = String.eq(issues, "[]")
+    root : String <- D.scalar(db, "SELECT root FROM settings", [])
+    mode : String <- D.scalar(db, "SELECT sync_mode FROM repositories WHERE name=?", [repo])
     result : String <- D.scalar(db, "SELECT json_object('repository',r.name,'root',s.root,'base_branch',base_branch,"
-      ++ "'sync_mode',sync_mode,'remote',remote,'total',json_array_length(?1),'added',json(?2),"
+      ++ "'sync_mode',?6,'remote',remote,'total',json_array_length(?1),'added',json(?2),"
       ++ "'paths',json((SELECT json_group_array(value->>'path') FROM json_each(?1))),"
       ++ "'unavailable',json((SELECT json_group_array(value->>'checkout') FROM json_each(?1) WHERE value->>'status'='unavailable' OR value->>'note' IN ('unavailable','binding_incomplete','binding_changed','busy'))),"
-      ++ "'healthy',json(?3),'issues',json(?4),'next',CASE WHEN ?3='true' THEN 'Book a room with git inn book TASK --repo '||r.name "
-      ++ "ELSE 'Inspect git inn status --details and resolve the reported issues.' END) "
-      ++ "FROM repositories r,settings s WHERE r.name=?5", [state, added, Bool.pick(String, ok, "true", "false"), issues, repo])
+      ++ "'healthy',json(?3),'issues',json(?4),'next',?7) "
+      ++ "FROM repositories r,settings s WHERE r.name=?5", [state, added, Bool.pick(String, ok, "true", "false"), issues, repo,
+        public_mode(mode), suggestion(root, repo, ok)])
     V.diagnosis(result, ok)
 
 # Only a new, empty repository may establish its source. In particular,
@@ -203,29 +219,3 @@ def serialized(root: String, action: C.TaskIO(String)) -> C.TaskIO(String):
       D.exec(gate, "BEGIN IMMEDIATE")
       action
     ), D.close(gate))
-
-def setup(+a: A.Args, path: String, raw: String) -> C.TaskIO(String):
-  do C.TaskIO<String>:
-    A.only(a, ["--rooms", "--repo", "--base-branch", "--remote", "--sync"])
-    n : Nat <- count(a)
-    cwd : String <- Git.canonical(".")
-    +url : String <- source(raw, cwd)
-    +repo : String = C.nonempty(A.get(a, "--repo"), default_name(url))
-    +remote : String = C.nonempty(A.get(a, "--remote"), "origin")
-    +base : String = C.nonempty(A.get(a, "--base-branch"), "main")
-    +mode : String = C.nonempty(A.get(a, "--sync"), "on-claim")
-    C.name(repo)
-    C.name(remote)
-    Git.validate_branch(base)
-    Git.validate_branch(remote)
-    C.usage(C.contains(["both", "none", "on-claim", "ff-only"], mode), "Use --sync both, on-claim or none.")
-    +destination : String = C.nonempty(path, repo)
-    destination_path : Git.Output <- Git.run("realpath", ["-m", "--", destination])
-    C.usage(Bool.not(String.eq(Git.line(destination_path), url)), "Choose a --pool directory separate from the source.")
-    initialized : String <- R.init(destination, "", "")
-    +root : String <- Git.canonical(destination)
-    +db : U32 <- R.open(root)
-    C.finally(String, serialized(root, (do C.TaskIO<String>:
-      settings : String <- R.repo_add(db, repo, base, remote, mode)
-      provision(db, repo, root, url, base, remote, n)
-    )), D.close(db))
