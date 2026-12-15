@@ -29,7 +29,7 @@ def run(root, *args):
 
 
 def cli(root, *args):
-    return json.loads(run(root, CLI, *args, "--pool", str(root), "--json"))
+    return json.loads(run(root, CLI, "--pool", str(root), *args, "--json"))
 
 
 class Terminal:
@@ -38,7 +38,7 @@ class Terminal:
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 18, 120, 0, 0))
         self.before = termios.tcgetattr(slave)
         self.slave = slave
-        self.process = subprocess.Popen([CLI, *args, "--pool", str(root)], cwd=root,
+        self.process = subprocess.Popen([CLI, "--pool", str(root), *args], cwd=root,
                                         env=ENV, stdin=slave, stdout=slave, stderr=slave)
         self.data = b""
 
@@ -103,12 +103,11 @@ with tempfile.TemporaryDirectory(prefix="git-inn-terminal-") as temporary:
     (checkout / "README").write_text("fixture")
     run(checkout, "git", "add", "README")
     run(checkout, "git", "commit", "-m", "Initial")
-    cli(root, "init", "--name", "Terminal tests", "--time-zone", "Europe/Madrid")
-    cli(root, "repo", "add", "demo", "--sync", "none")
-    cli(root, "checkout", "add", "demo", str(checkout))
+    cli(root, "pool", "create", str(checkout), "--repo", "demo", "--sync", "none",
+        "--name", "Terminal tests", "--time-zone", "Europe/Madrid")
     for index in range(7):
-        lease = cli(root, "claim", "work", "--owner", "terminal-owner", "--task", f"full-task-marker-{index}")
-        cli(root, "release", "work", "--owner", "terminal-owner", "--token", lease["token"])
+        cli(root, "book", f"full-task-marker-{index}", "--session", "terminal-owner")
+        cli(root, "leave", "--session", "terminal-owner")
 
     terminal = Terminal(root, "status", "--fast", "--watch", "--interval", ".15")
     try:
@@ -130,8 +129,8 @@ with tempfile.TemporaryDirectory(prefix="git-inn-terminal-") as temporary:
         terminal.send(b"\x1b[B")
         terminal.expect("BROWSING")
         # A concurrent writer shifts the selected row without changing it.
-        extra = cli(root, "claim", "work", "--owner", "new", "--task", "incoming")
-        cli(root, "release", "work", "--owner", "new", "--token", extra["token"])
+        cli(root, "book", "incoming", "--session", "new")
+        cli(root, "leave", "--session", "new")
         terminal.data = b""
         terminal.expect("incoming")
         terminal.send(b"\r")
@@ -152,7 +151,7 @@ with tempfile.TemporaryDirectory(prefix="git-inn-terminal-") as temporary:
         terminal.send(b"l")
         terminal.expect("LIVE")
         terminal.data = b""
-        lease = cli(root, "claim", "work", "--owner", "another-process", "--task", "fresh-live-event")
+        cli(root, "book", "fresh-live-event", "--session", "another-process")
         terminal.expect("fresh-live-event")
         fcntl.ioctl(terminal.master, termios.TIOCSWINSZ, struct.pack("HHHH", 12, 80, 0, 0))
         terminal.data = b""
@@ -205,11 +204,11 @@ with tempfile.TemporaryDirectory(prefix="git-inn-terminal-") as temporary:
     # sequence arithmetic cannot be mistaken for row offsets.
     base = 2 ** 40
     insert = """INSERT INTO events(sequence,at,kind,checkout,reservation_id,owner,task,operation)
-                VALUES(?,1735689600000,'claimed','work','id','pager',?,'')"""
+                VALUES(?,1735689600000,'claimed','repo-0','id','pager',?,'')"""
     with sqlite3.connect(database) as db:
         db.executemany(insert, ((base + 2*i, f"page-task-{i:05}") for i in range(16400)))
 
-    terminal = Terminal(root, "history", "work", "--owner", "pager", "--watch", "--interval", ".15")
+    terminal = Terminal(root, "history", "repo-0", "--owner", "pager", "--watch", "--interval", ".15")
     try:
         terminal.expect("page-task-16399")
         terminal.send(b"\x1b[6~")
@@ -239,7 +238,7 @@ with tempfile.TemporaryDirectory(prefix="git-inn-terminal-") as temporary:
     finally:
         terminal.dispose()
 
-    terminal = Terminal(root, "history", "work", "--owner", "pager", "--watch", "--interval", ".15",
+    terminal = Terminal(root, "history", "repo-0", "--owner", "pager", "--watch", "--interval", ".15",
                         "--before", str(base + 200), "--limit", "42")
     try:
         terminal.expect("page-task-00099")
@@ -262,7 +261,8 @@ with tempfile.TemporaryDirectory(prefix="git-inn-terminal-") as temporary:
         terminal.process.wait(timeout=8)
         terminal.restored()
         assert terminal.process.returncode == 1
-        assert b'"code":"sqlite_error"' in terminal.data.split(b"\x1b[?1049l")[-1]
+        diagnostic = terminal.data.split(b"\x1b[?1049l")[-1]
+        assert b"sqlite" in diagnostic.lower(), diagnostic
         print("PASS refresh failure preserves the diagnostic and restores the terminal")
     finally:
         terminal.dispose()

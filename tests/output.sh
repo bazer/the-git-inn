@@ -5,9 +5,7 @@ source "$(dirname "$0")/fixture.sh"
 repository seed
 git clone -q --bare seed private-origin.git
 git clone -q "$tmp/private-origin.git" "room Å"
-"$cli" init >/dev/null
-"$cli" repo add demo >/dev/null
-"$cli" checkout add demo "room Å" --name c1 >/dev/null
+register_room "room Å" --repo demo --name c1
 export PATH="$(dirname "$cli"):$PATH"
 python3 - "$cli" "$db" <<'PY'
 import fcntl
@@ -74,6 +72,8 @@ assert "another --session" in run("book", "other", code=3)
 assert json.loads(run("book", "other", git=True, pipe=True, code=3))["error"]["code"] == "session_conflict"
 switch("-c", "topic/日本語")
 assert run("resume") == f"Resumed c1 (claimed)\nBranch: topic/日本語\n{room}\n"
+lookup = run("room")
+assert str(room) in lookup.splitlines() and "topic/日本語" in lookup and "c1" in lookup
 assert json.loads(run("room", "--json", git=True))["branch"] == "topic/日本語"
 switch("-c", "hidden-" + secret)
 assert "[private]" in run("resume", git=True)
@@ -105,7 +105,7 @@ assert json.loads(run("leave", pipe=True, git=True))["status"] == "free"
 # Never present a different, sanitized path as a usable working directory.
 unsafe = Path("room\x1b[2Jname")
 subprocess.run(["git", "clone", "-q", str(origin.resolve()), unsafe], check=True)
-subprocess.run([cli, "checkout", "add", "demo", unsafe, "--name", "a0"],
+subprocess.run([cli, "--pool", os.environ["REPO_POOL"], "pool", "register", unsafe, "--repo", "demo", "--name", "a0"],
                stdout=subprocess.DEVNULL, check=True)
 assert "Path contains controls" in run("book", task)
 assert json.loads(run("book", task, "--json"))["path"] == str(unsafe.resolve())
