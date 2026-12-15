@@ -46,9 +46,15 @@ def pilot(root, source, base, binary):
             raise SystemExit(f"FAIL {step} (invalid JSON)") from None
 
     print(run("identity", root, binary, "--version", "--details").strip())
+    for topic in ("commands", "pool create", "book", "room", "resume", "leave", "retry"):
+        help_text = run("help " + topic, root, "sh", "-c", 'exec "$@"', "pilot",
+                        binary, "help", *topic.split())
+        check(("book" if topic == "commands" else topic) in help_text, "help " + topic)
     run("mirror", root, "git", "clone", "--bare", "--no-local", "--", source, mirror)
     head = run("base", mirror, "git", "rev-parse", "--verify", f"refs/heads/{base}^{{commit}}").strip()
-    inn("setup", "setup", mirror, "--base-branch", base, "--sync", "on-claim", "--rooms", "2")
+    inn("create", "pool", "create", mirror, "2", "--base-branch", base)
+
+    inventory = inn("initial configuration", "pool")
 
     def book(worker, discard=False):
         return inn("book " + worker, "book", "Pilot " + worker, session=worker, discard=discard)
@@ -60,6 +66,7 @@ def pilot(root, source, base, binary):
         other = second.result()
     before = inn("inspect leases", "status")
     check(len(before) == 2 and all(row["status"] == "claimed" for row in before), "two leases")
+    check(inn("booked configuration", "pool") == inventory, "unchanged configuration")
     first = book("one")
     rooms = {}
     for worker, booking in [("one", first), ("two", other)]:

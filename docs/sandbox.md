@@ -1,8 +1,8 @@
 # Running The Git Inn in a Linux sandbox
 
 Allow the installed `git-inn` executable at its absolute path. Call it
-directly with the same stable `CODEX_THREAD_ID` in each process, or add
-`--session NAME` to each session command. When discovery is ambiguous,
+directly with one stable identity per worker. The client checks
+`--session NAME`, then `CODEX_THREAD_ID`, then `GIT_INN_SESSION`. When discovery is ambiguous,
 put `--pool '/absolute/pool path'` before the command and pass `--repo NAME`
 to `book`. A project can generate a short guide with `git inn instructions`.
 
@@ -31,7 +31,7 @@ hooks, filters, transports and credential helpers.
 | Discovery from a checkout | Git and read access to its repository and marker. An explicit pool path avoids discovery through Git. |
 | Full status and ordinary doctor | Local Git, checkout files and markers. Optional `setpriv --pdeathsig` and `true` enable [bounded parallel reads](stage-9-inspection.md#interruption). Without them, inspection runs serially. Use `status --fast` for reservations without per-room probes. |
 | Room | Read access to the private binding, marker, checkout and local Git configuration. No fetch or heartbeat. |
-| Setup and expansion | Write access to the destination, private staging area and new clones. Read access to the clone source, including network access for network remotes. |
+| Pool creation and expansion | Write access to the destination, private staging area and new clones. Read access to the clone source, including network access for network remotes. |
 | Book and retry a claim | Write access to pool data, checkout marker and lock files, worktree and Git directory. Access to the configured remote for synchronized repositories. |
 | Resume | Write access to the pool database and checkout lock, plus local Git inspection. |
 | Leave and retry a return | Local writes as for booking. Only two-way synchronization needs the remote during return. |
@@ -45,7 +45,7 @@ noninteractive authentication appropriate for the selected remote. Keep
 secrets out of command arguments and shared instructions. A local file
 remote needs filesystem access. Network remotes may require DNS and
 connections to the relevant Git host. Read the [user guide](guide.md)
-for tool requirements and the low-level workflow.
+for tool requirements and the session workflow.
 
 ## Reproducing the trial
 
