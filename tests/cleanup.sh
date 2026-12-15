@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
+interactive=$(realpath "$(dirname "$0")/cleanup.py")
 source "$(dirname "$0")/fixture.sh"
 
 repository seed
 git -C seed commit -qm second --allow-empty
-"$cli" setup "$tmp/seed" --rooms 2 --repo demo >/dev/null
+"$cli" pool create "$tmp/seed" 2 --repo demo >/dev/null
+python3 "$interactive" "$cli"
 a=pool/repo-0
 b=pool/repo-1
 base=$(git -C "$a" rev-parse main)
@@ -30,6 +32,9 @@ protected() {
     [[ $(git -C "$a" rev-parse "$ref") == "$tip" ]]
 }
 snapshot >before
+expect_error 2 usage maintenance remove
+expect_error 2 usage maintenance remove repo-0 topic/nested
+expect_error 2 usage maintenance remove --apply repo-0 topic/nested
 expect_error 2 usage maintenance remove "${item[@]}"
 expect_error 2 usage maintenance remove --apply --dry-run "${item[@]}"
 expect_error 2 usage maintenance remove --apply "${item[@]}" repo-0 "$ref"
