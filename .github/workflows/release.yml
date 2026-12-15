@@ -42,6 +42,8 @@ jobs:
       - name: Check release identity and test the package
         run: |
           make package TAG="$GITHUB_REF_NAME" REVISION="$GITHUB_SHA"
+          (cd "bin/$GITHUB_REF_NAME" && sha256sum --check SHA256SUMS)
+          python3 tests/docs.py "bin/$GITHUB_REF_NAME/git-inn-$GITHUB_REF_NAME-linux-x86_64"
           cp "docs/releases/$GITHUB_REF_NAME.md" "bin/$GITHUB_REF_NAME/RELEASE_NOTES.md"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

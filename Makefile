@@ -147,3 +147,7 @@ check-vocabulary:
 
 check-completions: check-vocabulary
 	bash tests/completions.sh "$(CLI)"
+
+.PHONY: check-docs
+check-docs: build
+	python3 tests/docs.py ./bin/git-inn
