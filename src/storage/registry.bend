@@ -167,6 +167,29 @@ def binding(+gate: U32, id: String, name: String) -> C.TaskIO(G.Check):
       C.TaskIO.pure(String, "empty"))
     return identify(found)
 
+def incomplete(check: G.Check) -> Bool:
+  match check:
+    case G.Ineligible{G.BindingIncomplete{}}:
+      True{}
+    case _:
+      False{}
+
+# A new pool cannot own any existing binding. Only inspect regular files,
+# leaving absent and interrupted markers for bind_checkout under the gate.
+def require_unbound(path: String) -> C.TaskIO(Unit):
+  do C.TaskIO<Unit>:
+    +file : String = marker(path)
+    link : Bool <- Git.test("-L", file)
+    C.usage(Bool.not(link), "Expected a regular database file.")
+    exists : Bool <- Git.test("-e", file)
+    Bool.pick(C.TaskIO(Unit), exists, (do C.TaskIO<Unit>:
+      regular : Bool <- Git.test("-f", file)
+      C.usage(regular, "Expected a regular database file.")
+      +gate : U32 <- connect(file)
+      check : G.Check <- C.finally(G.Check, binding(gate, "", ""), D.close(gate))
+      C.require(incomplete(check), 3, "checkout_registered", "Checkout belongs to another pool.")
+    ), C.TaskIO.pure(Unit, Unit{}))
+
 def belongs(gate: U32, id: String, name: String) -> C.TaskIO(Bool):
   do C.TaskIO<Bool>:
     issue : G.Check <- binding(gate, id, name)
