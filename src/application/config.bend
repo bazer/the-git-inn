@@ -121,7 +121,7 @@ def validate(+path: String, settings: R.Group) -> C.TaskIO(String):
     Policy.validate(path, G.Config{base, remote, id}, Bool.not(String.eq(mode, "none")))
     return id
 
-def destination(+path: String, +explicit: Bool, named: Bool, dir: String, defaults: R.Group) -> C.TaskIO(U32):
+def destination(+path: String, +explicit: Bool, named: Bool, +dir: String, defaults: R.Group) -> C.TaskIO(U32):
   do C.TaskIO<U32>:
     +exists : Bool <- Git.test("-f", path ++ "/.repo-pool-bend/pool.db")
     C.require(explicit || exists || String.is_empty(path), 2, "pool_not_found", "Use --pool PATH to create a pool with pool register.")
@@ -130,6 +130,7 @@ def destination(+path: String, +explicit: Bool, named: Bool, dir: String, defaul
       # Validate before creating anything. Recheck against the actual registry
       # after opening it in case another caller initialized it concurrently.
       checked : String <- validate(dir, defaults)
+      R.require_unbound(dir)
       initialized : String <- R.init(path, "", "")
       R.open(path)
     ), Discovery.locate(path, R.open))

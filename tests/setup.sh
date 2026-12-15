@@ -59,6 +59,35 @@ git -C local/repo-0 remote set-url origin "$tmp/local.git"
 "$cli" --pool "$tmp/local" leave >/dev/null
 echo 'PASS manual local-only rooms and source-bound rooms with sync disabled'
 
+# First registration must not initialize a destination for a foreign clone.
+git clone -q -b main local.git bound
+marker=bound/.git/repo-pool-bend.db
+register=(pool register bound --repo api --sync none)
+"$cli" --pool "$tmp/one" "${register[@]}" >/dev/null
+cp "$marker" original.db
+expect_error 3 checkout_registered --pool "$tmp/two" "${register[@]}"
+[[ ! -e two ]]
+cmp original.db "$marker"
+
+git clone -q -b main local.git interrupted
+marker=interrupted/.git/repo-pool-bend.db
+register=(pool register interrupted --repo api --sync none)
+touch blocked-destination
+expect_error 2 usage --pool "$tmp/blocked-destination" "${register[@]}"
+[[ ! -e $marker ]]
+ln -s "$tmp/missing.db" "$marker"
+expect_error 2 usage --pool "$tmp/two" "${register[@]}"
+[[ ! -e two && -L $marker && ! -e missing.db ]]
+rm "$marker"
+touch "$marker"
+inode=$(stat -c %i "$marker")
+expect_error 2 usage --pool "$tmp/blocked-destination" "${register[@]}"
+[[ ! -s $marker ]]
+"$cli" --pool "$tmp/two" "${register[@]}" >/dev/null
+[[ $(stat -c %i "$marker") == "$inode" ]]
+[[ $(sqlite3 "$marker" 'SELECT checkout FROM binding') == interrupted ]]
+echo 'PASS first registration rejects foreign and symlink markers and reuses an empty marker'
+
 # A new destination requires an explicit --pool. Failed validation and a
 # conflicting marker must not leave new groups or change the old settings.
 export REPO_POOL="$tmp/manual"
