@@ -6,12 +6,13 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/git inn.XXXXXXXX")
 tmp=$(realpath "$tmp")
 trap 'rm -rf -- "$tmp"' EXIT
 cd "$tmp"
+unset GIT_INN_SESSION REPO_POOL_OWNER
 for variable in "${!GIT_@}"; do unset "$variable"; done
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
 export GIT_ALLOW_PROTOCOL=file
 export GIT_AUTHOR_NAME=Fixture GIT_AUTHOR_EMAIL=fixture@example.invalid
 export GIT_COMMITTER_NAME=$GIT_AUTHOR_NAME GIT_COMMITTER_EMAIL=$GIT_AUTHOR_EMAIL
-export REPO_POOL="$tmp/pool" REPO_POOL_OWNER='renée' CODEX_THREAD_ID=thread
+export REPO_POOL="$tmp/pool" CODEX_THREAD_ID=thread
 db="$REPO_POOL/.repo-pool-bend/pool.db"
 
 fail() { echo "FAIL line ${BASH_LINENO[0]}: $*" >&2; exit 1; }

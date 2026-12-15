@@ -43,6 +43,26 @@ echo precious >local/notes
 expect_error 4 release_blocked retry
 [[ $(cat local/notes) == precious && $(git -C local branch --show-current) == private ]]
 mv local/notes preserved
+
+# A manual reservation from an older client has no binding. Even once
+# the collision is gone, matching its owner must not finish the return.
+sql 'CREATE TABLE pending AS SELECT * FROM leases; DELETE FROM sessions'
+expect_error 3 session_changed book second
+expect_error 3 no_session leave
+expect_error 3 no_session retry
+[[ $(sql 'SELECT count(*) FROM sessions') == 0 ]]
+[[ $(sql 'SELECT count(*) FROM (SELECT * FROM pending INTERSECT SELECT * FROM leases)') == 1 ]]
+"$cli" status --json >status
+"$cli" history --details --json >history
+jq -e '.[0].status=="blocked" and .[0].lease.owner=="second"' status >/dev/null
+jq -e 'any(.[]; .event=="blocked" and .owner=="second")' history >/dev/null
+jq -se 'all(.. | objects; has("token") | not)' status history >/dev/null
+if grep -Fq -f <(sql 'SELECT token FROM pending') status history; then
+    fail 'unbound reservation token exposed'
+fi
+echo 'PASS unbound reservations remain private and cannot be adopted or returned by owner name'
+
+sql 'INSERT INTO sessions SELECT * FROM current'
 "$cli" retry | jq -e '.status=="free"' >/dev/null
 [[ $(cat local/notes) == tracked ]]
 echo 'PASS tracked edits and ignored collisions block session return'

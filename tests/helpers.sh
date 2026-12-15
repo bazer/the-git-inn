@@ -33,7 +33,9 @@ ln -s input.json file-link
 if [[ -n ${INN_TEST_060:-} ]]; then
     "$old" repo add archive --sync none >/dev/null
 fi
-options=(--root root-link --repo archive)
+echo '{"version":1,"leases":{}}' >input.json
+expect_error 2 usage --pool "$REPO_POOL" pool import file-link --root root-link --repo archive
+options=(--root legacy --repo archive)
 # A four-byte scalar straddles the first block in the large document.
 for size in 55 56 63 64 65 119 120 127 128 129 1048576; do
     python3 - "$size" >input.json <<'PY'
