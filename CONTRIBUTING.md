@@ -1,0 +1,134 @@
+# Contributing to The Git Inn
+
+Check the [current plan](PLAN.md) and work on a branch from `main`. Keep
+application logic in Bend. The [architecture guide](docs/architecture.md)
+explains which decisions belong in the pure model and where to test Git,
+SQLite and process behavior.
+
+## Build locally
+
+Follow [Build from source](docs/installation.md#build-from-source) for the
+Linux prerequisites. From the repository root, try the source launcher
+and the native executable without installing anything.
+
+```sh
+./git-inn --help
+make build
+./bin/git-inn --version --details
+```
+
+The launcher and Make prefer `.tools/bin/bend` over `bend` on PATH. Use
+`bend guide` with the same compiler for language help. Native builds need
+Clang 14 or newer and C development files. Source watch mode also needs
+C development files for its signal handler.
+
+Keep direct package imports pinned by content hash. Bend also resolves
+versioned transitive imports. The first build needs network access. Preserve
+`~/.bend/lib` for offline builds with the same dependencies and compiler.
+After a dependency change, run [the cold and offline build check](tests/dependencies.sh)
+with `bash tests/dependencies.sh HEAD`. It tests a **committed archive** in
+a temporary home and needs GNU time and Linux user and network namespaces.
+
+## Test a change
+
+Use disposable pools, independent clones, local remotes and temporary
+installation prefixes. The integration suites create their own fixtures.
+Add a regression test for behavior changes and exercise both launchers.
+
+```sh
+make test verify demo mutation property-mutation
+make integration-native
+make integration
+```
+
+### Model and proofs
+
+- `make test` runs the Bend proof files, model and session scenarios,
+  cleanup checks and [generated histories](tests/properties.bend).
+  `make demo` simulates a failed fetch and recovery in memory.
+- `make verify` runs the scenarios and histories and requests a BendTT
+  verdict for each proof file. Supply `.tools/bin/bendtt` or set `BENDTT`
+  to the kernel executable. The CI setup below builds it.
+- `make mutation` requires BendTT to reject two changes in temporary copies,
+  at `phase_roundtrip` and `binding_lifetime`. `make property-mutation`
+  checks that the generator detects a lost binding and can replay the failure.
+
+Run `make properties` for just the 192 histories. Each seed (42, 731, 2026)
+drives 64 trials of 32 operations on one room and session slot. On failure,
+copy the printed replay command. It runs the reduced sequence directly.
+For example, this sequence should retain the binding after a failed return.
+
+```sh
+make replay-properties STEPS='book finish leave fail'
+```
+
+If you change generation or trial order, review the expected diagnostic in
+[the mutation fixture](tests/property-mutation.sh).
+
+### Integration and packaging
+
+Install Bash, `sha256sum`, jq, the SQLite CLI and Python 3. Interruption
+tests need util-linux `setpriv --pdeathsig` and permission to adopt orphaned
+test processes. Native integration includes a [staged install](tests/install.sh).
+The source launcher recompiles on each call. To narrow a run, use
+`make list-suites` and select a suite, for example `make check-sync` or
+`make check-sync CLI=./bin/git-inn` after building.
+
+| Change | Additional checks |
+| --- | --- |
+| Commands and help | Update the [command catalog](src/cli/catalog.bend). Run `make check-cli` and `make check-completions CLI=./bin/git-inn` after building. Shell tests need Git's Bash completion (override with `GIT_COMPLETION`), Zsh with standard functions, Fish 3.5+ and util-linux `script`. |
+| Build or distribution | Run `make check-version check-package` in a clean checkout. See the [release checklist](docs/releases.md) for publication and asset verification. |
+| Host access | Run `make sandbox` with Bubblewrap and unprivileged user namespaces. See the [sandbox trial](docs/integrations/sandbox.md). |
+| Optional experiments | `make check-cli-probe check-mcp` tests generated help and completion and two isolated MCP workers. Neither prototype ships with the CLI. |
+
+For a manual end-to-end check, follow the [two-worker pilot](docs/pilot.md).
+With the original .NET Repo Pool CLI, `make compare REFERENCE_CLI=/path/to/repo-pool`
+also compares shared outcomes in separate pools. The regular suites need no .NET runtime.
+
+## Reproduce Linux CI
+
+[Linux checks](.github/workflows/ci.yml) runs on pull requests into `main`
+and pushes to `main`. Start in a fresh, disposable Ubuntu 24.04 x86-64
+checkout with the [Linux action's packages](.github/actions/linux/action.yml).
+The [setup script](scripts/ci-tools.sh) creates a new tools directory,
+verifies downloads of Bend 2.0.41, SQLite 3.50.4 and Lean 4.34.0, then
+builds the SQLite CLI, shared library and BendTT kernel.
+
+```sh
+bash scripts/ci-tools.sh .tools proofs
+export PATH="$PWD/.tools/bin:$PATH"
+export BEND_LIBSQLITE="$PWD/.tools/libsqlite3.so.0"
+```
+
+Run the relevant jobs below. For proofs alone, use `kernel-only` instead
+of `proofs` during setup and skip the SQLite export. For runtime jobs
+alone, use `runtime` to skip Lean.
+
+```sh
+bash scripts/ci.sh proofs
+bash scripts/ci.sh identity
+bash scripts/ci.sh archive
+bash scripts/ci.sh native-build
+bash scripts/ci.sh native
+bash scripts/ci.sh experiments
+bash scripts/ci.sh source 0 4
+bash scripts/ci.sh source 1 4
+bash scripts/ci.sh source 2 4
+bash scripts/ci.sh source 3 4
+```
+
+- Run `native-build` before `native` or `experiments`. Both verify the
+  packaged executable's identity. Native tests race eight simultaneous
+  claims and build a JavaScript reference for the view comparison.
+- Each source shard emits JavaScript once and runs a fresh Bun process per
+  invocation. The eight claims run in pairs. Use `bash scripts/ci.sh source 0 1`
+  for all suites in one shard. The identity job exercises the ordinary
+  source launcher in a checkout and an archive.
+- Register new integration suites in `SUITES` in the [Makefile](Makefile).
+  The proofs job [checks partitioning and failure propagation](tests/ci-shard.sh).
+  Aim for under a minute per regular job, preferably under 30 seconds.
+
+CI uses unoptimized native builds. Use a fresh default build for installation
+or release. Before opening a pull request against `main`, review the diff,
+run `git diff --check` and verify changed links and examples. Include the
+tested revision and results in the pull request.
