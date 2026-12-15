@@ -1,9 +1,8 @@
 import Base
-import ../storage/schema.bend as Schema
+import ../terminal/display.bend as F
 import ./common.bend as C
 import ./views.bend as V
 import ./rooms.bend as Rooms
-import ../cli/args.bend as A
 import ../storage/db.bend as D
 import ../storage/registry.bend as R
 import ../git/local.bend as Git
@@ -55,7 +54,7 @@ def run(+db: U32, +repo: String, root: String, +n: Nat, supplied: String) -> C.T
     Bool.pick(C.TaskIO(String), Nat.is_ge(current, n), Rooms.report(db, repo, "[]"),
       (do C.TaskIO<String>:
         +id : String <- D.scalar(db, "SELECT remote_identity FROM repositories WHERE name=?", [repo])
-        C.require(Bool.not(String.is_empty(id)), 2, "source_unbound", "No registered remote identity. Use setup for a new repository.")
+        C.require(Bool.not(String.is_empty(id)), 2, "source_unbound", "No registered remote identity. Use pool create for a new repository.")
         +remote : String <- D.scalar(db, "SELECT remote FROM repositories WHERE name=?", [repo])
         base : String <- D.scalar(db, "SELECT base_branch FROM repositories WHERE name=?", [repo])
         url : String <- select(db, repo, remote, id, supplied)
@@ -65,9 +64,9 @@ def run(+db: U32, +repo: String, root: String, +n: Nat, supplied: String) -> C.T
 def render(db: U32, report: String, healthy: Bool) -> C.TaskIO(String):
   do C.TaskIO<String>:
     out : String <- D.scalar(db, "SELECT (?1->>'repository')||'  '||(?1->>'total')||' rooms'||char(10)"
-      ++ "||'Added '||(?1->'added')||char(10)||'Unavailable '||(?1->'unavailable')||char(10)"
+      ++ "||'Pool '||(?1->'root')||char(10)||'Added '||(?1->'added')||char(10)||'Unavailable '||(?1->'unavailable')||char(10)"
       ++ "||'Issues '||(?1->'issues')||char(10)||(?1->>'next')", [report])
-    V.diagnosis(out, healthy)
+    V.diagnosis(F.sanitize(out, True{}, ""), healthy)
 
 def formatted(db: U32, table: Bool, result: Result<&1, &1, C.Problem, String>) -> C.TaskIO(String):
   match table result:
@@ -79,19 +78,3 @@ def formatted(db: U32, table: Bool, result: Result<&1, &1, C.Problem, String>) -
       C.TaskIO.pure(String, out)
     case _ Fail{issue}:
       C.reject(String, issue)
-
-def expand(+db: U32, +a: A.Args) -> C.TaskIO(String):
-  do C.TaskIO<String>:
-    A.only(a, ["--rooms", "--repo", "--source", "--table"])
-    +table : Bool = A.has(a, "--table")
-    C.usage(Bool.not(table && A.has(a, "--json")), "Choose one output format.")
-    n : Nat <- Rooms.count(a)
-    +supplied : String = A.get(a, "--source")
-    Bool.pick(C.TaskIO(Unit), A.has(a, "--source"), Rooms.validate_source(supplied), C.TaskIO.pure(Unit, Unit{}))
-    Schema.ensure(db)
-    +repo : String <- R.auto_repo(db, A.get(a, "--repo"))
-    R.repo_exists(db, repo)
-    +root : String <- D.scalar(db, "SELECT root FROM settings", [])
-    result : Result<&1, &1, C.Problem, String> <- C.lift(Result<&1, &1, C.Problem, String>,
-      Rooms.serialized(root, run(db, repo, root, n, supplied)))
-    formatted(db, table, result)

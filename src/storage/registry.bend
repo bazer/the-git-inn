@@ -4,7 +4,6 @@ import ../domain/readiness.bend as G
 import ./db.bend as D
 import ../application/common.bend as C
 import ../git/local.bend as Git
-import ../git/remote.bend as Remote
 import ../terminal/zone.bend as Zone
 
 def install(+db: U32, +root: String, name: String, zone: String, v: String) -> C.TaskIO(Unit):
@@ -89,7 +88,7 @@ def open(path: String) -> C.TaskIO(U32):
     +dir : String = root ++ "/.repo-pool-bend"
     +file : String = dir ++ "/pool.db"
     exists : Bool <- Git.test("-f", file)
-    C.require(exists, 2, "pool_not_found", "No Git Inn pool here. Use --pool or init.")
+    C.require(exists, 2, "pool_not_found", "No Git Inn pool here. Use --pool PATH or run git inn pool create SOURCE.")
     private_directory(dir)
     +db : U32 <- connect(file)
     C.on_error(U32, (do C.TaskIO<U32>:
@@ -100,30 +99,39 @@ def open(path: String) -> C.TaskIO(U32):
       return db
     ), D.close(db))
 
-def repo_json() -> String:
-  "json_object('name',name,'base_branch',base_branch,'remote',remote,'sync_mode',sync_mode)"
+# Merge only omitted options with saved settings. The write-side check below
+# repeats the comparison under the registry lock after Git validation.
+type Group is Data:
+  Group{base: String, remote: String, mode: String, identity: String, local_only: Bool}
 
-def repo_add(+db: U32, +repo: String, +base: String, +remote: String, +mode: String) -> C.TaskIO(String):
-  do C.TaskIO<String>:
-    C.name(repo)
-    C.name(remote)
-    C.usage(C.contains(["", "none", "ff-only", "both", "on-claim"], mode), "Use --sync both, on-claim or none.")
-    Git.validate_branch(base)
-    Git.validate_branch(remote)
-    Schema.ensure(db)
-    D.exec(db, "BEGIN IMMEDIATE")
+def unpack_group(fields: List<String>) -> C.TaskIO(Group):
+  match fields:
+    case base <> remote <> mode <> identity <> local <> Nil{}:
+      C.TaskIO.pure(Group, Group{base, remote, mode, identity, String.eq(local, "yes")})
+    case _:
+      C.fail(Group, 2, "repo_exists", "Different repository settings. Check git inn pool and omit conflicting options.")
+
+def group(+db: U32, +repo: String, base: String, remote: String, mode: String) -> C.TaskIO(Group):
+  do C.TaskIO<Group>:
+    v : String <- Schema.version(db)
+    saved : String = Bool.pick(String, String.eq(v, "1"),
+      "(SELECT name,base_branch,'origin' AS remote,'none' AS sync_mode,'' AS remote_identity FROM repositories)", "repositories")
+    fields : List<String> <- D.row(db, "SELECT coalesce(base_branch,nullif(?2,''),'main'),coalesce(remote,nullif(?3,''),'origin'),"
+      ++ "coalesce(sync_mode,nullif(?4,''),'on-claim'),coalesce(remote_identity,''),"
+      ++ "CASE WHEN sync_mode='none' AND remote_identity='' THEN 'yes' ELSE 'no' END "
+      ++ "FROM (SELECT ?1 AS repo) LEFT JOIN " ++ saved ++ " ON name=repo WHERE name IS NULL OR "
+      ++ "((?2='' OR base_branch=?2) AND (?3='' OR remote=?3) AND (?4='' OR sync_mode=?4 OR (sync_mode='ff-only' AND ?4='both')))",
+      [repo, base, remote, mode], 5n)
+    unpack_group(fields)
+
+def ensure_group(+db: U32, +repo: String, settings: Group) -> C.TaskIO(Unit):
+  Group{+base, +remote, +mode, _, _} = settings
+  do C.TaskIO<Unit>:
     D.execute(db, "INSERT INTO repositories(name,base_branch,remote,sync_mode) VALUES(?,?,?,?) ON CONFLICT(name) DO NOTHING",
-      [repo, base, remote, C.nonempty(mode, "ff-only")])
-    +out : String <- D.scalar(db, "SELECT " ++ repo_json() ++ " FROM repositories WHERE name=?1 AND base_branch=?2 AND remote=?3 AND (?4='' OR sync_mode=?4 OR (sync_mode IN ('both','ff-only') AND ?4 IN ('both','ff-only')))", [repo, base, remote, mode])
-    C.require(Bool.not(String.is_empty(out)), 2, "repo_exists", "Repository has different settings.")
-    D.exec(db, "COMMIT")
-    return out
-
-def repo_list(db: U32) -> C.TaskIO(String):
-  D.scalar(db, "SELECT json_group_array(" ++ repo_json() ++ ") FROM (SELECT * FROM repositories ORDER BY name)", [])
-
-def checkout_list(db: U32) -> C.TaskIO(String):
-  D.scalar(db, "SELECT json_group_array(json_object('name',name,'repository',repository,'path',path)) FROM (SELECT * FROM checkouts ORDER BY name)", [])
+      [repo, base, remote, mode])
+    found : String <- D.scalar(db, "SELECT 'yes' FROM repositories WHERE name=?1 AND base_branch=?2 AND remote=?3 "
+      ++ "AND (sync_mode=?4 OR (sync_mode IN ('both','ff-only') AND ?4 IN ('both','ff-only')))", [repo, base, remote, mode])
+    C.require(String.eq(found, "yes"), 2, "repo_exists", "Different repository settings. Check git inn pool and omit conflicting options.")
 
 def repo_exists(db: U32, name: String) -> C.TaskIO(Unit):
   do C.TaskIO<Unit>:
@@ -173,23 +181,15 @@ def bind_checkout(+db: U32, +gate: U32, +name: String) -> C.TaskIO(Unit):
     D.exec(gate, "CREATE TABLE IF NOT EXISTS location(singleton INTEGER PRIMARY KEY CHECK(singleton=1),root TEXT NOT NULL)")
     D.execute(gate, "INSERT INTO location VALUES(1,?) ON CONFLICT(singleton) DO UPDATE SET root=excluded.root", [root])
 
-def checkout_add(+db: U32, +repo: String, raw: String, requested: String) -> C.TaskIO(String):
+def register(+db: U32, +repo: String, +path: String, +name: String, settings: Group, +identity: String) -> C.TaskIO(String):
   do C.TaskIO<String>:
-    C.name(repo)
-    repo_exists(db, repo)
-    +path : String <- Git.canonical(raw)
-    +name : String = C.nonempty(requested, Git.basename(path))
-    C.name(name)
-    usable : Bool <- Git.independent(path)
-    C.usage(usable, "Expected an independent Git checkout root outside other pools.")
-    Schema.ensure(db)
-    +remote : String <- D.scalar(db, "SELECT remote FROM repositories WHERE name=? AND (sync_mode<>'none' OR remote_identity<>'')", [repo])
-    +identity : String <- Remote.identity(path, remote)
-    C.require(String.is_empty(remote) || Bool.not(String.is_empty(identity)), 2, "remote_missing", "Cannot identify the configured fetch remote.")
     +gate : U32 <- connect(marker(path))
     C.finally(String, (do C.TaskIO<String>:
       D.exec(gate, "BEGIN IMMEDIATE")
       D.exec(db, "BEGIN IMMEDIATE")
+      v : String <- Schema.version(db)
+      Schema.upgrade(db, v)
+      ensure_group(db, repo, settings)
       D.execute(db, "UPDATE repositories SET remote_identity=? WHERE name=? AND remote_identity=''", [identity, repo])
       expected : String <- D.scalar(db, "SELECT remote_identity FROM repositories WHERE name=?", [repo])
       C.require(String.eq(identity, expected), 2, "remote_mismatch", "Checkout has a different fetch remote.")
@@ -236,12 +236,19 @@ def candidates(+db: U32, +repo: String, +prefer: String) -> C.TaskIO(+List<Strin
       ++ "(SELECT name FROM checkouts WHERE ?1='' OR repository=?1 ORDER BY name=?2 DESC,name)", [repo, prefer])
     return names(joined)
 
-def auto_repo(db: U32, specified: String) -> C.TaskIO(String):
+def selection_error(db: U32) -> C.TaskIO(Unit):
+  do C.TaskIO<Unit>:
+    message : String <- D.scalar(db, "SELECT json_object('error',json_object('code','repo_required','message',"
+      ++ "CASE WHEN count(*)=0 THEN 'Empty pool. Use pool create SOURCE or pool register PATH --repo NAME.' "
+      ++ "ELSE 'Choose --repo NAME from: '||group_concat(name,', ') END)) FROM (SELECT name FROM repositories ORDER BY name)", [])
+    C.abort(Unit, 2, message)
+
+def auto_repo(+db: U32, specified: String) -> C.TaskIO(String):
   match specified:
     case "":
       do C.TaskIO<String>:
         +repo : String <- D.scalar(db, "SELECT min(name) FROM repositories HAVING count(*)=1", [])
-        C.require(Bool.not(String.is_empty(repo)), 2, "repo_required", "Select --repo unless the pool has exactly one repository.")
+        Bool.pick(C.TaskIO(Unit), String.is_empty(repo), selection_error(db), C.TaskIO.pure(Unit, Unit{}))
         return repo
     case repo:
       C.TaskIO.pure(String, repo)
