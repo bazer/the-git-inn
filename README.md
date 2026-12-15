@@ -21,6 +21,11 @@ local filesystem. Read the [sandbox trial](docs/sandbox.md) and
 [upgrade notes](docs/guide.md#storage-and-concurrency) before using it
 on a working project. Never register the same clone with two pool managers.
 
+**Version check** — These examples use the Stage 11 source CLI. For a
+published 0.7.0 binary, follow the [0.7.0 guide](https://github.com/bazer/the-git-inn/blob/v0.7.0/docs/guide.md).
+Check `git inn --version --details` and `git inn -h` before using scripts.
+Finish outstanding bookings with the original client before upgrading.
+
 ## Install
 
 On Linux x86-64, install a published release [with mise](docs/releases.md#install-with-mise)
@@ -55,30 +60,38 @@ From the parent directory, choose a new pool path and a trusted repository.
 This example creates three independent clones and prints project instructions.
 
 ```sh
-git inn --pool ./team-pool setup https://github.com/bazer/the-git-inn.git --rooms 3
-cd team-pool
+git inn --pool ./team-pool pool create https://github.com/bazer/the-git-inn.git 3
+cd team-pool || exit 1
+export REPO_POOL="$PWD"
+git inn pool
 git inn instructions
 ```
 
 By default, booking fetches the latest base branch and returning a room
-works offline. Use `git inn expand --rooms 6` to grow to six rooms in total.
+works offline. Use `git inn pool expand to 6` to grow to six rooms in total.
 For an existing repository, preview an offline return policy with
-`git inn repo set-sync backend on-claim --dry-run`. Replace `backend` with
-the local name from `git inn repo list`. After returning its rooms,
+`git inn pool set-sync on-book --repo backend --dry-run`. Replace `backend` with
+the local name from `git inn pool`. After returning its rooms,
 run the same command without `--dry-run` to apply the change.
 See [synchronization policies](docs/guide.md#fast-forward-synchronization).
 
 ## Book a room
 
 For an existing pool with one repository, run these commands from its root.
-Use the same `CODEX_THREAD_ID` in each shell. Other clients can add
-`--session NAME` to each command with a stable, unique name.
+Use a unique session per worker across shells. The client checks
+`--session NAME`, then `CODEX_THREAD_ID`, then `GIT_INN_SESSION`.
+For several repositories add `--repo NAME` to `book` alone.
 
 ```sh
 git inn book "Fix the checkout flow"
+git inn room
 git inn resume
 git inn leave
 ```
+
+Use `room` for your booking, `status` for availability and `pool` for
+registered paths and settings. Try `git inn help commands` for the index
+or `git inn help pool create` for a single command.
 
 In a terminal, `book` prints the room and its full path.
 
@@ -106,13 +119,15 @@ To run Git in the booked clone from a fresh shell, use
 `dir=$(git inn room --path) && git -C "$dir" status --short --branch`.
 Use `git inn room --json` for the exact path and structured metadata.
 
-### Low-level example for scripts
+### Session example for scripts
 
-This example uses a temporary pool and a local remote. It needs `jq` to read
-the reservation. Run the blocks in the same shell.
+This example uses a temporary pool and a local remote. Run this block
+in one shell. The subshell keeps the demo settings local.
 
 ```sh
-demo=$(mktemp -d)
+demo=$(mktemp -d) || exit 1
+(
+set -e
 git init -q -b main "$demo/seed"
 git -C "$demo/seed" config user.name Demo
 git -C "$demo/seed" config user.email demo@example.invalid
@@ -120,45 +135,30 @@ git -C "$demo/seed" commit -q --allow-empty -m "Open the inn"
 git clone -q --bare "$demo/seed" "$demo/server.git"
 git clone -q "$demo/server.git" "$demo/room-404"
 
-export REPO_POOL="$demo/pool" REPO_POOL_OWNER=demo
-git inn init --name demo --time-zone Europe/Madrid
-git inn repo add backend
-git inn checkout add backend "$demo/room-404"
-```
-
-Push a new commit to the local remote. When you claim the clone, The Git Inn
-fetches the base branch and fast-forwards it to the new commit.
-
-```sh
+export REPO_POOL="$demo/pool"
+git inn --pool "$REPO_POOL" pool register "$demo/room-404" --repo backend
 git -C "$demo/seed" commit -q --allow-empty -m "Restock the minibar"
 git -C "$demo/seed" push -q "$demo/server.git" main
 
-claim=$(git inn claim auto --repo backend --task "Fix the checkout flow")
-room=$(printf '%s' "$claim" | jq -er .checkout)
-token=$(printf '%s' "$claim" | jq -er .token)
-workdir=$(printf '%s' "$claim" | jq -er .path)
+git inn book "Fix the checkout flow" --session demo
+workdir=$(git inn room --session demo --path)
 git -C "$workdir" log -1 --oneline
 git inn status --table
+git inn resume --session demo
+git inn leave --session demo
+git inn history room-404 --details --include-heartbeats
+)
 ```
 
-Use the returned path for your work. Keep the token private. The owner and
-token must match for a heartbeat, recovery or release. A stale heartbeat
-never makes a room available to another guest.
-
-```sh
-git inn heartbeat "$room" --token "$token"
-git inn release "$room" --token "$token"
-git inn history "$room" --details --include-heartbeats
-unset claim token REPO_POOL REPO_POOL_OWNER
-```
-
-The demo leaves the files under `$demo`. Try `git inn status --watch` from
-inside the clone to see how pool discovery works. Press `q` to quit.
+Booking fast-forwards the clone to the new commit. The client keeps
+credentials private. A stale heartbeat never frees a room. The files
+remain under `$demo`. To inspect them, run
+`git inn --pool "$demo/pool" status --watch`. Press `q` to quit.
 
 ## How reservations work
 
-A claim records the reservation before fetching. A release checks for local
-changes and can switch back to the base branch. Your work branches and
+Booking records the reservation before fetching. On return, the client
+checks for local changes and can switch back to the base branch. Your work branches and
 commits stay in the clone. If a Git operation fails, the reservation remains
 with its owner until they [recover it](docs/guide.md#recovery).
 
@@ -183,7 +183,7 @@ claims, crashes and the terminal.
 - [0.7.0 release notes](docs/releases/v0.7.0.md) cover changes since 0.6.0
   and how to upgrade a pool.
 - [T3 Code](docs/t3.md) shows how to verify the booked clone before Git or PR actions.
-- [Stage 11](PLAN.md) proposes a [simpler CLI](docs/stage-11-cli.md) for booking,
+- [Stage 11](PLAN.md) describes the [source CLI](docs/stage-11-cli.md) for booking,
   finding and returning rooms. [Stage 10](docs/stage-10-plan.md) covers pool
   maintenance, room returns, shell and T3 integration, upgrades and preparation
   for 0.7.0.

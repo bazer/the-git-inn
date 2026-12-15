@@ -3,14 +3,16 @@ _git_inn_candidates=${BASH_SOURCE[0]%/*}/candidates.bash
 [[ $_git_inn_candidates == /* ]] || _git_inn_candidates=$PWD/$_git_inn_candidates
 
 _git_inn_direct() {
-    local start=${1:-1} candidate
+    local start=${1:-1} candidate mode=empty
+    [[ -z ${words[cword]} ]] || mode=commands
+    [[ ${words[cword]} != -* ]] || mode=options
     COMPREPLY=()
     while IFS= read -r candidate; do
         [[ $candidate == "${words[cword]}"* ]] && COMPREPLY+=("$candidate")
     done < <(
         if (( cword > start )); then
             printf '%s\0' "${words[@]:start:cword-start}"
-        fi | /bin/bash -p "$_git_inn_candidates"
+        fi | /bin/bash -p "$_git_inn_candidates" "$mode"
     )
     return 0
 }

@@ -1,4 +1,5 @@
 import Base
+import ./catalog.bend as Catalog
 import ../application/common.bend as C
 import ../domain/pool.bend as P
 
@@ -15,6 +16,10 @@ def lookup(options: +List<Option>, +name: String) -> String:
     case Con{Option{k, v}, rest}:
       Bool.pick(String, String.eq(k, name), v, lookup(rest, name))
 
+def words(args: Args) -> +List<String>:
+  Args{items, _} = args
+  items
+
 def get(args: Args, name: String) -> String:
   Args{_, options} = args
   lookup(options, name)
@@ -28,14 +33,6 @@ def required(+args: Args, +name: String) -> C.TaskIO(String):
     C.usage(P.present(v), "Missing required option. Run git inn -h for help.")
     return v
 
-def owner(args: Args) -> C.TaskIO(String):
-  do C.TaskIO<String>:
-    configured : String <- C.env("REPO_POOL_OWNER")
-    thread : String <- C.env("CODEX_THREAD_ID")
-    +v : String = C.nonempty(get(args, "--owner"), C.nonempty(configured, thread))
-    C.usage(P.present(v), "Supply --owner or REPO_POOL_OWNER.")
-    return v
-
 def allowed(options: +List<Option>, +names: +List<String>) -> Bool:
   match options:
     case Nil{}:
@@ -43,22 +40,11 @@ def allowed(options: +List<Option>, +names: +List<String>) -> Bool:
     case Con{Option{name, _}, rest}:
       C.contains(names, name) && allowed(rest, names)
 
-def only(args: Args, names: +List<String>) -> C.TaskIO(Unit):
-  Args{_, options} = args
-  C.usage(allowed(options, "--pool" <> "--json" <> names), "Unsupported option for this command.")
-
-def words(args: Args) -> +List<String>:
-  Args{w, _} = args
-  w
-
 def flag(s: String) -> Bool:
-  C.contains(["--json", "--path", "--show-tokens", "--help", "-h", "--version", "--details", "--include-heartbeats",
-              "--watch", "--table", "--fast", "--sandbox", "--probe-remote", "--dry-run", "--apply", "--legacy-stopped"], s)
+  C.contains(Catalog.flags(), s)
 
 def takes_value(s: String) -> Bool:
-  C.contains(["--rooms", "--source", "--pool", "--name", "--base-branch", "--remote", "--sync", "--repo", "--owner", "--task",
-              "--session", "--prefer", "--token", "--action", "--limit", "--stale-minutes", "--before",
-              "--root", "--interval", "--width", "--color", "--time-zone"], s)
+  C.contains(Catalog.values(), s)
 
 # SQLite sequences extend beyond Bend's Nat range. Keep the cursor decimal
 # through validation and let SQLite cast the bound text to a signed integer.
@@ -75,37 +61,41 @@ def before(raw: String) -> C.TaskIO(String):
         C.usage(valid, "Expected a positive SQLite sequence number.")
         return digits
 
-def parse(xs: List<String>, +words_rev: +List<String>, +opts: +List<Option>, pending: String) -> C.TaskIO(Args):
+def arguments(xs: List<String>, acc: +List<String>) -> +List<String>:
+  match xs:
+    case Nil{}:
+      List.reverse(&2, String, acc)
+    case head <> tail:
+      arguments(tail, head <> acc)
+
+def parse(xs: +List<String>, +words_rev: +List<String>, +opts: +List<Option>, pending: String) -> C.TaskIO(Args):
   match xs pending:
     case Nil{} "":
       C.TaskIO.pure(Args, Args{List.reverse(&2, String, words_rev), opts})
     case Nil{} _:
       C.fail(Args, 2, "usage", "Missing option value.")
-    case Con{+raw, rest} "":
+    case Con{+s, rest} "":
       do C.TaskIO<Args>:
-        +inline : Bool = String.starts_with(raw, "--token=")
-        +s : String = Bool.pick(String, inline, "--token", raw)
-        +value : String = String.drop(raw, 8n)
-        C.usage(Bool.not(inline) || P.present(value), "Expected a non-empty token.")
-        C.usage(Bool.not(String.starts_with(s, "-")) || flag(s) || takes_value(s), "Unknown option. Run git inn -h for help.")
+        +switch : Bool = flag(s)
+        +value : Bool = takes_value(s)
+        C.usage(Bool.not(String.starts_with(s, "-")) || switch || value, "Unknown option. Run git inn help commands.")
         C.usage(String.is_empty(lookup(opts, s)), "Duplicate option.")
-        w : +List<String> = Bool.pick(+List<String>, flag(s) || takes_value(s), words_rev, s <> words_rev)
-        +o : +List<Option> = Bool.pick(+List<Option>, flag(s), Option{s, "1"} <> opts, opts)
-        next : +List<Option> = Bool.pick(+List<Option>, inline, Option{s, value} <> o, o)
-        parse(rest, w, next, Bool.pick(String, takes_value(s) && Bool.not(inline), s, ""))
+        w : +List<String> = Bool.pick(+List<String>, switch || value, words_rev, s <> words_rev)
+        next : +List<Option> = Bool.pick(+List<Option>, switch, Option{s, "1"} <> opts, opts)
+        parse(rest, w, next, Bool.pick(String, value, s, ""))
     case Con{+s, rest} name:
       do C.TaskIO<Args>:
-        C.usage(P.present(s) && Bool.not(String.starts_with(s, "--")), "Expected a non-empty option value.")
+        C.usage(P.present(s) && Bool.not(String.starts_with(s, "--") || String.eq(s, "-h")), "Expected a non-empty option value.")
         parse(rest, words_rev, Option{name, s} <> opts, "")
 
-def read() -> C.TaskIO(Args):
-  do C.TaskIO<Args>:
-    argv : List<String> <- C.lift(List<String>, IO.args())
-    parse(List.drop(&1, String, argv, 1n), [], [], "")
+def identity(args: Args) -> C.TaskIO(String):
+  do C.TaskIO<String>:
+    thread : String <- C.env("CODEX_THREAD_ID")
+    fallback : String <- C.env("GIT_INN_SESSION")
+    return C.nonempty(get(args, "--session"), C.nonempty(thread, fallback))
 
 def session(args: Args) -> C.TaskIO(String):
   do C.TaskIO<String>:
-    thread : String <- C.env("CODEX_THREAD_ID")
-    +identity : String = C.nonempty(get(args, "--session"), thread)
-    C.usage(P.present(identity), "Supply --session NAME or set CODEX_THREAD_ID.")
-    return identity
+    +id : String <- identity(args)
+    C.usage(P.present(id), "Supply --session NAME or set CODEX_THREAD_ID or GIT_INN_SESSION.")
+    return id

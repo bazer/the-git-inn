@@ -6,8 +6,12 @@ repository seed
 echo tracked >seed/data
 git -C seed add data
 git -C seed commit -qm second
-"$cli" setup "$tmp/seed" --rooms 2 --repo backend >/dev/null
-"$cli" repo add other >/dev/null
+"$cli" pool create "$tmp/seed" 2 --repo backend >/dev/null
+# Keep an empty legacy repository to exercise the report filter.
+sql "INSERT INTO repositories(name,base_branch) VALUES('other','main')"
+human_report() {
+    CLI="$cli" script -qec '"$CLI" maintenance' /dev/null </dev/null
+}
 a=pool/repo-0
 b=pool/repo-1
 git -C "$a" branch merged HEAD~
@@ -24,7 +28,7 @@ snapshot() {
 sql 'PRAGMA user_version=4'
 snapshot >before
 GIT_TRACE="$tmp/trace" "$cli" maintenance --json >first
-"$cli" maintenance >human
+human_report >human
 "$cli" maintenance --repo backend --json >second
 cmp first second
 snapshot >after
@@ -59,7 +63,7 @@ git -C "$a" update-ref -d "refs/heads/$valid"
 for unsafe in $'bidi-\xe2\x80\xae' $'control-\xc2\x9b'; do
     git -C "$a" branch "$unsafe" main
 done
-"$cli" maintenance >human
+human_report >human
 ! grep -Eq 'bidi-|control-' human || fail 'terminal control in preview'
 git -C "$a" update-ref -d $'refs/heads/bidi-\xe2\x80\xae'
 git -C "$a" update-ref -d $'refs/heads/control-\xc2\x9b'
@@ -225,7 +229,7 @@ echo SECRETwork >"$a/unsaved"
 mv "$b" unavailable
 snapshot >before
 "$cli" maintenance --json >stale
-"$cli" maintenance >human
+human_report >human
 snapshot >after
 diff -u before after
 jq -e '.locks.old==1 and .rooms[0].stale and .rooms[0].state=="claimed"

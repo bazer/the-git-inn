@@ -12,13 +12,16 @@ expect_failure() {
 
 export CODEX_THREAD_ID='private-session-name'
 export REPO_POOL="$tmp/team's pool"
-"$cli" init >/dev/null
-"$cli" repo add backend --sync none >/dev/null
+register() {
+    repository "$1"
+    "$cli" --pool "$REPO_POOL" pool register "$tmp/$1" --repo "$2" --sync none >/dev/null
+}
+register c1 backend
 printf 'local instructions\n' >"$REPO_POOL/AGENTS.md"
 "$cli" instructions >guide
 [[ $(wc -l <guide) == 7 ]]
 ! grep -Fq "$CODEX_THREAD_ID" guide || fail 'session identity in instructions'
-"$cli" repo add other --sync none >/dev/null
+register c2 other
 expect_failure repo_required
 expect_failure repo_not_found --repo missing
 expect_failure usage --json
@@ -26,9 +29,7 @@ REPO_POOL="$tmp/unrelated" "$cli" --pool "$REPO_POOL" instructions --repo backen
 cmp guide selected
 printf 'local instructions\n' | cmp - "$REPO_POOL/AGENTS.md"
 
-# Parse the four exact shell invocations as data. Do not evaluate generated text.
-repository c1
-"$cli" checkout add backend c1 >/dev/null
+# Parse the five exact shell invocations as data. Do not evaluate generated text.
 python3 - "$REPO_POOL" "$cli" <<'PY'
 from pathlib import Path
 import os
@@ -40,7 +41,7 @@ import sys
 commands = [shlex.split(text) for text in re.findall(r"`(git inn [^`]+)`", Path("guide").read_text())]
 prefix = ["git", "inn", "--pool", sys.argv[1]]
 assert commands == [prefix + args for args in (
-    ["book", "Describe the task", "--repo", "backend"], ["resume"], ["leave"], ["retry"])]
+    ["book", "Describe the task", "--repo", "backend"], ["room"], ["resume"], ["leave"], ["retry"])]
 
 # Execute only the exact, checked argument vectors, once per fresh process.
 env = dict(os.environ, REPO_POOL="/nonexistent/project")
@@ -54,21 +55,20 @@ def run(index, blocked=False):
 room = Path("c1").resolve()
 assert bytes(room) in run(0)
 assert bytes(room) in run(1)
+assert bytes(room) in run(2)
 (room / "draft").write_text("unsaved")
-run(2, blocked=True)
+run(3, blocked=True)
 assert (room / "draft").read_text() == "unsaved"
 (room / "draft").unlink()
-assert b"free" in run(3)
+assert b"free" in run(4)
 run(0)
-assert b"free" in run(2)
+assert b"free" in run(3)
 PY
 export REPO_POOL="$tmp/"'a`b``c'
-"$cli" init >/dev/null
-"$cli" repo add demo --sync none >/dev/null
+register c3 demo
 "$cli" instructions >quoted
 grep -Fq '````git inn --pool' quoted
 export REPO_POOL="$tmp/"$'bad\npath'
-"$cli" init >/dev/null
-"$cli" repo add demo --sync none >/dev/null
+register c4 demo
 expect_failure usage
 echo 'PASS seven-line project instructions, quoting, selection and privacy'

@@ -1,7 +1,24 @@
 # The Git Inn user guide
 
-See the [quick start](../README.md#book-a-room) for a complete reservation
-using a local remote. Run `git inn -h` for the command list.
+This guide follows the Stage 11 source tree. Using a published 0.7.0 binary?
+Read the [0.7.0 guide](https://github.com/bazer/the-git-inn/blob/v0.7.0/docs/guide.md).
+Finish all bookings with the original client and back up the pool and clones
+together before upgrading. An old reservation without a verified session
+remains occupied.
+
+Start with the [local example](../README.md#session-example-for-scripts).
+Run `git inn -h` for short help, `git inn help commands` for the full index
+and `git inn help pool create` or `git inn pool create -h` for one command.
+Help works outside a pool.
+
+| Question | Command |
+| --- | --- |
+| Where am I working? | `git inn room` verifies this session's booking. |
+| What's available? | `git inn status` checks bookings and Git readiness. |
+| What's configured? | `git inn pool` lists repositories, settings and registered paths, including missing rooms and empty groups. |
+
+The last two commands need no session. A booking changes availability
+while the configured inventory stays the same.
 
 ## Requirements
 
@@ -52,7 +69,7 @@ look for a manual page.
 
 ## Shell completions
 
-From a trusted checkout matching your installed version, copy the four
+From a trusted checkout matching your installed version, copy the
 [completion files](../completions) together. This step is optional and
 independent of `make install`.
 
@@ -73,20 +90,20 @@ you can add it to your own shell startup file.
 - **Fish** — Run
   `source "$HOME/.local/share/git-inn/completions/git-inn.fish"`.
 
-Try Tab after `git inn --pool "my pool" repo set-sync demo on` or
+Try Tab after `git inn --pool "my pool" pool set-sync on` or
 `git-inn book "my task" --ses`. The adapters use Git's subcommand hooks
 or, in Fish, add a rule specific to `git inn`. Git keeps its other
 completions. All three pass completed words over a pipe to a static
 helper requiring Bash 4 or newer at `/bin/bash`. The helper never runs
 Git or Git Inn, reads a pool or contacts a remote. Type your own paths,
-session names, tokens and other free text. For `maintenance remove`, type
+session names and other free text. For `maintenance remove`, type
 each checkout, full ref and tip yourself. After each complete triple, Tab
 offers `--dry-run` and `--apply` until you choose one. For `room`, choosing
 `--path` hides `--json` and vice versa. The shell's own history and
 autosuggestions are separate. Use `git inn -h` for help.
 
 To update, copy the files again and start a fresh shell. To remove them,
-delete any source line you added, remove the four copied files and start
+delete any source line you added, remove the copied files and start
 a fresh shell. Leave Git's own completion enabled.
 
 ## Identify a build
@@ -115,8 +132,9 @@ checkout to exercise both forms, including a copy without Git metadata.
 4. The marker in the current Git clone. The pool must confirm its ID, the
    checkout name and the canonical path before a schema upgrade can run.
 
-An invalid explicit choice stops the command. For `init`, only the first two
-choices apply and the default is the current directory. If a clone sits inside
+An invalid explicit choice stops the command. Creation has its own
+[destination rules](#set-up-an-agent-pool). To initialize a pool during
+registration or import, supply `--pool PATH` explicitly. If a clone sits inside
 another pool's directory, use `--pool` to select the intended pool. Run
 `git inn doctor` to see the selected root, database path and time zone.
 
@@ -127,7 +145,7 @@ path. If you see `pool_location_missing`, repeat the original registration with
 the correct pool and checkout name. The existing lock file and lease survive.
 
 ```sh
-git inn --pool /path/to/pool checkout add backend /path/to/clone --name c1
+git inn --pool /path/to/pool pool register /path/to/clone --repo backend --name c1
 ```
 
 ## Agent instructions
@@ -143,15 +161,15 @@ fresh shells even if `REPO_POOL` points elsewhere.
 If you omit `--repo`, the pool must have exactly one repository. A stable
 session identity is required when you use the printed booking commands.
 The guide contains neither your session identity nor any credentials.
-Use the low-level commands below for scripts that manage their own leases.
+Scripts use the same session commands as people.
 
 ## Session commands
 
-With a stable `CODEX_THREAD_ID`, run each command in a separate shell if
-needed. Other clients can pass the same `--session NAME` each time. That
-option overrides the environment. The session name is also the public lease
-owner. These commands ignore `REPO_POOL_OWNER` and reject `--token` and
-`--owner`. Choose distinct names for independent clients sharing an account.
+Use one stable, unique name per worker across shells. The client checks
+`--session NAME` first, then `CODEX_THREAD_ID`, then `GIT_INN_SESSION`.
+Outside a Codex thread, for example, run `export GIT_INN_SESSION=pilot-red`
+in each shell for that worker. Avoid account-wide defaults. The session
+name appears as the public owner. Never put secrets in it or in tasks.
 Anyone who can access the private pool has access to its credentials.
 
 In a terminal, `git inn` and `git-inn` show the same short results. Paths
@@ -170,7 +188,7 @@ $ git inn leave
 Returned repo-0 (free)
 ```
 
-For `book`, `resume`, `leave` and `retry`, use `--json` for JSON output.
+For `book`, `room`, `resume`, `leave` and `retry`, use `--json` for JSON output.
 Pipes and file redirection also select JSON. Errors go to stderr in the selected
 format. This script checks the working directory and return status.
 
@@ -181,9 +199,9 @@ git -C "$workdir" status --short --branch
 git inn leave | jq -e '.status == "free"'
 ```
 
-All session commands use normal pool discovery and accept `--repo`.
-A new booking requires it if multiple repositories exist. Otherwise an
-existing binding selects the repository. Work in the absolute path shown
+Among session commands only `book` accepts `--repo NAME`. Supply it when
+choosing among several repositories, for example `git inn book "Fix login" --repo api`.
+The other commands use the saved repository. Work in the absolute path shown
 by `book` (the `path` field in JSON). A repeated booking for the same task
 returns the same room. A different task or repository gives `session_conflict`.
 If another booking is still running, wait for it to finish before retrying.
@@ -196,12 +214,12 @@ previous CLI and Git processes have stopped. Run `git inn retry` with the
 same session. It retries
 only the saved operation and prints `Booked` or `Returned` on success in a
 terminal. A missing binding cannot authorize a change.
-Inspect status privately and use explicit recovery if necessary.
+Preserve unverified reservations and consult the original owner.
 
 The first booking creates a private `sessions` table in the pool database
 after any [schema upgrade](#storage-and-concurrency). Its row commits with
-the lease and is deleted in the successful return transaction. A foreign key
-also handles the low-level `release` command. Per-session SQLite lock files under
+the lease and is deleted in the successful return transaction.
+Per-session SQLite lock files under
 `.repo-pool-bend` stay in place to serialize concurrent bookings. Git
 mutations also hold a Linux file lock on the marker so an orphaned Git
 process can block recovery after the CLI dies.
@@ -209,26 +227,29 @@ process can block recovery after the CLI dies.
 ## Set up an agent pool
 
 ```sh
-git inn --pool "/work/agent pool" setup https://github.com/bazer/the-git-inn.git --rooms 3
-cd "/work/agent pool"
+git inn --pool "/work/agent pool" pool create https://github.com/bazer/the-git-inn.git 3
+cd "/work/agent pool" || exit 1
+export REPO_POOL="$PWD"
 git inn doctor
 git inn instructions
 git inn book "Review a change"
 ```
 
-Choose the destination with `--pool` or `REPO_POOL`. Otherwise setup creates
-a directory named after the repository in the current directory. The default
+Choose the destination with `--pool` or `REPO_POOL`. Otherwise the client
+uses a directory named after the repository in the current directory. The default
 repository name is the source basename without `.git`. Use `--repo NAME` for
 a different name or a source with spaces. Defaults are `--base-branch main`,
-`--remote origin` and `--sync on-claim`. Choose `both` or `none` explicitly
-when needed. Even with `none`, setup binds a source for cloning. Local
+`--remote origin` and `--sync on-book`. Choose `both` or `none` explicitly
+when needed. Even with `none`, creation binds a source for cloning. Local
 reservation operations still skip all remote checks.
 
 Supply a trusted local path or Git address without embedded credentials,
 query or fragment. Use a Git credential helper or SSH agent. Choose a total
-of 1 to 1000 rooms. Each room has an independent object store, working tree
-and marker. Setup verifies the branch and tracking configuration, registers
-each successful clone and reports canonical paths and health as JSON.
+of 1 to 1000 rooms per repository. Omit the count for one room.
+Repeating a request counts existing registrations toward that total.
+Each room has an independent object store, working tree and marker.
+Creation verifies the branch and tracking configuration, registers
+each successful clone and reports canonical paths and health. Use `--json` for scripts.
 Use `book`, `resume` and `leave` with a stable session identity after setup.
 
 ### Recover an interrupted setup or expansion
@@ -236,7 +257,7 @@ Use `book`, `resume` and `leave` with a stable session identity after setup.
 After confirming the previous process and its Git commands have stopped,
 repeat the same command. Existing registrations count toward the target.
 If no registered clone is available to identify the source, supply the
-original address with `expand --source ADDRESS`.
+original address with `pool expand to N --source ADDRESS`.
 
 Before moving a verified clone into place, the client binds its marker
 and records the intended repository, room, commit, file identities and a
@@ -253,18 +274,19 @@ and preserve any work before retrying. Do not copy markers, reset files
 or register a directory based on its name. For a clone published by an
 older client without a pending record, independently verify its origin,
 base, clean state and pool ownership before explicitly running
-`git inn --pool POOL checkout add REPO PATH`. If ownership is uncertain,
+`git inn --pool POOL pool register PATH --repo REPO`. If ownership is uncertain,
 leave the directory untouched. Failed staging directories under
 `.repo-pool-bend/clone.*` are left for inspection.
 
 ## Expand a pool
 
 ```sh
-git inn expand --rooms 6 --table
-git inn --pool "/work/agent pool" expand --repo backend --rooms 6 --json
+git inn pool expand to 6
+git inn --pool "/work/agent pool" pool expand to 6 --repo backend --json
 ```
 
-Choose the repository with `--repo` in a multi-repository pool. The target
+With two rooms, `git inn pool expand to 3` adds one. In a multi-repository
+pool choose the repository with `--repo`. The target
 counts every registered room for that repository, including occupied and
 unavailable rooms. A missing occupied room appears in `unavailable` and
 keeps its reservation. Equal or smaller targets leave all rooms in place.
@@ -279,7 +301,7 @@ The client checks the syntax of an explicit source before any schema
 upgrade, even when the pool already has enough rooms. To add rooms, the
 source must match the stored identity. Older local-only
 repositories without a registered identity cannot be expanded safely.
-Use setup with a new repository name and independent rooms.
+Use `pool create` with a new repository name and independent rooms.
 
 Setup and expansion share a separate SQLite lock in `rooms.db`. A competing
 command waits up to five seconds, then reports `busy`. Retry after it finishes.
@@ -287,8 +309,8 @@ Each addition commits separately. As with setup, retry after a failed clone
 or interruption. If a path conflict stops progress, check the reported path
 before retrying. Never delete existing work to make room. Errors include the
 failed path, prior total and paths added so far in `error.details` for clone
-or registration failures. The default JSON report lists the resulting total,
-added paths, unavailable rooms and health issues. Use `--table` for text.
+or registration failures. The JSON report lists the resulting total,
+added paths, unavailable rooms and health issues.
 Health issues return exit code 4 and leave successful additions in place.
 
 ## Checking sandbox access
@@ -296,8 +318,7 @@ Health issues return exit code 4 and leave successful additions in place.
 See the [isolated booking trial](sandbox.md) for a least-privilege Linux example.
 
 Run the installed executable in the same environment as the planned operation.
-Use `--session NAME` to override `CODEX_THREAD_ID`. Owner settings do not
-supply a session identity.
+Use the same [session identity](#session-commands) as for booking.
 
 ```sh
 git-inn doctor --sandbox
@@ -321,7 +342,7 @@ with strict host key checking. Check network permissions, host keys and
 noninteractive credentials if it fails. Local-only repositories skip this
 step. As with synchronization, use trusted clones and Git configuration.
 
-Text is the default. With `--json`, stdout contains `healthy` and a `checks`
+Terminals show text. With `--json`, stdout contains `healthy` and a `checks`
 array. Each entry has `capability`, `checkout` (empty for general checks),
 `status` and `remedy`. A status of `denied` means an access check failed.
 A missing, busy or otherwise unusable resource is `unavailable`. Either
@@ -334,12 +355,16 @@ The report omits paths, session values, URLs and raw Git diagnostics.
 For multiple clones of one upstream, see the [T3 Code example](t3.md).
 
 Run `git inn room` from the pool root or a registered checkout.
-The command uses `--session NAME` or `CODEX_THREAD_ID`, even when the
-current directory belongs to another session. An optional `--repo` must
-match the local repository name. The lookup never books, updates a heartbeat,
-migrates the database or fetches.
+It uses the [session identity](#session-commands) even when the current
+directory belongs to another worker. A lookup never books, updates a
+heartbeat, migrates the database or fetches. In a terminal, read the
+branch and path and use a command such as `cd '/work/team pool/repo-0'`.
 
-To change directories only after a successful lookup, use the quoted path.
+An executable cannot change its parent shell's directory. In Bash you
+can run `source completions/inn-cd.bash` from a trusted source tree,
+then run `inn-cd` in the selected pool. It leaves Git and shell profiles
+alone. For scripts, capture the verified path in `dir`. The `&&` runs
+`cd` only on success, quotes preserve spaces and `--` ends option parsing.
 
 ```sh
 dir=$(git inn room --path) && cd -- "$dir"
@@ -351,8 +376,7 @@ separators or bidirectional formatting controls give `unsafe_path` (exit 4).
 Use `room --json` for the exact value. Combining `--path` and `--json` gives
 `usage` (exit 2).
 
-For branch and repository information, `room` and `room --json` both produce
-the same JSON object.
+For structured output use `room --json` or redirect `room`.
 
 ```json
 {
@@ -390,11 +414,11 @@ workdir=$(git inn room --path) || exit 1
 git -C "$workdir" status --short --branch
 ```
 
-Failures print a JSON error on stderr and leave stdout empty. A missing
+Failures print an error on stderr and leave stdout empty. A missing
 identity gives `usage` (exit 2). A missing booking (`no_session`), duplicate
-binding (`session_ambiguous`), mismatched reservation (`session_changed`),
-wrong repository (`session_conflict`) or heartbeat older than 60 minutes
-(`session_stale`) gives exit 3. Verify ownership before using `resume` to
+binding (`session_ambiguous`), mismatched reservation (`session_changed`)
+or heartbeat older than 60 minutes (`session_stale`) gives exit 3.
+Verify ownership before using `resume` to
 refresh a stale heartbeat. A claiming, releasing or blocked room gives
 `session_pending` (exit 4), even if stale. Inspect status before retrying.
 A failed path or marker check also prevents selection. The result is a
@@ -402,31 +426,36 @@ snapshot. Repeat the lookup when the booking changes.
 
 ## Choosing a checkout
 
-- `git inn repo add backend` defaults to `--base-branch main`,
-  `--remote origin` and `--sync ff-only`. For a local repository, `--sync none` skips fetch and
-  upstream checks. Use `repo set-sync` to change this policy later. Use trusted
-  clones because Git can run local hooks.
-- `checkout add` registers the root of an existing independent clone. Its
-  name comes from the directory or `--name` and must be unique in the pool.
-  You can repeat an identical registration. Use `repo list` and `checkout list`
-  to inspect the registry.
-- `claim c1` tries only `c1`. With `claim auto --prefer c2`, the client checks
-  `c2` first and then the others in name order. Supply `--repo` for automatic
-  selection if the pool has multiple repositories. The search skips busy or
-  unready clones. Once it saves a reservation, it stops even if the fetch fails.
-- Owner selection uses `--owner`, then `REPO_POOL_OWNER`, then `CODEX_THREAD_ID`.
-  Save the token from `claim`. Both owner and token must match for `heartbeat`,
-  `release` and `recover`. See [agent instructions](../AGENTS.example.md).
+Register trusted independent clones by their roots. Git may run local hooks.
+Use an explicit destination and repository name for the first registration.
 
-A claim requires a clean checkout on the local base branch with no Git
-operation in progress. A release checks the working tree and may switch back
+```sh
+git inn --pool /work/team pool register /work/clone-a --repo api
+git inn --pool /work/team pool register /work/clone-b
+git inn --pool /work/team pool register /work/site --repo web
+git inn --pool /work/team pool
+git inn --pool /work/team book "Fix login" --repo api
+```
+
+Room names come from directory names or `--name NAME` and must be unique.
+Repeat an identical registration safely. Use `--repo` to introduce another
+group or select among several, even if you have a booking. New groups
+default to `main`, `origin` and `on-book`. For a local-only repository
+use `--sync none`. Registration preserves existing settings.
+
+`book` skips busy or unready clones. Once it saves a reservation it stops
+searching, even if the fetch fails. Inspect `git inn status repo-0` for
+one room's details. Follow [recovery](#recovery) for a blocked booking.
+
+Booking requires a clean checkout on the local base branch with no Git
+operation in progress. A return checks the working tree and may switch back
 to the base branch. Work branches and their commits remain available.
 Reservation commands never stash, reset, clean, commit, push or delete branches.
 Changes, untracked files and ignored files that a switch would overwrite can
-block a release.
+block a return.
 
 When a top-level Git lock such as `.git/index.lock` is the only obstacle,
-`leave` and `release` check again at 20 ms intervals. One 500 ms window
+`leave` checks again at 20 ms intervals. One 500 ms window
 starts at the first return inspection and covers all stages, including
 checks after a branch switch or fetch. Git commands and process startup
 can take longer. The client keeps the checkout gate, leaves the pool
@@ -436,48 +465,46 @@ If the lock clears, the client checks the reservation, checkout identity
 and Git readiness again. An unfinished merge or rebase blocks immediately.
 A persistent lock reports `git_in_progress`. If the return blocks or stops
 midway, keep the reservation and follow [recovery](#recovery) with the
-original session (`retry`) or owner and token (`recover --action release`).
+original session (`retry`).
 
 ## Fast-forward synchronization
 
-Choose a policy with `repo add REPO --sync POLICY` when creating a repository.
+Use `--sync POLICY` on `pool create`, `pool register` or `pool import`
+for a new repository.
 
-| Policy | Claim | Release |
+| Policy | Booking | Return |
 |---|---|---|
-| `both` (also `ff-only`) | Fetch and fast-forward | Fetch and fast-forward |
-| `on-claim` (recommended for agents) | Fetch and fast-forward | Check locally and return to base |
+| `on-book` (default) | Fetch and fast-forward | Check locally and return to base |
+| `both` | Fetch and fast-forward | Fetch and fast-forward |
 | `none` | Check locally | Check locally and return to base |
 
-An offline `on-claim` return still checks the remote identity, upstream and
-unpublished base commits against local tracking data. The next claim must
+An offline `on-book` return still checks the remote identity, upstream and
+unpublished base commits against local tracking data. The next booking must
 fetch successfully. Recovery follows the policy for the saved operation.
-Schema 5 preserves existing policy names, including the `repo add` default
-`ff-only`, and all active leases. Version 1 repositories remain local-only.
-Upgrade all clients together before changing a policy. The default for
-`setup` remains `on-claim`. Repeating `setup` or `repo add` cannot change
-the policy of an existing repository.
+The CLI translates older policy names without changing when a repository
+fetches. Version 1 repositories remain local-only. Upgrade all clients
+together before changing a policy.
 
 Return all rooms in the selected repository, then preview and apply the change.
 
 ```sh
-git inn repo set-sync backend on-claim --dry-run
-git inn repo set-sync backend on-claim
+git inn pool set-sync on-book --repo backend --dry-run
+git inn pool set-sync on-book --repo backend
 ```
 
 To restore fetching on both booking and return later, run
-`git inn repo set-sync backend both`. JSON reports
+`git inn pool set-sync both --repo backend`. JSON reports
 `repository`, `old_sync`, `new_sync`, `dry_run` and `changed`. Preview performs
 the same checks without saving the policy or upgrading the schema. Only a
-committed change sets `changed` to true. Repeating the current policy preserves
-its spelling, including the equivalent names `ff-only` and `both`.
+committed change sets `changed` to true. Repeating the current policy is safe.
 
 The command checks each room's marker. For a change to any fetching policy,
 it verifies the effective fetch identity, local base branch, upstream and
 local tracking data in every registered clone. It never fetches, switches
 branches or changes files in the working tree. Repair mismatched remotes or
 tracking and preserve unpublished base commits before retrying. An unbound
-repository such as one created with `repo add --sync none` cannot enable
-fetching this way. Use `setup` with a new repository name and fresh clones.
+local-only repository cannot enable fetching this way. Use `pool create`
+with a new repository name and fresh clones.
 Switching a bound repository to `none` keeps its remote binding for later use.
 
 A held, blocked or interrupted reservation prevents a change. Inspect
@@ -537,10 +564,14 @@ Unless you specify `--json`, setting `--width` (40–4096) or
 `NO_COLOR` and `TERM=dumb`. Details include the changed filenames for
 `dirty_checkout`. An asterisk next to the state indicates a stale heartbeat.
 
-Use `init --time-zone Europe/Madrid` to select a [time zone](../src/terminal/zone.bend).
-UTC is the default for new and upgraded pools. Repeating `init` preserves
-the original settings and rejects conflicting values. At 100 columns or
-wider the table shows local times, applying the UTC offset at each event.
+In pools with multiple repositories, `status` gives the room and repository
+separate columns. Use `status ROOM` for the path, current changes and next
+step. For a blocked return the reason describes the failed attempt, even
+if the working tree has changed since then.
+
+Use `--time-zone Europe/Madrid` on `pool create` to select a [time zone](../src/terminal/zone.bend).
+Use `--name NAME` to name the new pool. UTC is the default.
+At 100 columns or wider the table shows local times, applying the UTC offset at each event.
 The database, JSON and details retain UTC. Sequence numbers distinguish
 events during a repeated hour when daylight saving time ends.
 
@@ -578,9 +609,9 @@ and reports `unreserved` for a checkout without a lease. Its files may be
 dirty or missing. Use full status to inspect readiness. Booking still runs
 all checks independently.
 
-Use `--repo`, `--stale-minutes`, `--details` and `--watch` with either view.
+Use `--repo`, `--stale-minutes`, `--details` and `--watch` with either status mode.
 Fast watch labels every refresh and keeps the same reservation-only detail
-fields. Fast mode rejects `--show-tokens`. See the [comparison](fast-status.md)
+fields. See the [comparison](fast-status.md)
 for timings and a reproducible benchmark.
 
 `status` never fetches. The `git.ahead` and `git.behind` fields compare the
@@ -617,7 +648,7 @@ git inn maintenance --repo backend --json
 ```
 
 The preview runs locally without fetching, upgrading the schema, claiming
-rooms or performing cleanup. Text is the default even in a pipe. JSON has
+rooms or performing cleanup. Redirection selects JSON. JSON has
 a `rooms` array ordered by checkout and a pool-wide `locks` summary. The
 repository filter applies to rooms. Lock names cannot reliably identify
 a repository. Counts include persistent session files and the subset last
@@ -657,6 +688,15 @@ rejected without migration.
 
 ### Remove reviewed local branches
 
+In a terminal, run `git inn maintenance remove` for a fresh list. Select
+one or more numbers separated by spaces, or use
+`git inn maintenance remove repo-0 topic` to review one local branch.
+Check each room, branch and full commit ID before confirming removal of
+the branch and its reflog. Enter cancels. Numbers apply only to that
+prompt. No locks are held while you decide. A new booking or changed
+tip prevents removal. Remote branches remain untouched.
+
+For automation, pipes or JSON, use `git inn maintenance --json` first.
 Copy the checkout name, full local ref and full lowercase commit ID from
 the preview. Keep that ID fixed through review and application. For example,
 after reviewing the tip of `refs/heads/topic` in `repo-0`, set `tip` to that
@@ -715,11 +755,11 @@ run reserves nothing after it returns.
 
 With an interactive terminal, session commands explain the failure on
 standard error. Pass `--json` to keep structured diagnostics. Redirected
-output and the low-level commands retain JSON. Wait for a busy checkout
+output selects JSON. Wait for a busy checkout
 to become idle. Use `git inn retry` only for your own pending operation,
 after resolving the cause and confirming the previous process has stopped.
 
-For an explicit checkout, a blocked claim or release reports the checkout,
+A blocked booking or return can report the checkout,
 the reason, whether a lease was active at the check and the next step.
 Look for `error.details.checkout`, `reason`, `reservation_active` and `next`
 on standard error. A busy checkout can change while you wait. Check status
@@ -731,27 +771,24 @@ branch. A failed check can leave the list empty. Never remove a lock, move
 another session's branch or discard files to clear a reservation.
 
 `doctor` checks SQLite integrity, foreign keys, unavailable clones, interrupted
-operations and stale heartbeats. If it finds a problem, it returns JSON on
-standard output with `healthy=false`, a list of issues and exit code 4.
+operations and stale heartbeats. Use `doctor --json` for a report on
+stdout with `healthy=false`, a list of issues and exit code 4 on problems.
 It leaves reservations in place.
 
 Before retrying, verify that the previous process and all its Git commands
-have stopped. Use the same owner and token as the initial claim.
+have stopped. Keep the original session throughout.
 
 | Saved state | Next step |
 |---|---|
-| `free` | Claim the checkout. |
+| `free` | Use `book` to reserve a ready room. |
 | `unavailable` | Check `note`, the path and local Git status. |
-| `claiming` or `blocked` with `operation=claim` | Resolve the problem and run `git inn recover c1 --action claim --token "$token"`. |
-| `claimed` | Continue work, send a heartbeat or release. |
-| `releasing` or `blocked` with `operation=release` | Save your work and run `git inn recover c1 --action release --token "$token"`. |
+| `claiming` or `blocked` with `operation=claim` | Resolve the problem and run `git inn retry`, then `git inn resume` to confirm `claimed`. |
+| `claimed` | Continue work, refresh with `resume` or return with `leave`. |
+| `releasing` or `blocked` with `operation=release` | Save your work on a task branch, run `git inn retry` and confirm `free`. |
 
-A resumed claim keeps its task, ID and token. You can also repeat `claim c1`
-with the original `--task` and `--token`. For `claim_blocked`, the token is in
-`error.details.reservation.token`. If the process stopped before responding,
-`git inn status --json --show-tokens` can display the pool's tokens. Keep this
-output private. Anyone with access to the database can read these values.
-Normal status, heartbeat and history omit the token field. Review task and owner text before sharing history.
+For a lost booking reply, repeat the same task and session. Never adopt a
+reservation without a verified binding. Preserve the database, markers
+and locks. Review task and owner text before sharing history.
 
 ## Importing legacy JSON
 
@@ -761,40 +798,44 @@ format and its own checkout markers. Never share clones between the clients.
 The Git Inn rejects an existing .NET ownership marker. The reverse check
 is missing in the .NET client.
 
-Create a new pool and choose the correct base branch and sync mode. Preview
-the import before stopping the old client.
+Preview first, even while the old client is running. The destination can
+be new. Select the directory containing the old clones with `--root`.
 
 ```sh
-export REPO_POOL=/path/to/new-pool
-git inn init
-git inn repo add backend --base-branch main --sync ff-only
-git inn import /path/to/repo-pool.json --root /path/to/clones --repo backend --dry-run
+git inn --pool /work/team pool import /work/old/repo-pool.json --root /work/old --repo backend
 ```
 
-The preview checks the file, clones, remote and target repository without
-saving data or creating markers. **Stop all legacy writers before switching.**
-Repeat the import with `--legacy-stopped` in place of `--dry-run` to confirm
-they have stopped. Check `doctor`, `status --details` and
-`history --details --include-heartbeats` privately. Use only The Git Inn for
-these clones from then on.
+The preview checks the file, clones, remote and target without creating
+or upgrading a database or writing markers. Review history counts,
+conflicts, missing clones and outstanding reservations. Names come from
+the `leases` object, optional `history` array and direct `vMaster-*`
+directories. Symlinks and paths outside the root are unsafe. Missing
+clones are unavailable.
 
-- The target repository must have no leases or history. The importer gathers
-  names from `leases`, `history` and directories starting with `vMaster-`.
-  Each name must refer to a direct child of `--root`. A missing clone keeps
-  any lease. Restore it and repeat `checkout add` to bind it.
-- Owners, tasks, tokens, timestamps and states carry over. A legacy
-  `reservation_id` can equal the token. The importer gives each reservation
-  a fresh public ID and links matching events to it. Original events with
-  extra fields and top-level metadata remain in the private database.
-  Public history identifies each imported event as `legacy-<sequence>`,
-  including events imported before this change. Original IDs stay private.
-  Use `--token="$token"` for tokens beginning with `--`. Embedded equals
-  signs are preserved. Tokens must be nonblank and fit in a single argument
-  (up to 131,063 token bytes plus the option prefix and terminating NUL).
-- The pool data is written in one transaction. Checkout markers live in
-  separate files. Repeat the same import after an interruption. The file's
-  SHA-256 digest prevents recreating a reservation that was already imported.
-  The source file and Git branches remain untouched.
+1. Finish all bookings and resolve pending operations with the Python
+   client. **Stop all legacy writers** and back up the final JSON file.
+2. Preview the final file again. A first import needs a target repository
+   without bookings or history. Outstanding source reservations block
+   cutover because they have no verified Git Inn session.
+3. Confirm the old writers have stopped with the command below. It checks
+   the file again, initializes the pool and registers rooms as needed.
+   Choose the correct base, remote and sync policy for a new repository.
+
+```sh
+git inn --pool /work/team pool import /work/old/repo-pool.json \
+  --root /work/old --repo backend --legacy-stopped
+git inn --pool /work/team doctor
+git inn --pool /work/team status --details
+git inn --pool /work/team history --details --include-heartbeats
+```
+
+Review results privately before booking. Use only Git Inn for these clones
+from now on. Owners, tasks and timestamps survive. Original identifiers,
+extra event fields and metadata stay private. History uses fresh public IDs.
+Pool data commits in one transaction. Markers live in separate files.
+After an interruption, confirm all processes have stopped and repeat the
+cutover with identical bytes. The SHA-256 digest prevents duplicate history
+while the client finishes markers. The JSON file and Git branches stay intact.
 
 ## Storage and concurrency
 
@@ -809,7 +850,7 @@ Older clients cannot read the upgraded database.
 The current user must own the data directory and its mode must be `0700`.
 Each clone's `.git/repo-pool-bend.db` binds it to a pool and acts as its SQLite
 lock. If registration stops, repeat the same
-`checkout add` after confirming the path, name and pool. An empty marker
+`pool register` after confirming the path, name and pool. An empty marker
 reports `binding_incomplete`. A conflicting binding reports `binding_changed`.
 A temporarily locked marker may report `busy`. Check the active operation
 before retrying. Leave the marker in place so the lock remains effective.
@@ -889,10 +930,9 @@ Run `make check-return-locks CLI=./bin/git-inn` after `make build` to
 [measure returns](../tests/return-locks.sh) in two disposable clones with
 `--sync none`. One Linux run measured 22 ms for an uncontended `leave`,
 73 ms when the fixture cleared the lock at the first recheck and 511 ms
-when it persisted. For `release` the same cases took 21, 67 and 495 ms.
+when it persisted.
 With the CI JavaScript launcher (`CLI=./tests/git-inn` after emitting
-`bin/source.js`), they took 174, 269 and 703 ms for `leave` and 215, 253
-and 632 ms for `release`. These samples include startup and the test
+`bin/source.js`), they took 174, 269 and 703 ms for `leave`. These samples include startup and the test
 barrier. The 500 ms window limits polling, so it leaves time for a brief
 lock to clear without adding a fixed delay to clean returns.
 

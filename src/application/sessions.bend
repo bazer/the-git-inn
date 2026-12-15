@@ -32,14 +32,13 @@ def apply(+db: U32, +name: String, +target: Return.Target, config: G.Config, id:
 
 def pending(+db: U32, name: String) -> C.TaskIO(String):
   do C.TaskIO<String>:
-    json : String <- L.output(db, name, False{})
-    C.abort(String, 4, "{\"error\":{\"code\":\"session_pending\",\"message\":\"Reservation retained. Inspect status and "
-      ++ "run git inn retry once the previous operation has stopped.\",\"details\":{\"reservation\":" ++ json ++ "}}}")
+    json : String <- L.output(db, name)
+    C.abort(String, 4, "{\"error\":{\"code\":\"session_pending\",\"message\":\"Reservation retained.\",\"details\":{\"reservation\":" ++ json ++ "}}}")
 
 def repeat_booking(db: U32, name: String, decision: M.Booking) -> C.TaskIO(String):
   match decision:
     case M.Reuse{}:
-      L.output(db, name, False{})
+      L.output(db, name)
     case M.Conflict{}:
       C.fail(String, 3, "session_conflict", "This session already has another task or repository. Resume it or choose another --session.")
     case M.Interrupted{_}:
@@ -47,7 +46,7 @@ def repeat_booking(db: U32, name: String, decision: M.Booking) -> C.TaskIO(Strin
     case _:
       B.stale(String)
 
-def execute(+db: U32, name: String, +target: Return.Target, config: G.Config, id: String, key: P.Credentials,
+def execute(+db: U32, name: String, +target: Return.Target, config: G.Config, id: String, +key: P.Credentials,
             before: P.State, expected: String, plan: M.Plan) -> C.TaskIO(String):
   match plan:
     case M.Denied{}:
@@ -72,7 +71,7 @@ def execute(+db: U32, name: String, +target: Return.Target, config: G.Config, id
         ref : Git.Output <- Git.git(Return.location(target), ["symbolic-ref", "--quiet", "HEAD"])
         branch : String = String.drop(Git.line(ref), 11n)
         json : String <- apply(db, name, target, config, id, key, S.Heartbeat{}, before)
-        D.scalar(db, "SELECT json_set(?, '$.branch', nullif(?,''))", [json, branch])
+        D.scalar(db, "SELECT json_set(?1, '$.branch', CASE WHEN instr(?2,?3)>0 THEN '[private]' ELSE nullif(?2,'') END)", [json, branch, P.token(key)])
 
 def proceed(db: U32, name: String, target: Return.Target, config: G.Config, id: String, key: P.Credentials,
             before: P.State, caller: M.SessionKey, s: M.Snapshot, repo: String, action: Action) -> C.TaskIO(String):
@@ -107,12 +106,12 @@ def locked(+db: U32, +target: Return.Target, checkout: R.Checkout, +id: String, 
 def gated(db: U32, name: String, path: String, gate: R.Gate, action: C.TaskIO(String)) -> C.TaskIO(String):
   match gate:
     case R.Refused{reason}:
-      Recovery.guard(String, db, name, path, True{}, (do C.TaskIO<String>:
+      Recovery.guard(String, db, name, path, (do C.TaskIO<String>:
         ignored : S.Attempt <- S.unavailable(False{}, reason)
         S.exhausted()
       ))
     case R.Opened{+handle}:
-      C.finally(String, Recovery.guard(String, db, name, path, True{}, action), C.finally(Unit, D.exec(handle, "ROLLBACK"), D.close(handle)))
+      C.finally(String, Recovery.guard(String, db, name, path, action), C.finally(Unit, D.exec(handle, "ROLLBACK"), D.close(handle)))
 
 def location(checkout: R.Checkout) -> String:
   R.Checkout{_, path, _} = checkout
@@ -164,7 +163,7 @@ def book_or_repeat(+db: U32, +session: String, repo: String, +task: String, bind
         B.require_search(db, session, selected, task)
         +id : String <- D.random_id()
         token : String <- D.random_id()
-        S.request(db, "auto", selected, "", P.Credentials{session, token}, S.Book{id, task, selected})
+        S.request(db, selected, P.Credentials{session, token}, S.Book{id, task, selected})
     case saved:
       existing(db, repo, Repeat{task}, saved)
 

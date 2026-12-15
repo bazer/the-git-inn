@@ -50,6 +50,8 @@ cp -a -- "$REPO_POOL" backup
 
 use_build "$cli" "$version" "$revision"
 events | cmp before -
+git inn pool | jq -e '.repositories | length==1 and .[0].name=="demo" and
+    .[0].sync_mode=="on-book" and (.[0].rooms | length)==1' >/dev/null
 check_booking
 events >after
 jq -e --slurpfile orig before 'length > ($orig[0]|length) and .[:($orig[0]|length)]==$orig[0]' after >/dev/null

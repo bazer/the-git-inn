@@ -21,25 +21,34 @@ def options(text):
     return set(re.findall(r"--[a-z][a-z-]*|-h\b", text))
 
 
-parser = (root / "src/cli/args.bend").read_text()
-for name, variable in [("flag", "flags"), ("takes_value", "values")]:
-    body = parser.split(f"def {name}(", 1)[1].split("\ndef ", 1)[0]
-    table = helper.read_text().split(f"{variable}='", 1)[1].split("'", 1)[0]
+catalog = (root / "src/cli/catalog.bend").read_text()
+for name in ["flags", "values"]:
+    body = catalog.split(f"def {name}(", 1)[1].split("\ndef ", 1)[0]
+    table = helper.read_text().split(f"{name}='", 1)[1].split("'", 1)[0]
     assert set(table.split()) == options(body), name
+
+
+def mode(kind, *words):
+    data = b"".join(word.encode() + b"\0" for word in words)
+    return set(subprocess.check_output(["/bin/bash", "-p", helper, kind], input=data).decode().splitlines())
+
 
 help_text = Path("help").read_text()
 commands = set(re.findall(r"^  ([a-z][-a-z]*)\b", help_text, flags=re.M))
-commands.update(re.findall(r" \| ([a-z][-a-z]*)\b", help_text))
 assert positional() == commands, positional() ^ commands
-available = candidates() | candidates("doctor", "--sandbox") | candidates("status", "--watch") | candidates("status", "--json")
+assert mode("empty") == {"book", "room", "resume", "leave", "status", "help"}
+assert mode("commands") == commands
+assert mode("empty", "book") == set()
+assert mode("options", "book") == {"--pool", "--json", "--repo", "--session"}
+assert positional("pool") == {"create", "expand", "register", "set-sync", "import"}
+assert positional("pool", "expand") == {"to"}
+assert positional("help") == commands - {"help"} | {"commands"}
+assert positional("help", "pool") == positional("pool")
+assert positional("maintenance") == {"remove"}
+assert "--legacy-stopped" in candidates("pool", "import", "file")
+assert "--dry-run" not in candidates("pool", "import", "file")
 selection = ("demo", "refs/heads/topic", "a" * 40)
 remove = ("maintenance", "remove")
-available |= candidates(*remove, *selection)
-assert options(help_text) <= available, options(help_text) - available
-for group in ("repo", "checkout", "maintenance"):
-    subcommands = set(re.findall(rf"(?:^  | \| ){group} ([a-z-]+)", help_text, flags=re.M))
-    assert positional(group) == subcommands, group
-
 assert candidates("maintenance") == {"remove", "--repo", "--pool", "--json"}
 assert candidates("maintenance", "--repo", "private") == {"--pool", "--json"}
 assert not candidates(*remove, "--repo", "private", *selection)
@@ -59,29 +68,29 @@ for prefix in (remove, (*remove, "other", "refs/heads/test", "b" * 64)):
 assert positional("--path") == {"room"}
 assert not candidates("--path").intersection({"-h", "--help", "--version"})
 assert not candidates("--path", "--version")
-assert candidates("room") == {"--pool", "--repo", "--session", "--json", "--path"}
+assert candidates("room") == {"--pool", "--session", "--json", "--path"}
 for mode in ("--path", "--json"):
-    assert candidates("room", mode) == {"--pool", "--repo", "--session"}
+    assert candidates("room", mode) == {"--pool", "--session"}
 assert not candidates("room", "--json", "--path")
 
-policies = {"both", "none", "on-claim", "ff-only"}
-assert positional("repo", "--pool", "a b", "set-sync", "demo") == policies
-assert candidates("repo", "add", "demo", "--sync") == policies
-assert candidates("setup", "--sync") == policies
+policies = {"both", "none", "on-book"}
+assert positional("pool", "--pool", "a b", "set-sync") == policies
+assert candidates("pool", "register", "demo", "--sync") == policies
+assert candidates("pool", "create", "--sync") == policies
 assert candidates("history", "--color") == {"auto", "always", "never"}
-assert candidates("recover", "demo", "--action") == {"claim", "release"}
+assert not candidates("recover", "demo", "--action")
 assert candidates("--version") == {"--details"}
 assert positional("--session", "private") == {"resume", "leave", "book", "retry", "room", "doctor"}
 assert "--probe-remote" in candidates("doctor", "--sandbox")
 assert "--interval" in candidates("status", "--watch")
-assert "--show-tokens" in candidates("status", "--json")
-assert "--prefer" in candidates("claim", "auto")
-assert "--token" in candidates("claim", "demo")
+assert "--show-tokens" not in candidates("status", "--json")
+assert "--prefer" not in candidates("claim", "auto")
+assert "--token" not in candidates("claim", "demo")
 
 for line, forbidden in [
     ("status --json", "--json --table --watch --interval"),
     ("history --watch", "--table --json --fast"),
-    ("expand --table", "--json"),
+    ("pool expand to 4 --table", "--json"),
     ("status --fast --json", "--show-tokens"),
     ("doctor", "--session --probe-remote"),
     ("instructions", "--json"),
@@ -96,7 +105,7 @@ for line in [
     "book --session", "heartbeat demo --token", "book --session=a", "book --token=private",
     "status --json --table", "history --watch --table", "import file --dry-run --legacy-stopped",
     "repo list --sync", "status --json --json", "book task extra", "repo set-sync demo invalid",
-    "setup --sync invalid", "status --color sometimes", "recover demo --action resume",
+    "pool create --sync invalid", "status --color sometimes", "recover demo --action resume",
 ]:
     assert not candidates(*line.split()), line
-assert not candidates("setup", "--sync", "both on-claim")
+assert not candidates("pool", "create", "--sync", "both on-book")

@@ -278,7 +278,7 @@ def saved_stops_search(state, entry):
   {==}
 
 law public_status:
-  {View.token_column(View.status(False{})) == "" : String}
+  {View.token_column(View.status()) == "" : String}
 
 def public_status():
   {==}

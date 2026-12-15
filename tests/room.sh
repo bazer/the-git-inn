@@ -16,7 +16,7 @@ room_error() {
     expect_error "$@"
 }
 
-"$cli" -h | grep -F 'room [--session NAME] [--repo REPO] [--path|--json]' >/dev/null
+"$cli" help room | grep -F -- '--path' >/dev/null
 path_error 2 usage room --json
 expect_error 2 usage --path room
 path_error 2 usage room --path
@@ -27,20 +27,20 @@ path_error 2 usage status
 path_error 2 usage
 
 repository seed
-"$cli" init >/dev/null
-"$cli" repo add backend --remote upstream --sync none >/dev/null
 second="café 雪 checkout "
 git clone -qo upstream seed c1
 git clone -qo upstream seed "$second"
-"$cli" checkout add backend c1 >/dev/null
-"$cli" checkout add backend "$second" --name c2 >/dev/null
+register_room c1 --repo backend --remote upstream --sync none
+register_room "$second" --name c2
 sql 'ALTER TABLE settings DROP COLUMN time_zone; PRAGMA user_version=3'
 room_error 3 no_session room
 [[ $(sql 'PRAGMA user_version') == 3 ]]
 [[ $(sql "SELECT count(*) FROM sqlite_master WHERE name='sessions'") == 0 ]]
 [[ $(sql "SELECT count(*) FROM pragma_table_info('settings') WHERE name='time_zone'") == 0 ]]
 CODEX_THREAD_ID= room_error 2 usage room
-room_error 2 usage room --show-tokens
+room_error 2 usage room list
+room_error 2 usage room add
+[[ $(sql "PRAGMA user_version") == 3 ]]
 "$cli" book first >/dev/null
 "$cli" book second --session other >/dev/null
 git -C c1 switch -qc feature/one
@@ -57,7 +57,7 @@ checkout_snapshot >checkouts
 before=$(sql .dump | sha256sum)
 (cd pool && unset REPO_POOL && GIT_TRACE="$tmp/trace" "$cli" room --path) >result
 printf '%s\n' "$tmp/c1" | cmp - result
-(cd c1 && unset REPO_POOL && GIT_TRACE="$tmp/trace" "$cli" --path room --session other --repo backend) >result
+(cd c1 && unset REPO_POOL && GIT_TRACE="$tmp/trace" "$cli" room --path --session other) >result
 printf '%s\n' "$tmp/$second" | cmp - result
 [[ $(sql .dump | sha256sum) == "$before" ]]
 checkout_snapshot | cmp - checkouts
@@ -69,10 +69,14 @@ grep -q 'remote get-url' trace
 if grep -q 'git fetch' trace; then fail 'room fetched'; fi
 jq -e --arg dir "$tmp/c1" '.=={checkout:"c1",path:$dir,repository:"backend",
     branch:"feature/one",base:"main",state:"claimed"}' result >/dev/null
-(cd c1 && unset REPO_POOL && "$cli" room --session other --repo backend --json) >result
+(cd c1 && unset REPO_POOL && "$cli" room --session other --json) >result
 jq -e --arg dir "$tmp/$second" '.checkout=="c2" and .path==$dir and .repository=="backend" and .branch==null' result >/dev/null
 room_error 3 no_session room --session missing
-room_error 3 session_conflict room --repo wrong
+room_error 2 usage room --repo wrong
+if dir=$("$cli" room --path --session missing 2>err) && cd -- "$dir"; then
+    fail "missing session changed directory"
+fi
+[[ -z $dir && $PWD == "$tmp" ]]
 [[ $(sql .dump | sha256sum) == "$before" ]]
 echo 'PASS read-only room discovery and selection across two active bookings'
 
@@ -147,8 +151,7 @@ echo 'PASS a binding lost during Git inspection suppresses the result'
 
 # A synchronized repository binds to the effective fetch URL at registration.
 git clone -qo upstream seed bound
-"$cli" repo add tracked --remote upstream >/dev/null
-"$cli" checkout add tracked bound >/dev/null
+register_room bound --repo tracked --remote upstream
 export CODEX_THREAD_ID=tracked-session
 "$cli" book third --repo tracked >/dev/null
 before=$(sql .dump | sha256sum)
@@ -197,9 +200,7 @@ room_error 4 binding_invalid room
 git clone -qo upstream seed bound
 room_error 4 binding_invalid room
 [[ ! -e bound/.git/repo-pool-bend.db ]]
-"$cli" --pool foreign init >/dev/null
-"$cli" --pool foreign repo add tracked --remote upstream >/dev/null
-"$cli" --pool foreign checkout add tracked bound >/dev/null
+"$cli" --pool foreign pool register bound --repo tracked --remote upstream >/dev/null
 room_error 4 binding_invalid room
 [[ $(sql .dump | sha256sum) == "$before" ]]
 echo 'PASS missing checkout and replacement with absent or foreign marker rejected'

@@ -29,7 +29,11 @@ details=$(git inn --version --details)
 direct_help=$(git-inn --help)
 via_git_help=$(git inn -h)
 [[ -n $direct_help && $via_git_help == "$direct_help" ]]
-git inn init --name installed >/dev/null
-mkdir sub
-(cd sub && git inn doctor --json) | jq -e '.healthy' >/dev/null
+git clone -q --bare . server.git
+git inn --pool "$tmp/pool" pool create "$tmp/server.git" --name installed --time-zone Europe/Madrid >/dev/null
+mkdir pool/sub
+(cd pool/sub && git inn pool) | jq -e --arg root "$tmp/pool" '
+    .name=="installed" and .root==$root and .time_zone=="Europe/Madrid" and
+    (.repositories | length)==1 and (.repositories[0].rooms | length)==1' >/dev/null
+(cd pool/sub && git inn doctor --json) | jq -e '.healthy' >/dev/null
 echo 'PASS staged installation, standalone CLI and git inn outside the project'

@@ -361,7 +361,7 @@ with tempfile.TemporaryDirectory(prefix="git inn mcp ") as tmp:
     run("git", "init", "-qb", "main", "seed")
     run("git", "-C", "seed", "commit", "-qm", "seed", "--allow-empty")
     run("git", "clone", "-q", "--bare", "seed", "server.git")
-    run(CLI, "--pool", pool, "setup", root / "server.git", "--repo", "backend", "--rooms", "2")
+    run(CLI, "--pool", pool, "pool", "create", root / "server.git", "2", "--repo", "backend")
     db = sqlite3.connect(pool / ".repo-pool-bend/pool.db")
     try:
         exercise()

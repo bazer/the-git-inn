@@ -13,9 +13,9 @@ def idle(+db: U32, +repo: String) -> C.TaskIO(Unit):
     table : String <- D.scalar(db, "SELECT name FROM sqlite_master WHERE type='table' AND name='pending_rooms'", [])
     pending : String <- Bool.pick(C.TaskIO(String), String.is_empty(table), C.TaskIO.pure(String, ""),
       D.scalar(db, "SELECT 'yes' FROM pending_rooms WHERE repository=? LIMIT 1", [repo]))
-    C.require(String.is_empty(pending), 3, "repo_busy", "Finish interrupted setup or expansion before changing policy.")
+    C.require(String.is_empty(pending), 3, "repo_busy", "Finish interrupted creation or expansion before changing policy.")
     held : String <- D.scalar(db, "SELECT 'yes' FROM leases l JOIN checkouts c ON c.name=l.checkout WHERE c.repository=? LIMIT 1", [repo])
-    C.require(String.is_empty(held), 3, "repo_busy", "Return all reservations in this repository first. Inspect status and recover pending operations.")
+    C.require(String.is_empty(held), 3, "repo_busy", "Return all reservations in this repository first. Inspect git inn status and finish pending operations with git inn retry.")
 
 # Include the exact room set so concurrent registration or import invalidates
 # validation. Version 1 has neither synchronization nor a remote binding.
@@ -30,7 +30,7 @@ def save(+db: U32, +repo: String, before: String, +mode: String, +dry: Bool, rep
   do C.TaskIO<String>:
     D.exec(db, Bool.pick(String, dry, "BEGIN", "BEGIN IMMEDIATE"))
     current : String <- snapshot(db, repo)
-    C.require(String.eq(current, before), 3, "repo_changed", "Repository or rooms changed. Review repo list and preview again.")
+    C.require(String.eq(current, before), 3, "repo_changed", "Repository or rooms changed. Review git inn pool and preview again.")
     idle(db, repo)
     Bool.pick(C.TaskIO(Unit), dry, C.TaskIO.pure(Unit, Unit{}), (do C.TaskIO<Unit>:
       v : String <- Schema.version(db)
@@ -38,7 +38,7 @@ def save(+db: U32, +repo: String, before: String, +mode: String, +dry: Bool, rep
       D.execute(db, "UPDATE repositories SET sync_mode=? WHERE name=?", [mode, repo])
       # A trigger can ignore the write or replace its result without a SQL error.
       saved : String <- D.scalar(db, "SELECT 'yes' FROM repositories WHERE name=? AND sync_mode=? AND changes()=1", [repo, mode])
-      C.require(String.eq(saved, "yes"), 1, "policy_not_saved", "Could not verify the new policy. Inspect repo list before retrying.")
+      C.require(String.eq(saved, "yes"), 1, "policy_not_saved", "Could not verify the new policy. Inspect git inn pool before retrying.")
     ))
     D.exec(db, "COMMIT")
     return report
@@ -87,9 +87,9 @@ def change(+db: U32, +repo: String, +before: String, +mode: String, dry: Bool, r
     idle(db, repo)
     +enabled : Bool = Bool.not(String.eq(mode, "none"))
     +identity : String <- D.scalar(db, "SELECT ?->>2", [before])
-    +names : +List<String> <- R.candidates(db, repo, "")
+    +names : +List<String> <- R.candidates(db, repo)
     C.require(Bool.not(enabled) || Bool.not(String.is_empty(identity) || List.is_empty(&2, String, names)),
-      2, "source_unbound", "No verifiable source. Restore the original bound rooms or use setup with a new repository and independent clones.")
+      2, "source_unbound", "No verifiable source. Restore the original bound rooms or use pool create with a new repository and independent clones.")
     remote : String <- D.scalar(db, "SELECT ?->>1", [before])
     base : String <- D.scalar(db, "SELECT ?->>3", [before])
     pool : String <- R.pool_id(db)
@@ -102,12 +102,5 @@ def run(+db: U32, +repo: String, +mode: String, +dry: Bool) -> C.TaskIO(String):
     +old : String <- D.scalar(db, "SELECT ?->>0", [before])
     +same : Bool = String.eq(old, mode) || (C.contains(["both", "ff-only"], old) && C.contains(["both", "ff-only"], mode))
     +report : String <- D.scalar(db, "SELECT json_object('repository',?,'old_sync',?,'new_sync',?,'dry_run',json(?),'changed',json(?))",
-      [repo, old, Bool.pick(String, same, old, mode), Bool.pick(String, dry, "true", "false"), Bool.pick(String, dry || same, "false", "true")])
+      [repo, Rooms.public_mode(old), Rooms.public_mode(mode), Bool.pick(String, dry, "true", "false"), Bool.pick(String, dry || same, "false", "true")])
     Bool.pick(C.TaskIO(String), same, C.TaskIO.pure(String, report), change(db, repo, before, mode, dry, report))
-
-def set_sync(+db: U32, +repo: String, +mode: String, dry: Bool) -> C.TaskIO(String):
-  do C.TaskIO<String>:
-    C.name(repo)
-    C.usage(C.contains(["both", "ff-only", "on-claim", "none"], mode), "Choose both, ff-only, on-claim or none.")
-    root : String <- D.scalar(db, "SELECT root FROM settings", [])
-    Rooms.serialized(root, run(db, repo, mode, dry))

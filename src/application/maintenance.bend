@@ -219,7 +219,7 @@ def run(+db: U32, repo: String, json: Bool) -> C.TaskIO(String):
     # Reject even a booking that completed and returned during this read.
     before : String <- D.scalar(db, "SELECT CAST(data_version AS TEXT) FROM pragma_data_version", [])
     D.exec(db, "BEGIN")
-    names : +List<String> <- R.candidates(db, repo, "")
+    names : +List<String> <- R.candidates(db, repo)
     table : String <- D.scalar(db, "SELECT name FROM sqlite_master WHERE name='sessions'", [])
     binding : String = Bool.pick(String, String.is_empty(table), "",
       "WHEN EXISTS(SELECT 1 FROM sessions WHERE checkout=?1) THEN 'binding_without_lease'")

@@ -139,6 +139,11 @@ check-mcp: build
 	$(MAKE) build-mcp
 	python3 tests/mcp.py
 
-.PHONY: check-completions
-check-completions:
+.PHONY: check-completions check-vocabulary
+check-vocabulary:
+	mkdir -p bin
+	$(BEND) scripts/completion-vocabulary.bend >bin/completion-vocabulary
+	sed -n '/^# BEGIN GENERATED$$/,/^# END GENERATED$$/{ /^#/!p; }' completions/candidates.bash | cmp - bin/completion-vocabulary
+
+check-completions: check-vocabulary
 	bash tests/completions.sh "$(CLI)"

@@ -1,12 +1,13 @@
-# Proposed Stage 11 CLI
+# Stage 11 CLI
 
-This is the interface proposed in the [Stage 11 plan](../PLAN.md).
-For the commands in 0.7.0, use the [current guide](guide.md).
+The [Stage 11 plan](../PLAN.md) explains the command structure. The
+[user guide](guide.md) covers the source CLI. For a published 0.7.0
+binary, use the [0.7.0 guide](https://github.com/bazer/the-git-inn/blob/v0.7.0/docs/guide.md).
 
 ## Short help
 
-Show this screen for `git inn`, `git inn -h` and `git inn help`.
-It should fit an 80×24 terminal without scrolling.
+`git inn`, `git inn -h` and `git inn help` show the same screen.
+It fits an 80×24 terminal without scrolling.
 
 ```text
 The Git Inn — A Bend & Breakfast for Git clones.
@@ -79,26 +80,29 @@ even if a clone is missing. Booking a room never changes that inventory.
 
 ## Everyday use
 
-Keep the common case in command help. For example, `git inn book -h`
-should explain when the user needs a repository or a session.
+Run `git inn book -h` for examples and the options that apply when booking.
 
 ```text
-git inn book "TASK" [--repo NAME] [--session NAME] [--json]
+git inn book TASK
 
-Book a clean room for this session.
+Book a clean room
 Repeat the same task after a lost reply to get the same room.
+Choose --repo NAME when the pool has several repositories.
+Use a distinct --session NAME for each worker outside a Codex thread.
 
   git inn book "Fix login"
   git inn book "Fix login" --repo api
 
-  --repo NAME      Choose a repository when the pool has several
-  --session NAME   Give this worker a stable name outside a Codex thread
-  --json           Print a structured result
+  --pool PATH           Select the pool instead of using REPO_POOL or discovery
+  --repo NAME           Select a repository
+  --session NAME        Override CODEX_THREAD_ID and GIT_INN_SESSION
+  --json                Print a structured result
 ```
 
 After booking, use the saved repository. `room` verifies the booking
 without refreshing it. `resume` refreshes it. Show the absolute path on
-its own line when safe, so a person can use an ordinary `cd`.
+its own line when safe, so a person can use an ordinary `cd`. The table
+below shows a selection of the columns available on wider terminals.
 
 ```text
 $ git inn room
@@ -106,16 +110,18 @@ repo-0  api  fix/login
 /work/team/repo-0
 
 $ git inn status
-Room    Repo  State    Task
-repo-0  api   booked   Fix login
-repo-1  api   free
-repo-2  web   blocked  Update menu
+  Room        Repo      State        Task / note
+  repo-0      api       claimed      Fix login
+  repo-1      api       free         -
+  repo-2      web       blocked      dirty_checkout
 
 $ git inn status repo-2
-repo-2  web  blocked during return
-Uncommitted changes in menu.html. The room is still booked.
-The owner should save the work on a task branch, then run git inn retry
-once the previous return and Git processes have stopped.
+repo-2  web  blocked  docs/menu
+/work/team/repo-2
+Task  Update menu
+Reason  dirty checkout
+ M menu.html
+The room is still booked. Resolve the cause and confirm Git has stopped before the owner runs git inn retry.
 ```
 
 A missing booking never falls back to another room. For scripts,
@@ -155,7 +161,7 @@ $ git inn maintenance remove
 1   repo-0  fix/login      9f43e12
 2   repo-2  docs/menu      3c7895a
 
-Select branches (Enter to cancel) > 1
+Select branches by number (Enter to cancel) > 1
 
 repo-0  fix/login  9f43e12a6c58eabce904b8b66391a8a33f7b50c6
 Remove this local branch and its reflog? [y/N] y
@@ -198,8 +204,8 @@ Never infer approval from a pipe.
 Keep `pool import` available for users of the Python Repo Pool tool.
 Accept its version 1 `repo-pool.json` directly. The file contains a
 `leases` object and may include a `history` array and extra metadata.
-See the [0.7.0 importer](guide.md#importing-legacy-json) for the existing
-format and the separate .NET storage format.
+See the [import guide](guide.md#importing-legacy-json) for supported fields
+and the separate .NET storage format.
 
 ```sh
 git inn --pool ./team pool import ./old/repo-pool.json --root ./old --repo api
@@ -243,7 +249,7 @@ options off the first screen.
 | Where | Options and defaults |
 | --- | --- |
 | Select a pool | `--pool PATH` overrides `REPO_POOL` and local discovery. |
-| Personal commands | `--session NAME` overrides `CODEX_THREAD_ID`. Use one stable identity per worker. |
+| Personal commands | Use `--session NAME`, then `CODEX_THREAD_ID`, then `GIT_INN_SESSION` in order of precedence. Keep a distinct identity per worker. |
 | `book` | `--repo NAME` chooses among multiple repositories. Subsequent commands use the booking. |
 | `room` | `--path` and `--json` are mutually exclusive. |
 | `status`, `history` | `--repo NAME`, `--details`, `--table`, `--json`, `--watch` with optional `--interval SECONDS` (default 3). Choose one of table, JSON or watch mode. |

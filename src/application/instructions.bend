@@ -12,9 +12,9 @@ def guide(+root: String, repo: String) -> String:
   +ticks = String.repeat("`", List.length(&2, String, String.split(root, '`')))
   +prefix = ticks ++ "git inn --pool " ++ quoted ++ " "
   "# Working with The Git Inn\n"
-  ++ "1. Keep the same `CODEX_THREAD_ID` across shells or add `--session NAME` to each command.\n"
+  ++ "1. Use one stable, unique session per worker across shells. Precedence is `--session NAME`, then `CODEX_THREAD_ID`, then `GIT_INN_SESSION`.\n"
   ++ "2. Run " ++ prefix ++ "book \"Describe the task\" --repo " ++ repo ++ ticks ++ " before editing or building.\n"
-  ++ "3. Work in the returned path on a task branch. Respect other sessions, even when their heartbeats are stale.\n"
+  ++ "3. Work in the returned path on a task branch. Check it with " ++ prefix ++ "room" ++ ticks ++ ". Stale bookings remain occupied.\n"
   ++ "4. Run " ++ prefix ++ "resume" ++ ticks ++ " in a fresh shell and periodically to refresh the heartbeat.\n"
   ++ "5. Save your work, check Git status, then run " ++ prefix ++ "leave" ++ ticks ++ " and confirm `free`.\n"
   ++ "6. If blocked or interrupted, confirm the previous process and its Git commands stopped, fix the cause and run "

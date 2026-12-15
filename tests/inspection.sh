@@ -5,14 +5,11 @@ source "$suite/fixture.sh"
 
 repository seed
 git clone -q --bare seed server.git
-"$cli" init >/dev/null
-"$cli" repo add demo >/dev/null
-"$cli" repo add extra >/dev/null
 for name in c5 c4 c3 c2 c1; do
     git clone -q server.git "$name"
     repo=demo
     if [[ $name == c5 ]]; then repo=extra; fi
-    "$cli" checkout add "$repo" "$name" >/dev/null
+    register_room "$name" --repo "$repo"
 done
 
 REAL_GIT=$(command -v git)
@@ -44,7 +41,8 @@ inspect() {
     MODE=$mode PATH="$tmp/probes:$PATH" "$cli" "$@" --json
 }
 
-token=$("$cli" claim c1 --task "Private lease" | jq -er .token)
+"$cli" book "Private lease" --repo demo >/dev/null
+token=$(sql 'SELECT token FROM leases')
 touch 'c3/change-π'
 mv c4 hidden
 for limit in 1 2 4; do
@@ -68,7 +66,7 @@ if [[ ${INN_TEST_INSPECTION_TIMEOUT:-} == 1 ]]; then
 fi
 mv hidden c4
 rm 'c3/change-π'
-"$cli" release c1 --token "$token" >/dev/null
+"$cli" leave >/dev/null
 echo 'PASS ordered status, details, filter, doctor, interrupted Git and redaction'
 
 # Change the tracking ref between reading its object name and verifying it.

@@ -23,9 +23,7 @@ check database_write untested
 repository seed
 git clone -q --bare seed server.git
 git clone -q server.git room
-"$cli" init >/dev/null
-"$cli" repo add demo >/dev/null
-"$cli" checkout add demo room >/dev/null
+"$cli" --pool "$REPO_POOL" pool register room --repo demo --sync on-book >/dev/null
 marker="$tmp/room/.git/repo-pool-bend.db"
 git -C room show-ref >refs
 sql '.dump' >before
@@ -55,8 +53,11 @@ diagnose 0
 for key in discovery database_write marker_write git git_local session flock; do check "$key" ok; done
 check remote untested
 [[ ! -e remote ]]
-"$cli" doctor --sandbox | grep -q 'room git_local ok'
-unset CODEX_THREAD_ID
+CLI="$cli" script -qec '"$CLI" doctor --sandbox' /dev/null >terminal
+grep -q "room git_local ok" terminal
+"$cli" doctor --sandbox | jq -e '
+    .healthy and any(.checks[]; .checkout=="room" and .capability=="git_local" and .status=="ok")' >/dev/null
+unset CODEX_THREAD_ID GIT_INN_SESSION
 diagnose 4
 check session unavailable
 diagnose 0 --session PRIVATE
