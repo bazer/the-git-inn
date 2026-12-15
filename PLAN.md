@@ -7,7 +7,8 @@ The first example should work in a regular terminal and in Codex.
 [Stage 11](docs/stage-11-plan.md) landed in [PR #78](https://github.com/bazer/the-git-inn/pull/78).
 Keep its [command structure](docs/stage-11-cli.md). Stage 12 applies the
 same distinction between personal bookings, live availability and pool
-configuration to the documentation.
+configuration to the documentation. Finish by publishing **The Git Inn
+0.8.0** with release notes covering both stages.
 
 ## Starting point
 
@@ -26,9 +27,10 @@ need a continuous path from choosing a build to returning their first room.
 ### 12A — Match installation and examples to the build
 
 - Separate the published binary and its [tagged guide](https://github.com/bazer/the-git-inn/blob/v0.7.0/docs/guide.md)
-  from the source build and its examples. Give the next development build
-  a distinct [version](VERSION). Show how to check the selected executable,
-  `git inn --version --details` and `git inn -h` when versions overlap.
+  from the source build and its examples. Set [VERSION](VERSION) to
+  `0.8.0` for the candidate. Identify development builds by commit with
+  `git inn --version --details` and check available commands with `git inn -h`.
+  Keep the 0.7.0 install path available while 0.8.0 is in development.
 - Update the [mise instructions](docs/releases.md#install-with-mise) that
   still select 0.6.0 and describe 0.7.0 as upcoming. Keep explicit old
   versions for upgrade and rollback tests. Use `pool create` in the
@@ -157,6 +159,41 @@ Record the tested build and verify the following outcomes.
 2. A worker can resume in a fresh shell, encounter a blocked return,
    save the work and finish the return with `retry`.
 3. Both rooms end up free and the task commits remain on their branches.
+
+### 12H — Publish 0.8.0 with release notes
+
+Review the changes since `v0.7.0` and include `docs/releases/v0.8.0.md`
+in the release commit. Use the same notes on GitHub. Lead with the
+breaking CLI changes and show how to update a 0.7.0 script.
+
+- Map removed commands and options to the new workflow. Show how
+  `setup SOURCE --rooms N` becomes `pool create SOURCE N` and how
+  session commands replace manual tokens. Explain `room`, `status` and `pool`.
+- Highlight interactive branch removal, Python JSON import, the new
+  `on-book` default for new repositories and the revised quick start.
+  Explain which settings existing pools retain.
+- Cover installation, verification and rollback. Have users finish
+  bookings with the original client and back up the stopped pool and
+  clones before upgrading. Include 0.8.0 installation steps in the tagged
+  guide and link to that version from the notes.
+
+Follow the [release checklist](docs/releases.md#prepare-a-release).
+
+1. Extend the [upgrade rehearsal](tests/upgrade-060.sh) to cover the
+   checksum-verified 0.7.0 binary and the packaged candidate. Verify
+   history, sync settings and unpublished commits through an upgrade,
+   binary rollback and a full restore.
+2. Run the full checks below in a clean checkout and repeat the 12G pilot
+   with the packaged build. Record the full commit ID, green CI results
+   and checksum. Obtain approval to tag that exact commit as `v0.8.0`.
+3. Create the approved tag and run
+   [Publish Linux release](.github/workflows/release.yml) on it.
+   Verify the published notes and download `git-inn-v0.8.0-linux-x86_64`
+   and `SHA256SUMS`. Check the digest, install into a fresh prefix, compare
+   the embedded commit with the tag and repeat the README walkthrough.
+4. Run `bash tests/mise.sh 0.7.0 0.8.0` to check the upgrade and switch
+   back. Make the verified release the default in the README and
+   installation guide. Record the release URL and results.
 
 ## Verification for each change
 

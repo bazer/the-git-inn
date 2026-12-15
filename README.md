@@ -183,7 +183,7 @@ claims, crashes and the terminal.
 - [0.7.0 release notes](docs/releases/v0.7.0.md) cover changes since 0.6.0
   and how to upgrade a pool.
 - [T3 Code](docs/t3.md) shows how to verify the booked clone before Git or PR actions.
-- [Stage 12](PLAN.md) covers documentation and onboarding.
+- [Stage 12](PLAN.md) covers documentation, onboarding and the planned 0.8.0 release.
   [Stage 11](docs/stage-11-plan.md) describes the [source CLI](docs/stage-11-cli.md) for booking,
   finding and returning rooms. [Stage 10](docs/stage-10-plan.md) covers pool
   maintenance, room returns, shell and T3 integration, upgrades and preparation
