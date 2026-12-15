@@ -44,6 +44,21 @@ git clone -q --bare seed local.git
 [[ -d local/repo-0/.git ]]
 echo 'PASS default destination and local-only setup'
 
+# Creation binds the source even with sync disabled. Manual local-only
+# registration leaves a configured remote optional for room lookup.
+git clone -q -o upstream -b main local.git offline
+"$cli" --pool "$tmp/offline-pool" pool register offline --repo backend --remote upstream --sync none >/dev/null
+"$cli" --pool "$tmp/offline-pool" book offline >/dev/null
+git -C offline remote remove upstream
+[[ $("$cli" --pool "$tmp/offline-pool" room --path) == "$tmp/offline" ]]
+"$cli" --pool "$tmp/offline-pool" leave >/dev/null
+"$cli" --pool "$tmp/local" book bound >/dev/null
+git -C local/repo-0 remote set-url origin "$tmp/server one.git"
+expect_error 4 remote_changed --pool "$tmp/local" room
+git -C local/repo-0 remote set-url origin "$tmp/local.git"
+"$cli" --pool "$tmp/local" leave >/dev/null
+echo 'PASS manual local-only rooms and source-bound rooms with sync disabled'
+
 # A new destination requires an explicit --pool. Failed validation and a
 # conflicting marker must not leave new groups or change the old settings.
 export REPO_POOL="$tmp/manual"
@@ -53,6 +68,13 @@ git clone -q -b main local.git second
 git clone -q -b main 'server one.git' different
 expect_error 2 pool_not_found pool register first --repo api
 expect_error 2 repo_required --pool "$REPO_POOL" pool register first
+expect_error 2 base_missing --pool "$REPO_POOL" pool register first --repo api --base-branch missing
+[[ ! -e $REPO_POOL ]]
+expect_error 2 remote_missing --pool "$REPO_POOL" pool register first --repo api --remote missing
+[[ ! -e $REPO_POOL ]]
+git -C first branch --unset-upstream main
+expect_error 4 upstream_invalid --pool "$REPO_POOL" pool register first --repo api
+git -C first branch -q --set-upstream-to origin/main main
 [[ ! -e $REPO_POOL && ! -e first/.git/repo-pool-bend.db ]]
 "$cli" --pool "$REPO_POOL" pool register first --repo api | jq -e '.name=="first" and .repository=="api"' >/dev/null
 "$cli" pool register second --name alias >/dev/null

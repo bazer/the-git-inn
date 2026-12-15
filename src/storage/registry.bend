@@ -102,30 +102,33 @@ def open(path: String) -> C.TaskIO(U32):
 # Merge only omitted options with saved settings. The write-side check below
 # repeats the comparison under the registry lock after Git validation.
 type Group is Data:
-  Group{base: String, remote: String, mode: String, identity: String, local_only: Bool}
+  Group{base: String, remote: String, mode: String, identity: String}
 
-def unpack_group(fields: List<String>) -> C.TaskIO(Group):
+def new_group(base: String, remote: String, mode: String) -> Group:
+  Group{C.nonempty(base, "main"), C.nonempty(remote, "origin"), C.nonempty(mode, "on-claim"), ""}
+
+def unpack_group(fields: List<String>, defaults: Group) -> C.TaskIO(Group):
   match fields:
-    case base <> remote <> mode <> identity <> local <> Nil{}:
-      C.TaskIO.pure(Group, Group{base, remote, mode, identity, String.eq(local, "yes")})
+    case Nil{}:
+      C.TaskIO.pure(Group, defaults)
+    case base <> remote <> mode <> identity <> "yes" <> Nil{}:
+      C.TaskIO.pure(Group, Group{base, remote, mode, identity})
     case _:
       C.fail(Group, 2, "repo_exists", "Different repository settings. Check git inn pool and omit conflicting options.")
 
-def group(+db: U32, +repo: String, base: String, remote: String, mode: String) -> C.TaskIO(Group):
+def group(+db: U32, repo: String, +base: String, +remote: String, +mode: String) -> C.TaskIO(Group):
   do C.TaskIO<Group>:
     v : String <- Schema.version(db)
     saved : String = Bool.pick(String, String.eq(v, "1"),
       "(SELECT name,base_branch,'origin' AS remote,'none' AS sync_mode,'' AS remote_identity FROM repositories)", "repositories")
-    fields : List<String> <- D.row(db, "SELECT coalesce(base_branch,nullif(?2,''),'main'),coalesce(remote,nullif(?3,''),'origin'),"
-      ++ "coalesce(sync_mode,nullif(?4,''),'on-claim'),coalesce(remote_identity,''),"
-      ++ "CASE WHEN sync_mode='none' AND remote_identity='' THEN 'yes' ELSE 'no' END "
-      ++ "FROM (SELECT ?1 AS repo) LEFT JOIN " ++ saved ++ " ON name=repo WHERE name IS NULL OR "
-      ++ "((?2='' OR base_branch=?2) AND (?3='' OR remote=?3) AND (?4='' OR sync_mode=?4 OR (sync_mode='ff-only' AND ?4='both')))",
-      [repo, base, remote, mode], 5n)
-    unpack_group(fields)
+    fields : List<String> <- D.row(db, "SELECT base_branch,remote,sync_mode,remote_identity,"
+      ++ "CASE WHEN (?2='' OR base_branch=?2) AND (?3='' OR remote=?3) "
+      ++ "AND (?4='' OR sync_mode=?4 OR (sync_mode='ff-only' AND ?4='both')) THEN 'yes' ELSE 'no' END "
+      ++ "FROM " ++ saved ++ " WHERE name=?1", [repo, base, remote, mode], 5n)
+    unpack_group(fields, new_group(base, remote, mode))
 
 def ensure_group(+db: U32, +repo: String, settings: Group) -> C.TaskIO(Unit):
-  Group{+base, +remote, +mode, _, _} = settings
+  Group{+base, +remote, +mode, _} = settings
   do C.TaskIO<Unit>:
     D.execute(db, "INSERT INTO repositories(name,base_branch,remote,sync_mode) VALUES(?,?,?,?) ON CONFLICT(name) DO NOTHING",
       [repo, base, remote, mode])

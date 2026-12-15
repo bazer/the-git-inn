@@ -53,7 +53,7 @@ def growth(db: U32, human: Bool, root: String, action: C.TaskIO(String)) -> C.Ta
     Expand.formatted(db, human, result)
 
 def create_rooms(db: U32, repo: String, root: String, url: String, n: Nat, settings: R.Group) -> C.TaskIO(String):
-  R.Group{base, remote, _, _, _} = settings
+  R.Group{base, remote, _, _} = settings
   Rooms.provision(db, repo, root, url, base, remote, n)
 
 def provision(+db: U32, +repo: String, root: String, url: String, n: Nat, +a: A.Args, mode: String) -> C.TaskIO(String):
@@ -109,36 +109,41 @@ def set_sync(+a: A.Args, path: String, value: String, human: Bool) -> C.TaskIO(S
         C.TaskIO.pure(String, result))
     ), D.close(db))
 
-def destination(+path: String, +explicit: Bool, named: Bool) -> C.TaskIO(U32):
-  do C.TaskIO<U32>:
-    +exists : Bool <- Git.test("-f", path ++ "/.repo-pool-bend/pool.db")
-    C.require(explicit || exists || String.is_empty(path), 2, "pool_not_found", "Use --pool PATH to create a pool with pool register.")
-    Bool.pick(C.TaskIO(U32), explicit && Bool.not(exists), (do C.TaskIO<U32>:
-      C.require(named, 2, "repo_required", "Supply --repo NAME for the first repository.")
-      initialized : String <- R.init(path, "", "")
-      R.open(path)
-    ), Discovery.locate(path, R.open))
-
 def validate(+path: String, settings: R.Group) -> C.TaskIO(String):
-  R.Group{+base, +remote, +mode, +expected, local_only} = settings
+  R.Group{+base, +remote, +mode, +expected} = settings
   do C.TaskIO<String>:
     head : Git.Output <- Git.git(path, ["rev-parse", "--verify", "refs/heads/" ++ base ++ "^{commit}"])
     C.require(Git.ok(head), 2, "base_missing", "Check the local base branch or specify --base-branch for a new repository.")
+    local_only : Bool = String.eq(mode, "none") && String.is_empty(expected)
     +id : String <- Remote.identity(path, Bool.pick(String, local_only, "", remote))
     C.require(String.eq(mode, "none") || Bool.not(String.is_empty(id)), 2, "remote_missing", "Check the fetch remote or specify --remote for a new repository.")
     C.require(String.is_empty(expected) || String.eq(expected, id), 2, "remote_mismatch", "Room has a different fetch remote. Check --repo and the clone.")
     Policy.validate(path, G.Config{base, remote, id}, Bool.not(String.eq(mode, "none")))
     return id
 
+def destination(+path: String, +explicit: Bool, named: Bool, dir: String, defaults: R.Group) -> C.TaskIO(U32):
+  do C.TaskIO<U32>:
+    +exists : Bool <- Git.test("-f", path ++ "/.repo-pool-bend/pool.db")
+    C.require(explicit || exists || String.is_empty(path), 2, "pool_not_found", "Use --pool PATH to create a pool with pool register.")
+    Bool.pick(C.TaskIO(U32), explicit && Bool.not(exists), (do C.TaskIO<U32>:
+      C.require(named, 2, "repo_required", "Supply --repo NAME for the first repository.")
+      # Validate before creating anything. Recheck against the actual registry
+      # after opening it in case another caller initialized it concurrently.
+      checked : String <- validate(dir, defaults)
+      initialized : String <- R.init(path, "", "")
+      R.open(path)
+    ), Discovery.locate(path, R.open))
+
 def register(+a: A.Args, path: String, raw: String, human: Bool) -> C.TaskIO(String):
   do C.TaskIO<String>:
-    mode : String <- options(a)
+    +mode : String <- options(a)
     +dir : String <- Git.canonical(raw)
     +name : String = C.nonempty(A.get(a, "--name"), Git.basename(dir))
     C.name(name)
     usable : Bool <- Git.independent(dir)
     C.usage(usable, "Supply the root of an independent Git clone.")
-    +db : U32 <- destination(path, A.has(a, "--pool"), A.has(a, "--repo"))
+    defaults : R.Group = R.new_group(A.get(a, "--base-branch"), A.get(a, "--remote"), mode)
+    +db : U32 <- destination(path, A.has(a, "--pool"), A.has(a, "--repo"), dir, defaults)
     C.finally(String, (do C.TaskIO<String>:
       +repo : String <- R.auto_repo(db, A.get(a, "--repo"))
       +settings : R.Group <- R.group(db, repo, A.get(a, "--base-branch"), A.get(a, "--remote"), mode)
