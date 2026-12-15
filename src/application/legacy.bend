@@ -1,4 +1,5 @@
 import Base
+import 0x8d5f1a30a3a3ca63c64b43b43f3bed41/os.bend as TtyOs
 import ./discovery.bend as Discovery
 import ./digest.bend as Digest
 import ../cli/args.bend as A
@@ -206,7 +207,27 @@ def inspect_source(+db: U32, +root: String, repo: String) -> C.TaskIO(Unit):
     prepare(db, root, remote, R.names(names))
     validate(db, repo)
 
-def plan(+db: U32, +repo: String, +root: String, +hash: String, +preview: Bool, prior: String) -> C.TaskIO(String):
+# Format only the public projection, before binding markers or committing.
+# Room names have passed C.name and reservation states are allowlisted.
+def report(db: U32, +summary: String, text: Bool) -> C.TaskIO(String):
+  match text:
+    case False{}:
+      C.TaskIO.pure(String, summary)
+    case True{}:
+      D.scalar(db, "WITH report(j) AS (VALUES(?)) SELECT CASE WHEN j->>'already_imported' THEN "
+        ++ "'Already imported. No changes.'||char(10)||'Rooms: '||(j->>'checkouts') "
+        ++ "ELSE CASE WHEN j->>'dry_run' THEN 'Import preview. No changes.' ELSE 'Import complete.' END "
+        ++ "||char(10)||'Rooms: '||coalesce((SELECT group_concat(value, ', ') FROM json_each(j,'$.rooms')), 'none') "
+        ++ "||char(10)||'Missing clones: '||coalesce((SELECT group_concat(value, ', ') FROM json_each(j,'$.missing')), 'none') "
+        ++ "||char(10)||'Active reservations: '||coalesce((SELECT group_concat((value->>'room')||' ('||(value->>'state')||')', ', ') "
+        ++ "FROM json_each(j,'$.reservations')), 'none') END "
+        ++ "||char(10)||'History events: '||(j->>'events')||char(10)||CASE "
+        ++ "WHEN j->>'already_imported' OR NOT (j->>'dry_run') THEN 'Check doctor, status and history before booking.' "
+        ++ "WHEN j->>'leases' THEN 'Finish all reservations with the Python client, then preview again.' "
+        ++ "ELSE 'Stop all Python writers, back up the final file and preview it again.'||char(10)"
+        ++ "||'Repeat with --legacy-stopped to import.' END FROM report", [summary])
+
+def plan(+db: U32, +repo: String, +root: String, +hash: String, +preview: Bool, text: Bool, prior: String) -> C.TaskIO(String):
   match prior:
     case "":
       do C.TaskIO<String>:
@@ -217,10 +238,11 @@ def plan(+db: U32, +repo: String, +root: String, +hash: String, +preview: Bool, 
           ++ "'reservations',json((SELECT json_group_array(json_object('room',name,'state',state) ORDER BY name) FROM old_leases)),"
           ++ "'leases',(SELECT count(*) FROM old_leases),'events',(SELECT count(*) FROM old_events),"
           ++ "'already_imported',json('false'),'dry_run',json(?))", [hash, Bool.pick(String, preview, "true", "false")])
+        out : String <- report(db, summary, text)
         Bool.pick(C.TaskIO(Unit), preview, C.TaskIO.pure(Unit, Unit{}), save(db, repo, root, hash))
-        return summary
+        return out
     case result:
-      C.TaskIO.pure(String, result)
+      report(db, result, text)
 
 def content(pair: File & Result<&1, &1, U32 & String, String>) -> C.TaskIO(String):
   (file, result) = pair
@@ -265,7 +287,8 @@ def run(+db: U32, +a: A.Args, +repo: String, +root: String, +doc: String, +previ
     +hash : String = Digest.sum(doc)
     prior : String <- Bool.pick(C.TaskIO(String), preview && C.contains(["1", "2"], version),
       C.TaskIO.pure(String, ""), previous(db, repo, root, hash, preview))
-    out : String <- plan(db, repo, root, hash, preview, prior)
+    tty : Bool <- C.lift(Bool, TtyOs.stdout_tty())
+    out : String <- plan(db, repo, root, hash, preview, tty && Bool.not(A.has(a, "--json")), prior)
     D.exec(db, "COMMIT")
     return out
 
@@ -291,6 +314,14 @@ def destination(+a: A.Args, +path: String, +repo: String, +root: String, +doc: S
           existing(a, path, repo, root, doc)
         ), C.TaskIO.pure(String, report))
 
+# A trailing slash makes test -L follow a directory link.
+def strip_slashes(reversed: String) -> String:
+  match reversed:
+    case SCon{'/', rest}:
+      strip_slashes(rest)
+    case other:
+      String.reverse(other)
+
 def import_pool(+a: A.Args, +path: String, +file: String) -> C.TaskIO(String):
   do C.TaskIO<String>:
     +repo : String <- A.required(a, "--repo")
@@ -301,7 +332,7 @@ def import_pool(+a: A.Args, +path: String, +file: String) -> C.TaskIO(String):
     Git.validate_branch(C.nonempty(A.get(a, "--base-branch"), "main"))
     C.usage(C.contains(["", "on-book", "both", "none"], A.get(a, "--sync")), "Use --sync on-book, both or none.")
     +raw : String <- A.required(a, "--root")
-    link : Bool <- Git.test("-L", raw)
+    link : Bool <- Git.test("-L", strip_slashes(String.reverse(raw)))
     +root : String <- Git.canonical(raw)
     dir : Bool <- Git.test("-d", root)
     regular : Bool <- Git.test("-f", file)

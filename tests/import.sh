@@ -2,6 +2,12 @@
 set -euo pipefail
 source "$(dirname "$0")/fixture.sh"
 
+terminal() {
+    local command
+    printf -v command '%q ' "$cli" "$@"
+    SHELL="$BASH" script -qec "$command" /dev/null </dev/null | tr -d '\r'
+}
+
 mkdir clones
 repository clones/c1
 repository clones/vMaster-2
@@ -31,6 +37,20 @@ jq -e '.dry_run and .checkouts==4 and .leases==2 and .events==2 and
     .rooms==["archive","c1","lost","vMaster-2"] and .missing==["archive","lost"] and
     .reservations==[{"room":"c1","state":"claimed"},{"room":"lost","state":"blocked"}]' preview >/dev/null
 ! grep -q secret preview || fail 'private identifier in preview'
+terminal "${new[@]}" pool.json "${options[@]}" --json | cmp preview -
+jq '.leases.c1.task="private\u001b[31m" | .history[0].owner="hidden"' original >unsafe.json
+terminal "${new[@]}" unsafe.json "${options[@]}" >report
+grep -Fxq 'Import preview. No changes.' report
+grep -Fxq 'Rooms: archive, c1, lost, vMaster-2' report
+grep -Fxq 'Missing clones: archive, lost' report
+grep -Fxq 'Active reservations: c1 (claimed), lost (blocked)' report
+grep -Fxq 'History events: 2' report
+grep -Fq 'Finish all reservations' report
+! grep -Eq $'secret|private|hidden|\033|[{}]' report || fail 'private data or control in terminal preview'
+ln -s clones linked
+for root in linked linked/ linked///; do
+    expect_error 2 usage "${new[@]}" pool.json --root "$root" --repo demo --sync none
+done
 [[ ! -e $REPO_POOL && ! -e clones/c1/.git/repo-pool-bend.db ]]
 mkdir vacant
 echo '{"version":1,"leases":{}}' >empty.json
@@ -130,7 +150,18 @@ before=$(git -C network/vMaster-api rev-parse HEAD)
 custom=(--pool "$tmp/custom" pool import empty.json --root network --repo api)
 expect_error 2 remote_missing "${custom[@]}" --legacy-stopped
 [[ ! -e custom && ! -e network/vMaster-api/.git/repo-pool-bend.db ]]
-"$cli" "${custom[@]}" --base-branch trunk --remote upstream --sync both --legacy-stopped >/dev/null
+settings=(--base-branch trunk --remote upstream --sync both)
+terminal "${custom[@]}" "${settings[@]}" >report
+grep -Fq 'Repeat with --legacy-stopped' report
+terminal "${custom[@]}" "${settings[@]}" --legacy-stopped >report
+grep -Fxq 'Import complete.' report
+grep -Fxq 'Rooms: vMaster-api' report
+grep -Fxq 'Missing clones: none' report
+grep -Fxq 'Active reservations: none' report
+grep -Fq 'doctor, status and history' report
+terminal "${custom[@]}" --legacy-stopped >report
+grep -Fxq 'Already imported. No changes.' report
+grep -Fxq 'History events: 0' report
 "$cli" "${custom[@]}" --legacy-stopped | jq -e '.already_imported' >/dev/null
 [[ $(sqlite3 custom/.repo-pool-bend/pool.db 'SELECT base_branch,remote,sync_mode FROM repositories') == 'trunk|upstream|both' ]]
 [[ $(git -C network/vMaster-api branch --show-current) == main && $(git -C network/vMaster-api rev-parse HEAD) == "$before" ]]
