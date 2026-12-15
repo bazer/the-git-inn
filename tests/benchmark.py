@@ -43,7 +43,9 @@ env.update(GIT_ALLOW_PROTOCOL="file", GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_
            GIT_COMMITTER_NAME="Fixture", GIT_COMMITTER_EMAIL="test@example.invalid",
            GIT_AUTHOR_DATE="2025-01-01T00:00:00Z", GIT_COMMITTER_DATE="2025-01-01T00:00:00Z",
            TERM="xterm-256color", NO_COLOR="1", DOTNET_CLI_TELEMETRY_OPTOUT="1",
-           REPO_POOL_OWNER="bench")
+           CODEX_THREAD_ID="bench")
+if args.reference:
+    env["REPO_POOL_OWNER"] = "bench"
 output = csv.writer(sys.stdout, lineterminator="\n")
 
 
@@ -169,11 +171,15 @@ def sample(task, trace):
                 "fast": ["status", "--fast", "--json"],
                 "history": ["history", "--owner", "user1", "--limit", "30", "--json"],
                 "watch": ["history", "--watch", "--interval", "10"],
-                "cycle": ["claim", "c000", "--task", "bench", "--json"]}
+                "cycle": (["claim", "c000", "--task", "bench", "--json"] if args.reference
+                          else ["book", "bench", "--json"])}
     times, rss, (children, _), data = measure(commands[task], trace, task == "watch")
     if task == "cycle":
-        token = json.loads(data)["token"]
-        tail, peak, (count, _), _ = measure(["release", "c000", "--token", token, "--json"], trace)
+        booking = json.loads(data)
+        assert booking["checkout"] == "c000"
+        finish = (["release", "c000", "--token", booking["token"], "--json"] if args.reference
+                  else ["leave", "--json"])
+        tail, peak, (count, _), _ = measure(finish, trace)
         times[0] += tail[0]
         rss = max(rss, peak)
         children += count
@@ -202,8 +208,9 @@ with tempfile.TemporaryDirectory(prefix="inn-bench-") as directory:
     run("git", "init", "-q", "-b", "main", "seed")
     run("git", "-C", "seed", "commit", "-q", "--allow-empty", "-m", "Fixture")
     run("git", "clone", "-q", "--bare", "seed", "remote.git")
-    run(setup, "--pool", env["REPO_POOL"], "init", "--name", "bench")
-    run(setup, "repo", "add", "demo")
+    if args.reference:
+        run(setup, "--pool", env["REPO_POOL"], "init", "--name", "bench")
+        run(setup, "repo", "add", "demo")
     size = events = 0
     if not args.inspection:
         benchmark("startup")
@@ -211,7 +218,11 @@ with tempfile.TemporaryDirectory(prefix="inn-bench-") as directory:
         for number in range(size, target):
             name = f"c{number:03}"
             run("git", "clone", "-q", str(root / "remote.git"), name)
-            run(setup, "checkout", "add", "demo", str(root / name))
+            if args.reference:
+                run(setup, "checkout", "add", "demo", str(root / name))
+            else:
+                run(setup, "--pool", env["REPO_POOL"], "pool", "register", str(root / name),
+                    "--repo", "demo", "--sync", "both")
         size = target
         if args.inspection:
             inspection()
