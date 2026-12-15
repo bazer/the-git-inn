@@ -132,13 +132,18 @@ def quickstart(readme, cli, revision):
         sys.exit("Missing or out-of-order README quickstart blocks")
     create, session, book, work, leave = [code.strip() for _, code in blocks]
     source = "https://github.com/bazer/the-git-inn.git"
-    example = "/work/team-pool/repo-0"
+    reply = re.search(r"^```text\nBooked (\S+) \(claimed\)\n(/[^\n]+)\n```$", readme, re.M)
+    if not reply or Path(reply[2]).name != reply[1]:
+        sys.exit("Expected README booking output with a matching room and path")
+    example = reply[2]
     if source not in create or example not in work:
         sys.exit("Update the quickstart URL or path substitution")
     for codex in (False, True):
         with tempfile.TemporaryDirectory() as tmp:
             env = dict(HOME=tmp, PATH=f"{tmp}/.local/bin:{os.environ['PATH']}",
                        GIT_CONFIG_NOSYSTEM="1", GIT_ALLOW_PROTOCOL="file", TERM="dumb")
+            if "BEND_LIBSQLITE" in os.environ:
+                env["BEND_LIBSQLITE"] = os.environ["BEND_LIBSQLITE"]
             if codex:
                 env["CODEX_THREAD_ID"] = str(uuid.uuid4())
             subprocess.run(["install", "-Dm755", cli, f"{tmp}/.local/bin/git-inn"], check=True)
