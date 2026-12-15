@@ -15,6 +15,7 @@ pool=$PWD
 for worker in red blue; do
     "$cli" book "$worker" --session "$worker" --json >"$tmp/$worker"
     dir=$(jq -er 'select(.state=="claimed") | .path' "$tmp/$worker")
+    [[ $("$cli" --pool "$pool" room --session "$worker" --path) == "$dir" ]]
     git -C "$dir" switch -qc "topic/$worker"
     git -C "$dir" commit -q --allow-empty -m "$worker"
 done
