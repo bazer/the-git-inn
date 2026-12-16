@@ -1,13 +1,12 @@
 # Install The Git Inn
 
-For the [current walkthrough](../README.md), [build from source](#build-from-source).
-The published 0.7.0 binary uses the [0.7.0 guide](https://github.com/bazer/the-git-inn/blob/v0.7.0/docs/guide.md).
-Install it [with mise](#install-with-mise) or [manually](#install-or-upgrade).
-For 0.8.0, use the source build until the v0.8.0 assets are available on
-[GitHub Releases](https://github.com/bazer/the-git-inn/releases).
+Install [The Git Inn 0.8.0](https://github.com/bazer/the-git-inn/releases/tag/v0.8.0)
+[with mise](#install-with-mise) or [manually](#install-or-upgrade).
+You can also [build from source](#build-from-source).
 
-Already using a pool? [Prepare for the upgrade](#upgrade-an-existing-pool)
-before replacing any executable.
+Already using a pool? Read the [breaking changes](releases/v0.8.0.md#moving-from-070)
+and [prepare for the upgrade](#upgrade-an-existing-pool) before replacing any
+executable. If you stay on 0.7.0, use its [matching guide](https://github.com/bazer/the-git-inn/blob/v0.7.0/docs/guide.md).
 
 ## Requirements
 
@@ -57,26 +56,24 @@ outside a project to set your account default. Use the full GitHub backend
 name and keep `bin=git-inn` so Git finds the command.
 
 ```sh
-mise use -g 'github:bazer/the-git-inn[bin=git-inn]@0.7.0'
+mise use -g 'github:bazer/the-git-inn[bin=git-inn]@0.8.0'
 mise which git-inn
 mise exec -- git inn --version --details
 ```
 
-Once 0.8.0 is published, select it with
-`mise use -g 'github:bazer/the-git-inn[bin=git-inn]@0.8.0'`.
-Repeat the 0.7.0 pin to switch back after checking schema compatibility.
+To switch back after checking schema compatibility, run
+`mise use -g 'github:bazer/the-git-inn[bin=git-inn]@0.7.0'`.
 Project settings and earlier entries on `PATH` can override the default.
 Use `mise exec --` in scripts without shell activation.
 
 ## Install or upgrade
 
-In an empty directory, select the published tag. For 0.8.0 use
-`tag=v0.8.0` once published. Stop if any command fails. The checksum
-detects corruption and depends on trusting the release page.
+Run these commands in an empty directory. Stop if any command fails.
+The checksum detects corruption and depends on trusting the release page.
 
 ```sh
 set -e
-tag=v0.7.0
+tag=v0.8.0
 asset="git-inn-$tag-linux-x86_64"
 url="https://github.com/bazer/the-git-inn/releases/download/$tag"
 curl -fLO "$url/$asset"
@@ -153,7 +150,7 @@ a fresh shell. Leave Git's own completion enabled.
    jobs. Update scripts before restarting them.
 3. [Verify the build](#identify-a-build) and follow the checks below.
    Versions 0.6.0, 0.7.0 and 0.8.0 support schema 5. Existing policies
-   stay in place. The candidate displays `on-claim` as `on-book` and
+   stay in place. The 0.8.0 client displays `on-claim` as `on-book` and
    `ff-only` as `both`. New repositories default to `on-book`.
    With `--sync none`, Git Inn skips fetching. The `room` command can
    still verify a bound remote.

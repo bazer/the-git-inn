@@ -14,9 +14,9 @@ Use each clone with only one pool manager.
 
 ## Get started
 
-[Build the 0.8.0 candidate from source](docs/installation.md#build-from-source)
-to follow this example. Using the published 0.7.0 binary?
-[Follow its guide](https://github.com/bazer/the-git-inn/blob/v0.7.0/docs/guide.md).
+[Install The Git Inn 0.8.0](docs/installation.md) to follow this example.
+Upgrading from 0.7.0? [Update your scripts](docs/releases/v0.8.0.md#moving-from-070)
+and [back up your pool](docs/installation.md#upgrade-an-existing-pool) first.
 
 Start in your pool directory, or create a pool with three rooms.
 
