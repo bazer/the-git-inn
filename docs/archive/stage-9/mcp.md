@@ -1,5 +1,7 @@
 # Stage 9E — One MCP process per worker
 
+> Archived for [Stage 9](https://github.com/bazer/the-git-inn/tree/2475ea2214f0f674fb14dd01ba547b470a4f319c). See the [current guides](../../README.md) for usage.
+
 [Issue #52](https://github.com/bazer/the-git-inn/issues/52) explores a local
 stdio interface for a trusted launcher. Use only disposable, current-schema
 pools and trusted local clones. The normal CLI, installation and T3 settings
@@ -7,10 +9,10 @@ are unchanged.
 
 ## Run the experiment
 
-Install the [build requirements](guide.md#requirements), Python 3 and the
+Install the [build requirements](https://github.com/bazer/the-git-inn/blob/78a41b9948e00ad14cde1039a0dc46326fdb3110/docs/guide.md#requirements), Python 3 and the
 SQLite CLI. Run `make check-mcp` from the repository root. This builds the
 native CLI for setup and recovery, builds the server separately and runs
-[the fixture](../tests/mcp.py).
+[the fixture](../../../tests/mcp.py).
 For the server alone, run `make build-mcp`. Start one child per worker with
 private stdin and stdout pipes. For example, a launcher that independently
 assigned session `red` in the canonical pool below could run
@@ -78,8 +80,8 @@ privately through the CLI.
 
 | Tool | Result |
 | --- | --- |
-| `current_room` | The exact [room snapshot](guide.md#finding-the-active-checkout), including the verified path. |
-| `checkout_target` | Stage 10D [topic target](t3.md#private-worker-handoff) with the room fields and local commit ID in `head`. |
+| `current_room` | The exact [room snapshot](https://github.com/bazer/the-git-inn/blob/78a41b9948e00ad14cde1039a0dc46326fdb3110/docs/guide.md#finding-the-active-checkout), including the verified path. |
+| `checkout_target` | Stage 10D [topic target](https://github.com/bazer/the-git-inn/blob/78a41b9948e00ad14cde1039a0dc46326fdb3110/docs/t3.md#private-worker-handoff) with the room fields and local commit ID in `head`. |
 | `pool_status` | Checkout name, claimed state and branch from that same validation. |
 | `pool_maintenance` | A verified claimed checkout is reserved and has no cleanup candidates. |
 | `book_room` | Book or repeat the launcher's task. Returns only claimed state. |
@@ -88,20 +90,20 @@ privately through the CLI.
 
 The read tools never enumerate peers, scan free branches or count locks.
 They all fail without a unique, current, verified claim. They use
-[Room.run](../src/application/room.bend). Writes call the existing
-[session service](../src/application/sessions.bend) with its normal locks,
+[Room.run](../../../src/application/room.bend). Writes call the existing
+[session service](../../../src/application/sessions.bend) with its normal locks,
 ownership checks and recovery behavior. No lease payload leaves the service
 adapter. After a lost booking reply, reconnect with the same binding and
 task and repeat the booking. Recheck `current_room` before using any path.
 A stale heartbeat requires separate ownership verification before resume.
 A blocked return retains the lease. Verify the previous processes have
 stopped, preserve work, resolve the cause and use explicit
-[CLI recovery](guide.md#recovery) with the same pool and session.
+[CLI recovery](https://github.com/bazer/the-git-inn/blob/78a41b9948e00ad14cde1039a0dc46326fdb3110/docs/guide.md#recovery) with the same pool and session.
 There is no retry tool.
 
 ## Dependencies and routing
 
-The [server](../experiments/mcp/main.bend) imports `src/server.bend` and
+The [server](../../../experiments/mcp/main.bend) imports `src/server.bend` and
 `src/rpc.bend` from ezmcp 0.5.0.0 at
 `0x244a8dc4388b93088fc9417f57a9eccb`. These use Base and ezjson 1.5.0.0
 (`0x597f8af3f77d8983aacfa076df42d235`). The full facade and its I/O module
@@ -111,7 +113,7 @@ generating native code for the combined server. The separate target emits
 JavaScript from Bend and the launcher uses Bend's bundled Bun as in the
 source CI tests. No generated files are committed.
 
-[T3 routing](t3.md) still requires manual selection. Project configuration
+[T3 routing](https://github.com/bazer/the-git-inn/blob/78a41b9948e00ad14cde1039a0dc46326fdb3110/docs/t3.md) still requires manual selection. Project configuration
 does not establish worker identity. A room result cannot route built-in
 PR creation or change the Diff pane. Compare the canonical folder, branch
 and commit with the booked clone, select that repository separately for

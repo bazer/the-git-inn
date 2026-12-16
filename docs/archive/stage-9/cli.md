@@ -1,7 +1,9 @@
 # Stage 9B — CLI evaluation
 
+> Archived for [Stage 9](https://github.com/bazer/the-git-inn/tree/2475ea2214f0f674fb14dd01ba547b470a4f319c). See the [current guides](../../README.md) for usage.
+
 Keep the 0.6.0 parser and help for both commands. The
-[experimental definition](../experiments/cli/main.bend) generates useful help,
+[experimental definition](../../../experiments/cli/main.bend) generates useful help,
 suggestions and shell completions, but changes which inputs are accepted.
 For example, a second session name can silently select a different owner.
 Both commands also inherit the changed handling of duplicate global flags.
@@ -46,14 +48,14 @@ source <(bash experiments/cli/bash.sh)
 Type `git-inn bo` or `git inn repo set` and press Tab. The expected results
 are `book` and `set-sync`. After `repo set-sync demo on`, Tab gives
 `on-claim`. The generated Bash function and Git's extension hook are both
-named `_git_inn`. The [adapter](../experiments/cli/bash.sh) renames the
+named `_git_inn`. The [adapter](../../../experiments/cli/bash.sh) renames the
 generator's functions and passes the words starting at `inn` to the direct
 handler. It disables Git's filename fallback for free text. No executable
 runs at Tab time to discover pools, repositories, sessions or tokens.
 This is a partial vocabulary for evaluation, including the probe's own
 `completions` command. It is not installed.
 
-[Tests](../tests/cli-probe.sh) exercise the registered functions and real
+[Tests](../../../tests/cli-probe.sh) exercise the registered functions and real
 Readline Tab input through a pseudo-terminal outside any pool (Bash 5.3.20,
 Git 2.56.1). They check empty private-value completions and synthetic secrets.
 `bin/cli-probe completions zsh` emits a `#compdef git-inn` script and
@@ -70,7 +72,7 @@ or `git-inn --help` for the executable's help.
 
 The runtime and launcher sources at 88831ef matched 0.6.0 (8df8a67).
 The following differences are covered by the probe and
-[launcher tests](../tests/cli.sh).
+[launcher tests](../../../tests/cli.sh).
 
 | Input | 0.6.0 and retained parser | Probe |
 |---|---|---|
@@ -82,10 +84,10 @@ The following differences are covered by the probe and
 | Explicit session with CODEX_THREAD_ID set | Explicit wins | Explicit wins |
 | `--token=--old=secret==` | Exact value on credential commands only | Unsupported on both prototype commands |
 
-The [import suite](../tests/import.sh) exercises successful inline tokens,
-empty and duplicate forms. The [terminal suite](../tests/output.sh) checks
+The [import suite](../../../tests/import.sh) exercises successful inline tokens,
+empty and duplicate forms. The [terminal suite](../../../tests/output.sh) checks
 text, redirected JSON, explicit JSON, stderr, status codes and redaction.
-The [policy suite](../tests/set-sync.sh) covers nested command validation,
+The [policy suite](../../../tests/set-sync.sh) covers nested command validation,
 preview and upgrade. Run these and the schema regression with either launcher:
 
 ```sh
@@ -95,7 +97,7 @@ make check-cli check-output check-import check-set-sync CLI=./git-inn
 ```
 
 For a byte comparison with a separately built 0.6.0 binary, run
-[cli-compare.sh](../tests/cli-compare.sh) in the same checkout:
+[cli-compare.sh](../../../tests/cli-compare.sh) in the same checkout:
 
 ```sh
 bash tests/cli-compare.sh ./bin/git-inn /path/to/0.6.0/git-inn

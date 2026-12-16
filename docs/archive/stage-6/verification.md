@@ -1,11 +1,13 @@
 # Stage 6 verification and performance
 
+> Archived for [Stage 6](https://github.com/bazer/the-git-inn/tree/2465e6a3feb2791f689f62b548c3b51fc5fba69c). See the [current guides](../../README.md) for usage.
+
 Stage 6 passed the disposable-pool trial on Linux. Two owners claimed
 separate clones, committed on different branches and returned their clones
 after the remote advanced. Both local main branches reached the new tip,
 both topic commits survived and `doctor` reported a healthy pool.
 
-The [checklist](stage-6-plan.md) describes the original failures. The baseline
+The [checklist](plan.md) describes the original failures. The baseline
 was `68cd6c7`. The tested runtime is `d726969`, the benchmark driver is
 `72be0a5` and the final proof additions are in `6fefc18`. The binary built
 from a clean archive of the baseline matched the original byte for byte.
@@ -77,7 +79,7 @@ clone. With 100 clones it started 2,105 child processes and took
 trees, tracking, markers and in-progress Git operations. This change
 preserves those checks.
 
-The [complete measurements](stage-6.csv) include all five clients and
+The [complete measurements](verification.csv) include all five clients and
 builds, 10, 50 and 100 independent clones, and zero or 16,400 events.
 Each fixture used the same deterministic initial commit, a local bare
 remote and its own pool. Registration and fixture creation were outside
@@ -127,7 +129,7 @@ public JSON by sequence.
 ## Remaining limits
 
 - An old, ambiguous remote identity requires manual reconciliation. See
-  the [recovery guidance](guide.md#fast-forward-synchronization). No
+  the [recovery guidance](https://github.com/bazer/the-git-inn/blob/78a41b9948e00ad14cde1039a0dc46326fdb3110/docs/guide.md#fast-forward-synchronization). No
   automatic rebinding or live pool migration is part of this release.
 - The checkout lock serializes attempts. A future asynchronous worker
   would need a separate attempt ID persisted on each start and retry,

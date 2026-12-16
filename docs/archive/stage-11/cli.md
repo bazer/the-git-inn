@@ -1,7 +1,9 @@
 # Stage 11 CLI
 
-The [Stage 11 plan](stage-11-plan.md) explains the command structure. The
-[user guide](guide.md) covers the source CLI. For a published 0.7.0
+> Archived for [Stage 11](https://github.com/bazer/the-git-inn/tree/b3f8c557a62b2176fd133612ade032be1e9a1dac). See the [current guides](../../README.md) for usage.
+
+The [Stage 11 plan](plan.md) explains the command structure. The
+[user guide](https://github.com/bazer/the-git-inn/blob/78a41b9948e00ad14cde1039a0dc46326fdb3110/docs/guide.md) covers the source CLI. For a published 0.7.0
 binary, use the [0.7.0 guide](https://github.com/bazer/the-git-inn/blob/v0.7.0/docs/guide.md).
 
 ## Short help
@@ -75,7 +77,7 @@ git inn [--pool PATH]
 ```
 
 `room` always looks up one session. `status` reports live availability.
-`pool` alone shows the [registered paths and settings](stage-11-plan.md#three-questions)
+`pool` alone shows the [registered paths and settings](plan.md#three-questions)
 even if a clone is missing. Booking a room never changes that inventory.
 
 ## Everyday use
@@ -181,7 +183,7 @@ a row number from an earlier report.
   Recheck under the room lock immediately before removal. Skip the branch
   if the room is now booked, the branch tip, base or tracking ref changed,
   or an eligibility check fails. Never silently substitute a new commit.
-- Preserve the [guarded deletion checks](guide.md#remove-reviewed-local-branches).
+- Preserve the [guarded deletion checks](https://github.com/bazer/the-git-inn/blob/78a41b9948e00ad14cde1039a0dc46326fdb3110/docs/guide.md#remove-reviewed-local-branches).
   Only remove the selected local branches and their reflogs. Never fetch
   or delete remote branches. Report removals, skips and failures separately.
   Earlier removals survive a later failure.
@@ -204,7 +206,7 @@ Never infer approval from a pipe.
 Keep `pool import` available for users of the Python Repo Pool tool.
 Accept its version 1 `repo-pool.json` directly. The file contains a
 `leases` object and may include a `history` array and extra metadata.
-See the [import guide](guide.md#importing-legacy-json) for supported fields
+See the [import guide](https://github.com/bazer/the-git-inn/blob/78a41b9948e00ad14cde1039a0dc46326fdb3110/docs/guide.md#importing-legacy-json) for supported fields
 and the separate .NET storage format.
 
 ```sh

@@ -1,11 +1,13 @@
 # Linux CI measurements
 
+> Archived for [Stage 9](https://github.com/bazer/the-git-inn/tree/2475ea2214f0f674fb14dd01ba547b470a4f319c). See the [current guides](../../README.md) for usage.
+
 ## Stage 9 coverage
 
-The proofs job runs [fixed-seed reservation histories](stage-9-properties.md)
+The proofs job runs [fixed-seed reservation histories](properties.md)
 once alongside the existing model checks. The integration runners pick up
 the new CLI, filesystem and inspection suites through the same list in
-the Makefile. The [experiments job](guide.md#reproduce-linux-ci) runs
+the Makefile. The [experiments job](https://github.com/bazer/the-git-inn/blob/78a41b9948e00ad14cde1039a0dc46326fdb3110/docs/guide.md#reproduce-linux-ci) runs
 alongside native integration. Both jobs verify the identity of the packaged
 client from the build job. Experiments compile in separate targets, use
 disposable pools and add no files to the release package.
@@ -39,7 +41,7 @@ native compilations took 62 s each. The slowest native suites were views
 
 On a shared Linux x86-64 host with 24 logical CPUs and 62 GiB RAM,
 `ef65653` has the same application and workflow as the baseline. Use
-`/usr/bin/time -f '%e s %M KiB'` with [these commands](guide.md#reproduce-linux-ci).
+`/usr/bin/time -f '%e s %M KiB'` with [these commands](https://github.com/bazer/the-git-inn/blob/78a41b9948e00ad14cde1039a0dc46326fdb3110/docs/guide.md#reproduce-linux-ci).
 Max RSS is the largest individual process in a command's tree. Concurrent
 processes can consume more together. These measurements exclude tool setup.
 
@@ -63,7 +65,7 @@ other builds shared the host.
 
 ## Coverage and isolation
 
-`make list-suites` drives both runners. The [partition test](../tests/ci-shard.sh)
+`make list-suites` drives both runners. The [partition test](../../../tests/ci-shard.sh)
 registers an extra suite, compares the full execution list, then makes
 that suite fail and requires a nonzero result from the actual dispatcher.
 The native job retains eight-way contention, crash, rollback, staged install,

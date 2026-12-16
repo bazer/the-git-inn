@@ -50,6 +50,7 @@ schema 5" ]]
             python3 tests/mcp.py
         else
             make -j4 -Otarget ci-reference integration-cli CLI=./bin/git-inn
+            python3 tests/docs.py ./bin/git-inn
         fi ;;
     source)
         compile_runtime source

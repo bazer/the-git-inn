@@ -1,6 +1,8 @@
 # Stage 9F — Bend dependencies
 
-The [installation guide](guide.md#requirements) covers system tools.
+> Archived for [Stage 9](https://github.com/bazer/the-git-inn/tree/2475ea2214f0f674fb14dd01ba547b470a4f319c). See the [current guides](../../README.md) for usage.
+
+The [installation guide](https://github.com/bazer/the-git-inn/blob/78a41b9948e00ad14cde1039a0dc46326fdb3110/docs/guide.md#requirements) covers system tools.
 These are the packages resolved by Bend 2.0.41 for `src/main.bend` in
 [v0.6.0](https://github.com/bazer/the-git-inn/tree/v0.6.0) and after
 the two independent pin changes in `24c5059`. The table lists published
@@ -32,14 +34,14 @@ int and unicode modules used here are pure Bend.
 ## Decisions and rollback
 
 - [Process](https://github.com/paymog/bend-kit/tree/main/process) now
-  separates pure helpers into `pure.bend`. [Watch](../src/terminal/watch.bend)
+  separates pure helpers into `pure.bend`. [Watch](../../../src/terminal/watch.bend)
   keeps using the process ID and signal polling in `process.bend`. Git
   subprocesses still use Base `Process.run`. Revert `09b9828` to restore
   the old process import.
 - [TTY](https://github.com/paymog/bend-kit/tree/main/tty) moved terminal
   detection, dimensions and color policy to `os.bend`. The CLI, recovery
   messages and watch use it explicitly. Styling in `tty.bend` and
-  [display](../src/terminal/display.bend) width calculations in `text.bend`
+  [display](../../../src/terminal/display.bend) width calculations in `text.bend`
   remain pure. Both packages' C and JavaScript effect files are byte
   identical to their previous versions. Revert `24c5059` to restore the
   previous TTY API and imports.
@@ -60,7 +62,7 @@ Neither change needs a pool migration or an account-wide installation.
 ## Combined Stage 9 dependencies
 
 The combined runtime at `01cfb5b` resolved eight package hashes in an
-empty cache. The [helper changes](stage-9-helpers.md) added the first
+empty cache. The [helper changes](helpers.md) added the first
 two packages below. The remaining packages appear only in the tests or
 experiments. Neither optional executable is installed by `make install`.
 
@@ -68,20 +70,20 @@ experiments. Neither optional executable is installed by `make install`.
 | --- | --- | --- | --- | --- |
 | bend-kit-files | 0.5.0.0 | `0x65df81c37d98f9197002df5c678ce535` | Apache-2.0 | Runtime file metadata, C and JavaScript effects, same bytes dependency as process |
 | hhefesto-sha2 | 1.0.0.0 | `0x626ab1802f5b21fc5e2ae6566d88347a` | MIT | Pure SHA-256 compression, padding and formatting |
-| bend-kit-property | 0.4.0.4 | `0xb5b63869b88da43e04bd5b1218a934c8` | Apache-2.0 | [Generated tests](stage-9-properties.md), imports bytes and random |
+| bend-kit-property | 0.4.0.4 | `0xb5b63869b88da43e04bd5b1218a934c8` | Apache-2.0 | [Generated tests](properties.md), imports bytes and random |
 | bend-kit-random | 0.2.0.0 | `0xc5b6d141e911e72477125ecdf280282e` | Apache-2.0 | Pure seeded generator in `random.bend` |
-| cli | 0.3.1.0 | `0x5f5555443d1284553a2fd7c638a3b40a` | MIT | [CLI experiment](stage-9-cli.md), pure `cli.bend` only |
-| ezmcp | 0.5.0.0 | `0x244a8dc4388b93088fc9417f57a9eccb` | MIT | [Local MCP experiment](stage-9-mcp.md), server and RPC modules only |
+| cli | 0.3.1.0 | `0x5f5555443d1284553a2fd7c638a3b40a` | MIT | [CLI experiment](cli.md), pure `cli.bend` only |
+| ezmcp | 0.5.0.0 | `0x244a8dc4388b93088fc9417f57a9eccb` | MIT | [Local MCP experiment](mcp.md), server and RPC modules only |
 | ezjson | 1.5.0.0 | `0x597f8af3f77d8983aacfa076df42d235` | MIT | Pure JSON shared by the experiment and ezmcp |
 
 Build the optional targets once online if they will be needed offline.
 The installed client no longer spawns `sha256sum`. Full native status
 and doctor use util-linux `setpriv` and coreutils `true` when available,
-with [serial fallback](stage-9-inspection.md#interruption).
+with [serial fallback](inspection.md#interruption).
 
 ## Cold and offline builds
 
-Run the [measurement script](../tests/dependencies.sh) from the checkout
+Run the [measurement script](../../../tests/dependencies.sh) from the checkout
 root. It needs the normal build tools, GNU time and Linux user and network
 namespaces. Each invocation extracts a committed archive, reuses only the
 toolchain and sets an empty temporary home. The second build removes the

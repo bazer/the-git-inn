@@ -17,6 +17,9 @@ bash tests/migrations.sh "bin/$tag/git-inn-$tag-linux-x86_64"
 if [[ -n ${INN_TEST_060:-} ]]; then
     bash tests/upgrade-060.sh "bin/$tag/git-inn-$tag-linux-x86_64" "$INN_TEST_060"
 fi
+if [[ -n ${INN_TEST_070:-} ]]; then
+    bash tests/upgrade-060.sh "bin/$tag/git-inn-$tag-linux-x86_64" "$INN_TEST_070" 0.7.0
+fi
 cd "bin/$tag"
 sha256sum --check SHA256SUMS
 cmp ../git-inn "git-inn-$tag-linux-x86_64"

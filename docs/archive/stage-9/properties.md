@@ -1,10 +1,12 @@
 # Stage 9A reservation histories
 
+> Archived for [Stage 9](https://github.com/bazer/the-git-inn/tree/2475ea2214f0f674fb14dd01ba547b470a4f319c). See the [current guides](../../README.md) for usage.
+
 Run `make properties` from the checkout root. Both `make test` and
 `make verify` depend on this target. The Linux proofs job requests both
 in one Make invocation, so it runs the histories once.
 
-[The test](../tests/properties.bend) draws 64 histories of 32 operations
+[The test](../../../tests/properties.bend) draws 64 histories of 32 operations
 for each seed (42, 731 and 2026). All names, ids, timestamps and credentials
 are synthetic. Each history starts with an empty room. Only `book` can
 open it. Other operations skip an empty room, which also lets the shrinker
@@ -39,7 +41,7 @@ make replay-properties STEPS='book fail retry finish leave stale fail retry fini
 ```
 
 Run `make property-mutation` to reproduce the first example. The
-[fixture](../tests/property-mutation.sh) changes a disposable copy of
+[fixture](../../../tests/property-mutation.sh) changes a disposable copy of
 `commit_binding` to drop the binding on a failed return. It requires
 `bash scripts/ci.sh proofs` to exit unsuccessfully twice with the same
 diagnostic, then checks that replay fails in that copy.

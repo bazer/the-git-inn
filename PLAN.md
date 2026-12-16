@@ -4,16 +4,16 @@ Within a minute, a new reader should understand how independent Git clones
 let people and agents work in parallel and how to book and return a room.
 The first example should work in a regular terminal and in Codex.
 
-[Stage 11](docs/stage-11-plan.md) landed in [PR #78](https://github.com/bazer/the-git-inn/pull/78).
-Keep its [command structure](docs/stage-11-cli.md). Stage 12 applies the
+[Stage 11](docs/archive/stage-11/plan.md) landed in [PR #78](https://github.com/bazer/the-git-inn/pull/78).
+Keep its [command structure](docs/archive/stage-11/cli.md). Stage 12 applies the
 same distinction between personal bookings, live availability and pool
 configuration to the documentation. Finish by publishing **The Git Inn
 0.8.0** with release notes covering both stages.
 
 ## Starting point
 
-At `b3f8c55` the [README](README.md) runs to 201 lines and the
-[user guide](docs/guide.md) to 1,047. Across 25 Markdown files, the audit
+At `b3f8c55` the [README](https://github.com/bazer/the-git-inn/blob/b3f8c557a62b2176fd133612ade032be1e9a1dac/README.md) ran to 201 lines and the
+[user guide](https://github.com/bazer/the-git-inn/blob/b3f8c557a62b2176fd133612ade032be1e9a1dac/docs/guide.md) to 1,047. Across 25 Markdown files, the audit
 found no broken local links in 332 references. All 63 shell blocks passed
 syntax checks. Running the first booking in a fresh pool still failed
 with exit code 2 in a shell without a session identity.
@@ -31,8 +31,8 @@ need a continuous path from choosing a build to returning their first room.
   `0.8.0` for the candidate. Identify development builds by commit with
   `git inn --version --details` and check available commands with `git inn -h`.
   Keep the 0.7.0 install path available while 0.8.0 is in development.
-- Update the [mise instructions](docs/releases.md#install-with-mise) that
-  still select 0.6.0 and describe 0.7.0 as upcoming. Keep explicit old
+- Update the [mise instructions](docs/installation.md#install-with-mise) that
+  previously selected 0.6.0 and described 0.7.0 as upcoming. Keep explicit old
   versions for upgrade and rollback tests. Use `pool create` in the
   Stage 11 release rehearsal. Label pre-upgrade steps such as `checkout list`
   with the client that supports them and use `pool` for current inventory.
@@ -92,10 +92,10 @@ instructions that still refer to it.
 | `pools.md` | Register existing clones, expand a repository, choose a sync policy and inspect status and history. |
 | `maintenance.md` | Review merged local branches, select by number or name, confirm or cancel removal. |
 | `troubleshooting.md` | Diagnose failures, preserve work and retry an interrupted booking or return. |
-| `automation.md` | Use shell helpers, environment variables, JSON, exit codes and scripted maintenance. Include the [local demo](README.md#session-example-for-scripts). |
+| `automation.md` | Use shell helpers, environment variables, JSON, exit codes and scripted maintenance. Include the [local demo](docs/automation.md#try-a-local-demo). |
 | `migration.md` | Import a v1 JSON file from Python Repo Pool and verify the result. |
 
-Walk through [Python import](docs/guide.md#importing-legacy-json) from a
+Walk through [Python import](docs/migration.md) from a
 read-only preview. Finish bookings, stop legacy writers, back up the final
 file and preview it again before `pool import FILE --legacy-stopped`.
 Check health, rooms and complete history. Cover recovery with identical
@@ -112,7 +112,7 @@ descriptions. For people, show `room` and the directory it prints.
 Cover distinct sessions across shells, explicit pool selection and choosing
 a repository at booking. A stale booking remains occupied. Before `retry`,
 confirm the previous command and Git have stopped, fix the cause and use
-the same session. Put current [sandbox](docs/sandbox.md) and [T3](docs/t3.md)
+the same session. Put current [sandbox](docs/integrations/sandbox.md) and [T3](docs/integrations/t3.md)
 instructions in `docs/integrations/`. Verify the booked clone before
 working in a multi-clone workspace.
 
@@ -202,9 +202,9 @@ the tested revision and results in the PR. Use disposable pools, local
 remotes and temporary installation prefixes. Check modified links and
 examples in the same change. Test behavior changes on both launchers.
 
-Keep [Linux CI](docs/ci.md) coverage and the target of at most one minute
+Keep [Linux CI](CONTRIBUTING.md#reproduce-linux-ci) coverage and the target of at most one minute
 per regular job, preferably under 30 seconds. Before release, run the full
-suite including the [isolated sandbox trial](docs/sandbox.md).
+suite including the [isolated sandbox trial](docs/integrations/sandbox.md).
 
 ```sh
 make test verify demo mutation property-mutation
@@ -212,12 +212,12 @@ make integration-native
 make integration
 make check-completions CLI=./bin/git-inn
 make check-cli-probe check-mcp
-make check-version check-package
+make check-docs check-version check-package
 make sandbox
 ```
 
 ## Previous work
 
-[Stage 11 plan](docs/stage-11-plan.md) · [Stage 10 plan](docs/stage-10-plan.md) ·
-[Stage 9 plan](docs/stage-9-plan.md) · [Stage 8 plan](docs/stage-8-plan.md) ·
-[Stage 7 plan](docs/stage-7-plan.md) · [Stage 6 plan](docs/stage-6-plan.md)
+[Stage 11 plan](docs/archive/stage-11/plan.md) · [Stage 10 plan](docs/archive/stage-10/plan.md) ·
+[Stage 9 plan](docs/archive/stage-9/plan.md) · [Stage 8 plan](docs/archive/stage-8/plan.md) ·
+[Stage 7 plan](docs/archive/stage-7/plan.md) · [Stage 6 plan](docs/archive/stage-6/plan.md)

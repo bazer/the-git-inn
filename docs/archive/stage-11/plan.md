@@ -1,29 +1,31 @@
 # The Git Inn — Stage 11 plan
 
+> Archived for [Stage 11](https://github.com/bazer/the-git-inn/tree/b3f8c557a62b2176fd133612ade032be1e9a1dac). See the [current guides](../../README.md) for usage.
+
 Give each command one scope. A developer should be able to book, find
 and return a room without learning how the pool is configured.
 
-[Stage 10](stage-10-plan.md) landed in [PR #76](https://github.com/bazer/the-git-inn/pull/76)
+[Stage 10](../stage-10/plan.md) landed in [PR #76](https://github.com/bazer/the-git-inn/pull/76)
 at the commit tagged [v0.7.0](https://github.com/bazer/the-git-inn/tree/v0.7.0).
-Stage 11 implements the [new CLI](stage-11-cli.md) in this source
-tree. See the [user guide](guide.md) for the new commands or the
+Stage 11 implements the [new CLI](cli.md) in this source
+tree. See the [user guide](https://github.com/bazer/the-git-inn/blob/78a41b9948e00ad14cde1039a0dc46326fdb3110/docs/guide.md) for the new commands or the
 [0.7.0 guide](https://github.com/bazer/the-git-inn/blob/v0.7.0/docs/guide.md)
 for the previous release.
 
 ## Implementation
 
-- **11A–B**. The [command catalog](../src/cli/catalog.bend) supplies help,
-  [validation](../src/cli/validate.bend) and the [offline completion
-  vocabulary](../scripts/completion-vocabulary.bend).
-- **11C–D**. [Terminal output](../src/terminal/screen.bend) separates live
-  availability from [pool configuration](../src/application/config.bend)
-  and the [current booking](../src/application/room.bend). Session commands
+- **11A–B**. The [command catalog](../../../src/cli/catalog.bend) supplies help,
+  [validation](../../../src/cli/validate.bend) and the [offline completion
+  vocabulary](../../../scripts/completion-vocabulary.bend).
+- **11C–D**. [Terminal output](../../../src/terminal/screen.bend) separates live
+  availability from [pool configuration](../../../src/application/config.bend)
+  and the [current booking](../../../src/application/room.bend). Session commands
   replace manual credentials. Existing sync policies retain their behavior.
 - **11E–F**. Outside a Codex thread, use a per-worker `GIT_INN_SESSION`
-  or pass `--session NAME`. The optional [Bash helper](../completions/inn-cd.bash)
-  and [two-worker pilot](../tests/pilot.py) exercise the new workflow.
-- **11G–H**. [Interactive removal](../src/application/cleanup.bend) confirms
-  exact local refs. [Python import](../src/application/legacy.bend) previews
+  or pass `--session NAME`. The optional [Bash helper](../../../completions/inn-cd.bash)
+  and [two-worker pilot](../../../tests/pilot.py) exercise the new workflow.
+- **11G–H**. [Interactive removal](../../../src/application/cleanup.bend) confirms
+  exact local refs. [Python import](../../../src/application/legacy.bend) previews
   v1 JSON before creating a pool and requires a settled file for cutover.
 
 ## Three questions
@@ -112,7 +114,7 @@ cannot add another four rooms. Use `pool expand to 6` for later growth.
 For existing clones, `pool register /work/clone-a --repo api` establishes
 `api`. With one repository, `pool register /work/clone-b` can use it
 directly. Require an explicit name to introduce another group. Validate
-the clone, remote identity, base and [pool binding](../src/storage/registry.bend)
+the clone, remote identity, base and [pool binding](../../../src/storage/registry.bend)
 before committing registration. Never change existing settings implicitly.
 
 For operations on an existing group, infer it only when the pool has
@@ -141,8 +143,8 @@ token input and disclosure, including `--token`, `--show-tokens` and
 only as a history filter. Do not copy manual room selection or credential
 management into `book`.
 
-The [reservation model](../src/domain/pool.bend) still needs ownership checks,
-heartbeats and recovery. Keep credentials private to the [session binding](../src/storage/sessions.bend).
+The [reservation model](../../../src/domain/pool.bend) still needs ownership checks,
+heartbeats and recovery. Keep credentials private to the [session binding](../../../src/storage/sessions.bend).
 Preserve pending operations for `retry`. An old reservation without a
 verified binding remains occupied. Report it for inspection and never
 adopt or free it automatically. Allow a read-only preview of a live Python
@@ -170,7 +172,7 @@ pool. Require all reservations to be settled before cutover.
 
 In 0.7.0 all 24 command forms return the same 31 lines for `-h`.
 Keep `git inn`, `git inn -h` and `git inn help` within one 80×24 terminal.
-Use the [short help](stage-11-cli.md#short-help) for the first screen
+Use the [short help](cli.md#short-help) for the first screen
 and `git inn help commands` for the full index.
 
 | Scope | Commands |
@@ -187,8 +189,8 @@ Document `git inn -h` and `git-inn --help`.
 
 Describe commands, scopes, options, constraints and examples together in
 Bend. Use that definition for help, validation and static completions.
-Keep the [strict parser](../src/cli/args.bend). Reject duplicate options and
-allow interleaved flags as tested in [Stage 9](stage-9-cli.md).
+Keep the [strict parser](../../../src/cli/args.bend). Reject duplicate options and
+allow interleaved flags as tested in [Stage 9](../stage-9/cli.md).
 
 ### 11C — Give people readable answers
 
@@ -228,7 +230,7 @@ active room or silently share an account-wide session.
 
 Show the path in the terminal so a user can type an ordinary command
 such as `cd '/work/team pool/repo-0'`. Keep the shell expression below
-in the [guide for scripts](guide.md#finding-the-active-checkout).
+in the [guide for scripts](https://github.com/bazer/the-git-inn/blob/78a41b9948e00ad14cde1039a0dc46326fdb3110/docs/guide.md#finding-the-active-checkout).
 
 ```sh
 dir=$(git inn room --path) && cd -- "$dir"
@@ -252,18 +254,18 @@ options after a dash. Keep Bash, Zsh and Fish completion offline. Only
 
 Replace the token walkthrough with a session example. Update the README,
 guide, generated instructions, agent example, installation checks and
-pilot. Repeat the [two-worker pilot](pilot.md) using built-in help
+pilot. Repeat the [two-worker pilot](https://github.com/bazer/the-git-inn/blob/78a41b9948e00ad14cde1039a0dc46326fdb3110/docs/pilot.md) using built-in help
 from a fresh shell, including a lost reply, blocked return and successful
 retry.
 
 ### 11G — Select merged branches by number or name
 
 Keep `maintenance` read-only. In a terminal, let `maintenance remove`
-[offer a numbered selection](stage-11-cli.md#remove-merged-branches)
+[offer a numbered selection](cli.md#remove-merged-branches)
 and ask for confirmation. Also accept a room and short branch name.
 Keep the exact ref and full commit ID from the displayed selection.
 Release all locks before prompting. Recheck each item under the room gate
-and use the [guarded Git transaction](../src/application/cleanup.bend).
+and use the [guarded Git transaction](../../../src/application/cleanup.bend).
 Scripts still supply exact selections and an explicit mode.
 
 Test cancellation, invalid input, non-interactive use, duplicate branch
@@ -273,8 +275,8 @@ new booking must protect that branch. Report skips and partial results.
 ### 11H — Keep Python JSON import available
 
 Retain `pool import` for pools still using the Python Repo Pool client.
-Use the [v1 importer](../src/application/legacy.bend) and document the
-[preview and cutover](stage-11-cli.md#import-a-python-pool).
+Use the [v1 importer](../../../src/application/legacy.bend) and document the
+[preview and cutover](cli.md#import-a-python-pool).
 Remove the need to run separate initialization and registration commands.
 A preview must work before the new database exists and create no markers.
 
@@ -304,9 +306,9 @@ and repeat the relevant checks. Record the revision and results in its PR.
   Unicode and controls. A failed `room --path` must leave stdout empty and
   the shell in its original directory. Lookup never refreshes or fetches.
 
-Keep [Linux CI](ci.md) coverage and the target of at most one minute
+Keep [Linux CI](../stage-9/ci.md) coverage and the target of at most one minute
 per regular job, preferably under 30 seconds. Before release, run the full
-suite including the [isolated sandbox trial](sandbox.md).
+suite including the [isolated sandbox trial](https://github.com/bazer/the-git-inn/blob/78a41b9948e00ad14cde1039a0dc46326fdb3110/docs/sandbox.md).
 
 ```sh
 make test verify demo mutation property-mutation
@@ -320,6 +322,6 @@ make sandbox
 
 ## Previous work
 
-[Stage 10 plan](stage-10-plan.md) · [Stage 9 plan](stage-9-plan.md) ·
-[Stage 8 plan](stage-8-plan.md) · [Stage 7 plan](stage-7-plan.md) ·
-[Stage 6 plan](stage-6-plan.md)
+[Stage 10 plan](../stage-10/plan.md) · [Stage 9 plan](../stage-9/plan.md) ·
+[Stage 8 plan](../stage-8/plan.md) · [Stage 7 plan](../stage-7/plan.md) ·
+[Stage 6 plan](../stage-6/plan.md)
