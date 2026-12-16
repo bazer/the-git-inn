@@ -1,7 +1,8 @@
 # The Git Inn guides
 
-New here? [Book your first room](getting-started.md). These guides follow
-the 0.8.0 candidate. For older commands, use the [0.7.0 guide](https://github.com/bazer/the-git-inn/blob/v0.7.0/docs/guide.md).
+New here? [Book your first room](getting-started.md). These guides cover
+[0.8.0](https://github.com/bazer/the-git-inn/releases/tag/v0.8.0).
+For older commands, use the [0.7.0 guide](https://github.com/bazer/the-git-inn/blob/v0.7.0/docs/guide.md).
 
 ## Everyday work
 

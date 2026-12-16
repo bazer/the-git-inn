@@ -1,8 +1,8 @@
 # Set up and inspect a pool
 
-Use the [current source build](installation.md) for these examples. Check
+Use [The Git Inn 0.8.0](installation.md) for these examples. Check
 `git inn --version --details` and `git inn -h` for the commit and commands.
-For the published 0.7.0 binary, use the [tagged guide](https://github.com/bazer/the-git-inn/blob/v0.7.0/docs/guide.md).
+For 0.7.0, use the [tagged guide](https://github.com/bazer/the-git-inn/blob/v0.7.0/docs/guide.md).
 Before opening an older pool, finish bookings with the original client and
 [back up the pool and clones](installation.md#back-up-and-restore-a-pool).
 Even `status` can upgrade an older schema beyond another client's support.

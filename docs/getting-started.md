@@ -1,7 +1,7 @@
 # Your first booking
 
 [Install the 0.8.0 client](installation.md) and run `git inn -h`. You should
-see `pool` under Administration. If you have the published 0.7.0 binary,
+see `pool` under Administration. If you still use 0.7.0,
 use the [0.7.0 guide](https://github.com/bazer/the-git-inn/blob/v0.7.0/docs/guide.md).
 
 ## Find a pool or start one
