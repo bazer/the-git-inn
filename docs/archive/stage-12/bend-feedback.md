@@ -84,6 +84,33 @@ We would welcome reuse of unchanged imports across invocations or a
 persistent checker. A breakdown of time and memory by compiler phase
 would help us decide where splitting modules would pay off.
 
+## What we learned from changing string patterns
+
+In a [follow-up experiment](https://github.com/bazer/the-git-inn/blob/0ac38e193165eafbe5ab7411adc0250f973f2ddd/docs/archive/stage-12/bench/README.md)
+we measured the original release again alongside three disposable variants.
+Workstation load varied between sessions. The comparisons below use only
+the new runs.
+
+Eight functions accounted for 83% of the nodes we counted in lowered
+function bodies after loading the application. In those functions we
+replaced 20 literal pattern rows with string comparisons and matches on
+constructors. Across three runs per variant, median source launch time
+fell from 13.81 to 4.81 s. Native builds went from 67.0 to 42.6 s, with
+peak process memory falling from 7.84 to 2.79 GiB. Both prebuilt binaries
+ran the instructions test in about 0.36 s.
+
+Our [short help formatter](https://github.com/bazer/the-git-inn/blob/v0.8.0/src/cli/catalog.bend#L193-L202)
+has just three string cases. Changing those alone reduced the isolated
+catalog check from 3.47 to 0.97 s. Is there a way to spot this expansion
+in the compiler today, or an idiom that avoids it while keeping readable
+patterns?
+
+We also tried [bend-cache](https://github.com/bendlang/bend/tree/v2.0.41/tools/bend-cache).
+With a warm cache, checking the original application took 10.51 s versus
+11.98 s with plain Bend. The cache applies to `--check-only`. Reusing
+generated JavaScript remains our quickest way to repeat a CLI test
+without a native build.
+
 ## Diagnostics that would save an edit
 
 Ordinary type errors are a strength. Passing `db` where `guide` expects a
