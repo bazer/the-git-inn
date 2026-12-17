@@ -1,210 +1,106 @@
-# The Git Inn — Stage 12 plan
+# The Git Inn — Stage 13 plan
 
-Within a minute, a new reader should understand how independent Git clones
-let people and agents work in parallel and how to book and return a room.
-The first example should work in a regular terminal and in Codex.
-
-[Stage 11](docs/archive/stage-11/plan.md) landed in [PR #78](https://github.com/bazer/the-git-inn/pull/78).
-Keep its [command structure](docs/archive/stage-11/cli.md). Stage 12 applies the
-same distinction between personal bookings, live availability and pool
-configuration to the documentation. Finish by publishing **The Git Inn
-0.8.0** with release notes covering both stages.
+Make it faster to try a change to the CLI. Reduce the cost of compiling
+eight Bend functions, then reuse generated JavaScript when the inputs have
+not changed. Keep the installed CLI, pool format and release process unchanged.
 
 ## Starting point
 
-At `b3f8c55` the [README](https://github.com/bazer/the-git-inn/blob/b3f8c557a62b2176fd133612ade032be1e9a1dac/README.md) ran to 201 lines and the
-[user guide](https://github.com/bazer/the-git-inn/blob/b3f8c557a62b2176fd133612ade032be1e9a1dac/docs/guide.md) to 1,047. Across 25 Markdown files, the audit
-found no broken local links in 332 references. All 63 shell blocks passed
-syntax checks. Running the first booking in a fresh pool still failed
-with exit code 2 in a shell without a session identity.
+The [build study](docs/archive/stage-12/bench/README.md) compared
+[0.8.0](docs/releases/v0.8.0.md) with experimental rewrites on Bend 2.0.41.
+Eight functions accounted for 83% of the nodes counted in the compiler's
+lowered function bodies. The focused experiment changed 20 string pattern
+rows in those functions.
 
-The published [0.7.0](docs/releases/v0.7.0.md) and the Stage 11 build
-both report `0.7.0`. Only the latter understands `pool create`. Readers
-need a continuous path from choosing a build to returning their first room.
+| Measurement | 0.8.0 | Focused experiment |
+| --- | ---: | ---: |
+| Clean native build | 67.0 s | 42.6 s |
+| Peak process memory during that build | 7.84 GiB | 2.79 GiB |
+| Generate JavaScript | 13.63 s | 4.81 s |
+| Run `--help` directly from Bend source | 13.81 s | 4.81 s |
 
-## Work items
+Use these results as a guide. Compare both revisions on the same machine
+before drawing conclusions. The prebuilt native binaries both ran the
+instructions test in about 0.36 s.
 
-### 12A — Match installation and examples to the build
+## 13A — Simplify the eight expensive matches
 
-- Separate the published binary and its [tagged guide](https://github.com/bazer/the-git-inn/blob/v0.7.0/docs/guide.md)
-  from the source build and its examples. Set [VERSION](VERSION) to
-  `0.8.0` for the candidate. Identify development builds by commit with
-  `git inn --version --details` and check available commands with `git inn -h`.
-  Keep the 0.7.0 install path available while 0.8.0 is in development.
-- Update the [mise instructions](docs/installation.md#install-with-mise) that
-  previously selected 0.6.0 and described 0.7.0 as upcoming. Keep explicit old
-  versions for upgrade and rollback tests. Use `pool create` in the
-  Stage 11 release rehearsal. Label pre-upgrade steps such as `checkout list`
-  with the client that supports them and use `pool` for current inventory.
-- Use `doctor --json` for root, database path and time zone. Explain that
-  `--sync none` skips fetching but `room` can still verify a bound remote.
-  Distinguish clients by supported schema when describing upgrades.
-- When reviewing the entire history after import or before backup, use
-  `history --details --include-heartbeats --limit 0`. The usual 30-event
-  view can hide older entries. Keep the full backup and restore procedure.
+Start with `brief`. Rewriting its three string cases alone reduced the
+isolated catalog check from 3.47 s to 0.97 s. Measure after each group
+so we can see which changes help and review them independently.
 
-### 12B — Shorten the README around the first booking
+| Module | Functions | Behavior to preserve |
+| --- | --- | --- |
+| [Help catalog](src/cli/catalog.bend) | `brief` | Short help, examples and omitted subcommands |
+| [Validation](src/cli/validate.bend) | `help`, `command`, `shape` | Nested commands, contextual help, operand counts and diagnostics |
+| [Entry point](src/main.bend) | `dispatch`, `execute` | Command routing, fallbacks and precedence of help and version flags |
+| [Room settings](src/application/rooms.bend) | `public_mode` | Map stored `on-claim` and `ff-only` to `on-book` and `both`, passing other values through |
+| [Time zones](src/terminal/zone.bend) | `validate` | Accept UTC directly and validate other names against local zone data |
 
-Aim for 60–80 lines. Keep the name, *A Bend & Breakfast for Git clones*,
-the license and a brief experimental Linux notice. Explain that the pool
-runs locally without a server and needs independent clones on a local
-filesystem. Only one guest can book the last available room.
+Write the changes by hand in Bend. Use direct string comparisons for
+simple choices. Where several branches inspect the same word, consider a
+small named type and match on its constructors. Keep list shapes, branch
+order and the existing command catalog. Leave the experimental generator
+in the archive.
 
-> Each room is an independent Git clone. Book a room, work on a branch
-> and return it when you're done. Your branches and commits stay in the clone.
+Compare stdout, stderr and exit status with the original for the
+[72 command lines](docs/archive/stage-12/bench/parity.py), accounting for
+the expected commit in `--version --details`. Add regression cases for
+fallbacks and side effects that help and validation tests cannot cover.
+Keep changes that improve build time or memory use while remaining easy
+to read. Check for regressions in the prebuilt clients.
 
-1. Link to the installation steps for the example's build. Let readers
-   with an existing pool skip creation. Otherwise show
-   `git inn --pool ./team-pool pool create SOURCE 3` with a concrete
-   repository URL, then enter the pool directory.
-2. Before `git inn book "Fix the login page"`, explain automatic Codex
-   identity. In a regular shell show `export GIT_INN_SESSION=alice-1`
-   with a distinct, stable name per worker. No profile edits are needed.
-3. Put the terminal result beside the booking. Open the printed path,
-   create a task branch with `git switch -c fix-login`, commit the work,
-   run `git inn leave` and confirm `free`. Never assume a room number.
-4. Close with the three questions below and links to the guides.
-   Mention `resume` for a fresh shell, `instructions` for agents and
-   `help commands` for the index.
+## 13B — Reuse generated JavaScript during development
 
-| Question | Command |
-| --- | --- |
-| Where am I working? | `git inn room` |
-| What's available? | `git inn status` |
-| What's configured? | `git inn pool` |
+A developer should be able to repeat `./git-inn help book` or
+`make check-instructions` without a manual build or a cache flag.
+After an edit the next command must use the new source. In the focused
+[reuse trial](docs/archive/stage-12/bench/README.md#a-shorter-test-loop),
+building and running the instructions test took 6.60 s, repeating it
+took 1.85 s and a warm `help book` took 77 ms.
 
-Use automatic discovery inside the pool. Leave `REPO_POOL`, multi-repository
-selection, policy changes, shell substitution and JSON to the relevant guides.
+- Build on demand in an ignored directory private to the checkout.
+  Reuse the [existing Bun launcher](tests/git-inn) where practical.
+  Start a fresh process for every invocation and preserve arguments,
+  the caller's directory, environment, terminal signals and exit status.
+  Keep build messages off CLI output on success.
+- Check source paths and contents, resolved dependencies, compiler
+  identity and build options. Handle added, deleted and renamed files,
+  branch switches and edits with unchanged timestamps. Keep
+  [version details](scripts/identity.sh) accurate in checkouts and archives.
+- Serialize competing builds in the same checkout. Publish a complete
+  artifact atomically and recheck inputs if they change during compilation.
+  A failed or interrupted build must never run stale code. If reuse is
+  unavailable, keep a direct source path for read-only trees and diagnosis.
+- Test a cold start, a warm repeat, an edit visible in help, a type error
+  and a repair. Count JavaScript builds. Concurrent callers with identical
+  inputs should trigger one cold build and zero rebuilds on a warm repeat.
+  Also test missing output and a changed toolchain. Document the workflow
+  in [Contributing](CONTRIBUTING.md).
 
-### 12C — Organize the guides by task
-
-Make `docs/README.md` a short index of reader questions. Split the current
-guide and the user-facing parts of [releases](docs/releases.md) into the
-following pages under `docs/`. Give each procedure one home and link to it.
-Keep `docs/guide.md` as a short pointer for existing links and project
-instructions that still refer to it.
-
-| Page | What the reader can do |
-| --- | --- |
-| `installation.md` | Install a release or build from source, verify it, enable completions, back up, upgrade and restore. |
-| `getting-started.md` | Create or find a pool, book a room, work on a branch, resume and return it. |
-| `agents.md` | Set up a project for Codex or several independent workers. |
-| `pools.md` | Register existing clones, expand a repository, choose a sync policy and inspect status and history. |
-| `maintenance.md` | Review merged local branches, select by number or name, confirm or cancel removal. |
-| `troubleshooting.md` | Diagnose failures, preserve work and retry an interrupted booking or return. |
-| `automation.md` | Use shell helpers, environment variables, JSON, exit codes and scripted maintenance. Include the [local demo](docs/automation.md#try-a-local-demo). |
-| `migration.md` | Import a v1 JSON file from Python Repo Pool and verify the result. |
-
-Walk through [Python import](docs/migration.md) from a
-read-only preview. Finish bookings, stop legacy writers, back up the final
-file and preview it again before `pool import FILE --legacy-stopped`.
-Check health, rooms and complete history. Cover recovery with identical
-input after an interruption and verify that no events are duplicated.
-Never run both managers on the same clones.
-
-### 12D — Keep agent instructions short and consistent
-
-Align [the example](AGENTS.example.md), [generated instructions](src/application/instructions.bend)
-and the agent guide. Say *book a room*, *your booking*, *resume* and
-*return a room*. Keep exact technical names in JSON, errors and model
-descriptions. For people, show `room` and the directory it prints.
-
-Cover distinct sessions across shells, explicit pool selection and choosing
-a repository at booking. A stale booking remains occupied. Before `retry`,
-confirm the previous command and Git have stopped, fix the cause and use
-the same session. Put current [sandbox](docs/integrations/sandbox.md) and [T3](docs/integrations/t3.md)
-instructions in `docs/integrations/`. Verify the booked clone before
-working in a multi-clone workspace.
-
-### 12E — Separate development, releases and project history
-
-- Put build, test and CI instructions in `CONTRIBUTING.md`. Describe the
-  reservation model, BendTT proofs and their limits, SQLite transactions
-  and Git locks in `docs/architecture.md`.
-- Keep publication and asset verification in `docs/releases.md`, versioned
-  notes in `docs/releases/` and current priorities in `PLAN.md`.
-- Archive completed plans, experiments and measurements by stage under
-  `docs/archive/`. Extract current guidance from mixed reports first.
-  Preserve commands in their historical context and identify the tested
-  revision. Update incoming links and heading references with each move.
-
-### 12F — Check the documentation in CI
-
-Use the [command catalog](src/cli/catalog.bend) and built-in help as the
-reference for commands and options. Avoid a second hand-maintained index.
-
-- Check relative links and heading anchors across all Markdown files.
-- Validate current command examples against the CLI, including nested
-  commands. Scope these checks to the documented version so historical
-  examples and deliberately invalid commands keep their meaning.
-- Run the actual quick start with a local remote in a temporary pool.
-  Start once without inherited pool or session variables and once with a
-  unique Codex thread. Use a terminal for the human-readable example and
-  verify the printed path, branch and final room state.
-- Exercise the matching installation instructions and first booking with
-  the packaged binary in the [release checks](.github/workflows/release.yml).
-  Verify the selected commit. Keep routine example tests offline.
-
-### 12G — Rehearse a first visit
-
-Start from the README in a clean environment. Follow only the linked
-instructions for each build. Record where a first-time user has to guess,
-fix the text and repeat the walkthrough.
-
-Repeat the [two-worker pilot](docs/pilot.md) with the Stage 11 commands.
-Record the tested build and verify the following outcomes.
-
-1. Each worker gets a different room. `room` follows each session,
-   `status` reflects both bookings and `pool` stays the same.
-2. A worker can resume in a fresh shell, encounter a blocked return,
-   save the work and finish the return with `retry`.
-3. Both rooms end up free and the task commits remain on their branches.
-
-### 12H — Publish 0.8.0 with release notes
-
-Review the changes since `v0.7.0` and include `docs/releases/v0.8.0.md`
-in the release commit. Use the same notes on GitHub. Lead with the
-breaking CLI changes and show how to update a 0.7.0 script.
-
-- Map removed commands and options to the new workflow. Show how
-  `setup SOURCE --rooms N` becomes `pool create SOURCE N` and how
-  session commands replace manual tokens. Explain `room`, `status` and `pool`.
-- Highlight interactive branch removal, Python JSON import, the new
-  `on-book` default for new repositories and the revised quick start.
-  Explain which settings existing pools retain.
-- Cover installation, verification and rollback. Have users finish
-  bookings with the original client and back up the stopped pool and
-  clones before upgrading. Include 0.8.0 installation steps in the tagged
-  guide and link to that version from the notes.
-
-Follow the [release checklist](docs/releases.md#prepare-a-release).
-
-1. Extend the [upgrade rehearsal](tests/upgrade-060.sh) to cover the
-   checksum-verified 0.7.0 binary and the packaged candidate. Verify
-   history, sync settings and unpublished commits through an upgrade,
-   binary rollback and a full restore.
-2. Run the full checks below in a clean checkout and repeat the 12G pilot
-   with the packaged build. Record the full commit ID, green CI results
-   and checksum. Obtain approval to tag that exact commit as `v0.8.0`.
-3. Create the approved tag and run
-   [Publish Linux release](.github/workflows/release.yml) on it.
-   Verify the published notes and download `git-inn-v0.8.0-linux-x86_64`
-   and `SHA256SUMS`. Check the digest, install into a fresh prefix, compare
-   the embedded commit with the tag and repeat the README walkthrough.
-4. Run `bash tests/mise.sh 0.7.0 0.8.0` to check the upgrade and switch
-   back. Make the verified release the default in the README and
-   installation guide. Record the release URL and results.
+Keep an independent uncached source check and the existing
+[CI](scripts/ci.sh) comparisons with generated JS and native builds.
+Leave BendTT verification and native packaging independent of this cache.
 
 ## Verification for each change
 
 Review each substage, fix findings and rerun the relevant checks. Record
-the tested revision and results in the PR. Use disposable pools, local
-remotes and temporary installation prefixes. Check modified links and
-examples in the same change. Test behavior changes on both launchers.
+the tested revisions and results in the PR. Use disposable pools, local
+remotes and temporary installation prefixes. Exercise the full integration
+suite with both native and generated JS clients.
 
-Keep [Linux CI](CONTRIBUTING.md#reproduce-linux-ci) coverage and the target of at most one minute
-per regular job, preferably under 30 seconds. Before release, run the full
-suite including the [isolated sandbox trial](docs/integrations/sandbox.md).
+Repeat the [measurements](docs/archive/stage-12/bench/README.md#method-and-reproduction)
+with the same compiler, package inputs and optimization settings. Run
+large builds one at a time. Report the median of at least three runs,
+the range and peak process RSS. Once the launcher reuses JavaScript,
+time `bend src/main.bend -- --help` separately to isolate the gains from
+13A. For 13B, compare a clean build, an unchanged repeat and the first
+run after an edit. Use build counts and behavior for CI assertions so
+workstation timings stay out of pass/fail decisions.
+
+Keep [Linux CI](CONTRIBUTING.md#reproduce-linux-ci) coverage and the target
+of at most one minute per regular job, preferably under 30 seconds. Before
+release, run the full suite including the [isolated sandbox trial](docs/integrations/sandbox.md).
 
 ```sh
 make test verify demo mutation property-mutation
@@ -218,6 +114,4 @@ make sandbox
 
 ## Previous work
 
-[Stage 11 plan](docs/archive/stage-11/plan.md) · [Stage 10 plan](docs/archive/stage-10/plan.md) ·
-[Stage 9 plan](docs/archive/stage-9/plan.md) · [Stage 8 plan](docs/archive/stage-8/plan.md) ·
-[Stage 7 plan](docs/archive/stage-7/plan.md) · [Stage 6 plan](docs/archive/stage-6/plan.md)
+[Stage 12 plan](docs/archive/stage-12/plan.md) · [Earlier stages](docs/archive/README.md)

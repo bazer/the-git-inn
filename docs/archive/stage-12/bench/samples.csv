@@ -1,0 +1,126 @@
+tree,case,sample,seconds,max_rss_kib,exit,cache_stats,command
+base,catalog,1,3.53898,1228208,0,,bend src/cli/catalog.bend --check-only
+base,catalog,2,3.40526,1335028,0,,bend src/cli/catalog.bend --check-only
+base,catalog,3,3.46825,1296228,0,,bend src/cli/catalog.bend --check-only
+base,check,1,11.98397,3840020,1,,bend src/main.bend --check-only
+base,emit,1,13.63450,6197052,0,,bend src/main.bend -o bin/source.js
+base,source,1,13.49217,5837536,0,,./git-inn --help
+base,build,1,65.00369,6924704,0,,make -j1 build
+base,js-test,1,1.90983,64564,0,,bash tests/instructions.sh ./tests/git-inn
+base,js-test,2,1.93378,64104,0,,bash tests/instructions.sh ./tests/git-inn
+base,js-test,3,1.91130,64212,0,,bash tests/instructions.sh ./tests/git-inn
+base,native-test,1,0.36639,13476,0,,bash tests/instructions.sh ./bin/git-inn
+base,native-test,2,0.36273,13208,0,,bash tests/instructions.sh ./bin/git-inn
+base,native-test,3,0.36656,13232,0,,bash tests/instructions.sh ./bin/git-inn
+catalog,catalog,1,0.12483,83804,0,,bend src/cli/catalog.bend --check-only
+catalog,catalog,2,0.13420,82388,0,,bend src/cli/catalog.bend --check-only
+catalog,catalog,3,0.13386,83760,0,,bend src/cli/catalog.bend --check-only
+tags,check,1,2.49231,899992,1,,bend src/main.bend --check-only
+tags,emit,1,3.35194,1573400,0,,bend src/main.bend -o bin/source.js
+tags,source,1,3.30883,1368428,0,,./git-inn --help
+catalog,check,1,8.77258,2954732,1,,bend src/main.bend --check-only
+catalog,emit,1,11.01819,4896672,0,,bend src/main.bend -o bin/source.js
+catalog,source,1,10.98834,5029772,0,,./git-inn --help
+tags,build,1,41.90755,2484292,0,,make -j1 build
+tags,js-test,1,1.86429,80760,0,,bash tests/instructions.sh ./tests/git-inn
+tags,js-test,2,1.79685,61908,0,,bash tests/instructions.sh ./tests/git-inn
+tags,js-test,3,1.79752,62412,0,,bash tests/instructions.sh ./tests/git-inn
+tags,native-test,1,0.37014,13180,0,,bash tests/instructions.sh ./bin/git-inn
+tags,native-test,2,0.36576,13368,0,,bash tests/instructions.sh ./bin/git-inn
+tags,native-test,3,0.36433,13152,0,,bash tests/instructions.sh ./bin/git-inn
+base,nodes,1,6.13874,1553888,0,,BUN_BE_BUN=1 bend ../nodes.ts src/main.bend
+catalog,nodes,1,4.42455,1188656,0,,BUN_BE_BUN=1 bend ../nodes.ts src/main.bend
+tags,nodes,1,1.26947,358796,0,,BUN_BE_BUN=1 bend ../nodes.ts src/main.bend
+base,proof,1,0.12894,84664,0,,bend proofs/SESSION_PROOF.bend --check-only
+base,proof,2,0.12920,88616,0,,bend proofs/SESSION_PROOF.bend --check-only
+base,proof,3,0.12833,85360,0,,bend proofs/SESSION_PROOF.bend --check-only
+base,proof,4,0.12329,87496,0,,bend proofs/SESSION_PROOF.bend --check-only
+base,proof,5,0.11758,85200,0,,bend proofs/SESSION_PROOF.bend --check-only
+base,cache-proof-cold,1,0.15846,93024,0,"checked 633, skipped 0, traces kept 32",BUN_BE_BUN=1 bend ../upstream/tools/bend-cache/src/cache.ts proofs/SESSION_PROOF.bend --stats --cache ../logs/base-cache-proof.json
+base,cache-proof-warm,1,0.12507,90188,0,"checked 601, skipped 32, traces kept 13",BUN_BE_BUN=1 bend ../upstream/tools/bend-cache/src/cache.ts proofs/SESSION_PROOF.bend --stats --cache ../logs/base-cache-proof.json
+base,cache-proof-warm,2,0.12776,87920,0,"checked 588, skipped 45, traces kept 15",BUN_BE_BUN=1 bend ../upstream/tools/bend-cache/src/cache.ts proofs/SESSION_PROOF.bend --stats --cache ../logs/base-cache-proof.json
+base,cache-proof-warm,3,0.13175,86972,0,"checked 573, skipped 60, traces kept 13",BUN_BE_BUN=1 bend ../upstream/tools/bend-cache/src/cache.ts proofs/SESSION_PROOF.bend --stats --cache ../logs/base-cache-proof.json
+base,cache-proof-warm,4,0.12555,87188,0,"checked 560, skipped 73, traces kept 8",BUN_BE_BUN=1 bend ../upstream/tools/bend-cache/src/cache.ts proofs/SESSION_PROOF.bend --stats --cache ../logs/base-cache-proof.json
+base,cache-proof-warm,5,0.12138,89268,0,"checked 552, skipped 81, traces kept 9",BUN_BE_BUN=1 bend ../upstream/tools/bend-cache/src/cache.ts proofs/SESSION_PROOF.bend --stats --cache ../logs/base-cache-proof.json
+base,cache-proof-edit,1,0.11513,85436,1,"checked 537, skipped 84, traces kept 8",BUN_BE_BUN=1 bend ../upstream/tools/bend-cache/src/cache.ts proofs/SESSION_PROOF.bend --stats --cache ../logs/base-cache-proof.json
+base,cache-proof-control,1,0.11695,81668,1,,bend proofs/SESSION_PROOF.bend --check-only
+base,cache-catalog-cold,1,6.71965,1756964,0,"checked 590, skipped 0, traces kept 25",BUN_BE_BUN=1 bend ../upstream/tools/bend-cache/src/cache.ts src/cli/catalog.bend --stats --cache ../logs/base-cache-catalog.json
+base,cache-catalog-warm,1,2.92596,705664,0,"checked 565, skipped 25, traces kept 11",BUN_BE_BUN=1 bend ../upstream/tools/bend-cache/src/cache.ts src/cli/catalog.bend --stats --cache ../logs/base-cache-catalog.json
+base,cache-catalog-warm,2,2.86573,683508,0,"checked 554, skipped 36, traces kept 10",BUN_BE_BUN=1 bend ../upstream/tools/bend-cache/src/cache.ts src/cli/catalog.bend --stats --cache ../logs/base-cache-catalog.json
+base,cache-catalog-warm,3,2.89816,697352,0,"checked 544, skipped 46, traces kept 3",BUN_BE_BUN=1 bend ../upstream/tools/bend-cache/src/cache.ts src/cli/catalog.bend --stats --cache ../logs/base-cache-catalog.json
+base,cache-catalog-edit,1,3.07476,766356,0,"checked 542, skipped 48, traces kept 6",BUN_BE_BUN=1 bend ../upstream/tools/bend-cache/src/cache.ts src/cli/catalog.bend --stats --cache ../logs/base-cache-catalog.json
+base,cache-catalog-control,1,3.48076,1316708,0,,bend src/cli/catalog.bend --check-only
+tags,cache-catalog-cold,1,0.15421,93128,0,"checked 602, skipped 0, traces kept 25",BUN_BE_BUN=1 bend ../upstream/tools/bend-cache/src/cache.ts src/cli/catalog.bend --stats --cache ../logs/tags-cache-catalog.json
+tags,cache-catalog-warm,1,0.12790,87252,0,"checked 577, skipped 25, traces kept 15",BUN_BE_BUN=1 bend ../upstream/tools/bend-cache/src/cache.ts src/cli/catalog.bend --stats --cache ../logs/tags-cache-catalog.json
+tags,cache-catalog-warm,2,0.12518,86204,0,"checked 562, skipped 40, traces kept 9",BUN_BE_BUN=1 bend ../upstream/tools/bend-cache/src/cache.ts src/cli/catalog.bend --stats --cache ../logs/tags-cache-catalog.json
+tags,cache-catalog-warm,3,0.12622,88164,0,"checked 553, skipped 49, traces kept 11",BUN_BE_BUN=1 bend ../upstream/tools/bend-cache/src/cache.ts src/cli/catalog.bend --stats --cache ../logs/tags-cache-catalog.json
+tags,cache-catalog-edit,1,0.11656,88592,0,"checked 542, skipped 60, traces kept 6",BUN_BE_BUN=1 bend ../upstream/tools/bend-cache/src/cache.ts src/cli/catalog.bend --stats --cache ../logs/tags-cache-catalog.json
+tags,cache-catalog-control,1,0.11450,87992,0,,bend src/cli/catalog.bend --check-only
+tags,cache-main-cold,1,3.64006,1082800,1,"checked 16215, skipped 0, traces kept 108",BUN_BE_BUN=1 bend ../upstream/tools/bend-cache/src/cache.ts src/main.bend --stats --cache ../logs/tags-cache-main.json
+tags,cache-main-warm,1,2.55422,844180,1,"checked 16116, skipped 99, traces kept 54",BUN_BE_BUN=1 bend ../upstream/tools/bend-cache/src/cache.ts src/main.bend --stats --cache ../logs/tags-cache-main.json
+tags,cache-main-warm,2,2.51878,868920,1,"checked 16067, skipped 148, traces kept 34",BUN_BE_BUN=1 bend ../upstream/tools/bend-cache/src/cache.ts src/main.bend --stats --cache ../logs/tags-cache-main.json
+tags,cache-main-warm,3,2.53280,710596,1,"checked 16038, skipped 177, traces kept 33",BUN_BE_BUN=1 bend ../upstream/tools/bend-cache/src/cache.ts src/main.bend --stats --cache ../logs/tags-cache-main.json
+tags,cache-main-edit,1,2.22209,698536,1,"checked 16009, skipped 206, traces kept 57",BUN_BE_BUN=1 bend ../upstream/tools/bend-cache/src/cache.ts src/main.bend --stats --cache ../logs/tags-cache-main.json
+tags,cache-main-control,1,2.48007,941704,1,,bend src/main.bend --check-only
+base,cache-main-cold,1,23.26250,4924096,1,"checked 16157, skipped 0, traces kept 82",BUN_BE_BUN=1 bend ../upstream/tools/bend-cache/src/cache.ts src/main.bend --stats --cache ../logs/base-cache-main.json
+base,cache-main-warm,1,10.39047,2074660,1,"checked 16076, skipped 81, traces kept 48",BUN_BE_BUN=1 bend ../upstream/tools/bend-cache/src/cache.ts src/main.bend --stats --cache ../logs/base-cache-main.json
+base,cache-main-warm,2,10.50545,2090788,1,"checked 16035, skipped 122, traces kept 29",BUN_BE_BUN=1 bend ../upstream/tools/bend-cache/src/cache.ts src/main.bend --stats --cache ../logs/base-cache-main.json
+base,cache-main-warm,3,10.64698,2197668,1,"checked 16009, skipped 148, traces kept 32",BUN_BE_BUN=1 bend ../upstream/tools/bend-cache/src/cache.ts src/main.bend --stats --cache ../logs/base-cache-main.json
+base,cache-main-edit,1,10.76927,2278196,1,"checked 15982, skipped 175, traces kept 41",BUN_BE_BUN=1 bend ../upstream/tools/bend-cache/src/cache.ts src/main.bend --stats --cache ../logs/base-cache-main.json
+base,cache-main-control,1,11.91199,3654436,1,,bend src/main.bend --check-only
+focus,catalog,1,0.97214,273380,0,,bend src/cli/catalog.bend --check-only
+focus,catalog,2,0.96502,273284,0,,bend src/cli/catalog.bend --check-only
+focus,catalog,3,1.00350,265592,0,,bend src/cli/catalog.bend --check-only
+focus,nodes,1,2.13055,390928,0,,BUN_BE_BUN=1 bend ../nodes.ts src/main.bend
+focus,check,1,3.41574,1067196,1,,bend src/main.bend --check-only
+focus,emit,1,4.81115,1701224,0,,bend src/main.bend -o bin/source.js
+focus,source,1,4.81228,1774964,0,,./git-inn --help
+focus,build,1,41.96738,2668220,0,,make -j1 build
+focus,js-test,1,1.86248,86572,0,,bash tests/instructions.sh ./tests/git-inn
+focus,js-test,2,1.86357,62768,0,,bash tests/instructions.sh ./tests/git-inn
+focus,js-test,3,1.81347,63784,0,,bash tests/instructions.sh ./tests/git-inn
+focus,native-test,1,0.36228,13648,0,,bash tests/instructions.sh ./bin/git-inn
+focus,native-test,2,0.36355,13628,0,,bash tests/instructions.sh ./bin/git-inn
+focus,native-test,3,0.36769,13184,0,,bash tests/instructions.sh ./bin/git-inn
+focus,build-suite,1,6.59858,1770056,0,,python3 ../reuse.py bash tests/instructions.sh ./tests/git-inn
+focus,warm-suite,1,1.85575,63540,0,,python3 ../reuse.py bash tests/instructions.sh ./tests/git-inn
+focus,warm-suite,2,1.85360,63232,0,,python3 ../reuse.py bash tests/instructions.sh ./tests/git-inn
+focus,warm-suite,3,1.85093,63096,0,,python3 ../reuse.py bash tests/instructions.sh ./tests/git-inn
+focus,warm-help,1,0.07763,45372,0,,python3 ../reuse.py ./tests/git-inn help book
+focus,warm-help,2,0.07607,45400,0,,python3 ../reuse.py ./tests/git-inn help book
+focus,warm-help,3,0.07588,45272,0,,python3 ../reuse.py ./tests/git-inn help book
+focus,warm-help,4,0.07859,44888,0,,python3 ../reuse.py ./tests/git-inn help book
+focus,warm-help,5,0.07668,45464,0,,python3 ../reuse.py ./tests/git-inn help book
+focus,edit-help,1,4.91026,1767548,0,,python3 ../reuse.py ./tests/git-inn help book
+focus,edit-reuse,1,0.07907,45080,0,,python3 ../reuse.py ./tests/git-inn help book
+focus,bad-js,1,2.19375,472092,1,,python3 ../reuse.py ./tests/git-inn help book
+focus,restore-help,1,4.94681,1744712,0,,python3 ../reuse.py ./tests/git-inn help book
+base,build-suite,1,15.73617,6100132,0,,python3 ../reuse.py bash tests/instructions.sh ./tests/git-inn
+base,warm-suite,1,1.90786,64756,0,,python3 ../reuse.py bash tests/instructions.sh ./tests/git-inn
+base,warm-suite,2,1.91493,64336,0,,python3 ../reuse.py bash tests/instructions.sh ./tests/git-inn
+base,warm-suite,3,1.90895,65180,0,,python3 ../reuse.py bash tests/instructions.sh ./tests/git-inn
+base,warm-help,1,0.08322,45864,0,,python3 ../reuse.py ./tests/git-inn help book
+base,warm-help,2,0.08011,42264,0,,python3 ../reuse.py ./tests/git-inn help book
+base,warm-help,3,0.07971,46328,0,,python3 ../reuse.py ./tests/git-inn help book
+base,warm-help,4,0.08112,45580,0,,python3 ../reuse.py ./tests/git-inn help book
+base,warm-help,5,0.08123,46328,0,,python3 ../reuse.py ./tests/git-inn help book
+base,edit-help,1,13.94864,6140188,0,,python3 ../reuse.py ./tests/git-inn help book
+base,edit-reuse,1,0.08063,46440,0,,python3 ../reuse.py ./tests/git-inn help book
+base,bad-js,1,4.55196,1554548,1,,python3 ../reuse.py ./tests/git-inn help book
+base,restore-help,1,14.05125,5983376,0,,python3 ../reuse.py ./tests/git-inn help book
+focus,check,2,3.41735,1079952,1,,bend src/main.bend --check-only
+focus,emit,2,4.81493,1772124,0,,bend src/main.bend -o bin/source.js
+focus,source,2,4.94755,1750248,0,,./git-inn --help
+base,check,2,11.94302,3958932,1,,bend src/main.bend --check-only
+base,emit,2,13.77514,5977312,0,,bend src/main.bend -o bin/source.js
+base,source,2,14.39954,6047360,0,,./git-inn --help
+base,check,3,12.16680,3809412,1,,bend src/main.bend --check-only
+base,emit,3,13.51044,6040772,0,,bend src/main.bend -o bin/source.js
+base,source,3,13.81428,6028696,0,,./git-inn --help
+focus,check,3,3.38055,910500,1,,bend src/main.bend --check-only
+focus,emit,3,4.61315,1695068,0,,bend src/main.bend -o bin/source.js
+focus,source,3,4.74486,1704604,0,,./git-inn --help
+focus,build,2,42.90089,2928140,0,,make -j1 build
+base,build,2,67.00877,8216876,0,,make -j1 build
+base,build,3,67.39563,7793292,0,,make -j1 build
+focus,build,3,42.59452,2929468,0,,make -j1 build
