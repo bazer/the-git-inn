@@ -97,15 +97,8 @@ done
 echo 'PASS interrupted reader leaves no live probes or locks'
 
 # Stop one read after gate validation. Booking and returning even that same
-# checkout must still work while the read is pending. With the direct source
-# launcher, compile the two writers ahead of the 15-second Git deadline.
-writer=("$cli")
-if [[ $cli == "$direct" ]]; then
-    bend="$suite/../.tools/bin/bend"
-    if [[ ! -x $bend ]]; then bend=$(command -v bend); fi
-    "$bend" "$suite/../src/main.bend" -o "$tmp/writer.js"
-    writer=(env BUN_BE_BUN=1 "$bend" "$tmp/writer.js")
-fi
+# checkout must still work while the read is pending. This also catches
+# the source launcher accidentally holding its build lock during execution.
 inspect pause status >paused &
 reader=$!
 trap 'touch continue; wait "$reader" || true; rm -rf -- "$tmp"' EXIT
@@ -120,8 +113,8 @@ await_file waiting
 sql "BEGIN IMMEDIATE; ROLLBACK"
 sqlite3 -batch -bail c1/.git/repo-pool-bend.db "BEGIN EXCLUSIVE; ROLLBACK"
 if (( expected > 1 )); then await_file sibling; fi
-"${writer[@]}" book concurrent --repo demo | jq -e '.checkout=="c1"' >/dev/null
-"${writer[@]}" leave | jq -e '.status=="free"' >/dev/null
+"$cli" book concurrent --repo demo | jq -e '.checkout=="c1"' >/dev/null
+"$cli" leave | jq -e '.status=="free"' >/dev/null
 [[ ! -s paused ]]
 touch continue
 wait "$reader"

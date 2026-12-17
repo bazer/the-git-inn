@@ -23,10 +23,9 @@ Clang 14 or newer and C development files. Source watch mode also needs
 C development files for its signal handler.
 
 On a shared machine, coordinate builds across clones. A single native
-build can use several GiB of RAM, and each `./git-inn` invocation compiles
-the source again. Build one revision at a time. Workers testing the same
-revision can use a copy of the compiled binary in separate disposable
-pools. Check `--version --details` before reusing a build.
+build can use several GiB of RAM. Build one revision at a time. Workers
+testing the same revision can use a copy of the compiled binary in separate
+disposable pools. Check `--version --details` before reusing a build.
 
 Keep direct package imports pinned by content hash. Bend also resolves
 versioned transitive imports. The first build needs network access. Preserve
@@ -34,6 +33,26 @@ versioned transitive imports. The first build needs network access. Preserve
 After a dependency change, run [the cold and offline build check](tests/dependencies.sh)
 with `bash tests/dependencies.sh HEAD`. It tests a **committed archive** in
 a temporary home and needs GNU time and Linux user and network namespaces.
+
+### Try a change
+
+Run `./git-inn help book` or `make check-instructions` again after an edit.
+With Python 3 available, the launcher builds JavaScript on demand and
+starts a fresh Bun process for every command. Simultaneous callers share
+one build in the checkout. The installed binary is independent of this cache.
+
+The launcher checks file names and contents under `src/`, the compiler
+and its bundled library, the build script and the local Bend package store
+(`BEND_LIB` or `~/.bend/lib`). Even a change to an unrelated cached package
+can trigger a rebuild. A failed build prints diagnostics and stops. Fix
+the error and repeat the command.
+
+Each distinct build has its own file in the ignored `bin/source-cache/`.
+To reclaim space, remove that directory while the launcher is idle.
+If Python or caching is unavailable, the launcher runs Bend directly.
+To bypass the cache for diagnosis, run
+`.tools/bin/bend src/main.bend -- --help` (or use `bend` on PATH).
+Run `make check-source-cache` to test rebuilds, concurrent starts and failures.
 
 ## Test a change
 
@@ -76,7 +95,7 @@ If you change generation or trial order, review the expected diagnostic in
 Install Bash, `sha256sum`, jq, the SQLite CLI and Python 3. Interruption
 tests need util-linux `setpriv --pdeathsig` and permission to adopt orphaned
 test processes. Native integration includes a [staged install](tests/install.sh).
-The source launcher recompiles on each call. To narrow a run, use
+To narrow a run, use
 `make list-suites` and select a suite, for example `make check-sync` or
 `make check-sync CLI=./bin/git-inn` after building.
 
@@ -145,7 +164,8 @@ bash scripts/ci.sh source 3 4
 - Each source shard emits JavaScript once and runs a fresh Bun process per
   invocation. The eight claims run in pairs. Use `bash scripts/ci.sh source 0 1`
   for all suites in one shard. The identity job exercises the ordinary
-  source launcher in a checkout and an archive.
+  source launcher in a checkout and an archive, compares help with a
+  direct Bend run and checks cache behavior with a stand-in compiler.
 - Register new integration suites in `SUITES` in the [Makefile](Makefile).
   The proofs job [checks partitioning and failure propagation](tests/ci-shard.sh).
   Aim for under a minute per regular job, preferably under 30 seconds.

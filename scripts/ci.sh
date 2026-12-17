@@ -28,6 +28,7 @@ case ${1:-} in
         bash tests/ci-shard.sh
         make test verify demo mutation ;;
     identity)
+        make check-source-cache
         bash tests/version.sh .tools/bin/bend source ;;
     archive)
         CCC_OVERRIDE_OPTIONS='#O0' bash tests/version.sh .tools/bin/bend archive ;;

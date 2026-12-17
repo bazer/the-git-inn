@@ -28,13 +28,11 @@ archive() {
     check ./bin/git-inn unknown
 }
 if [[ ${2:-} == source ]]; then
-    check "$root/git-inn" "$revision" & checkout_pid=$!
-    check ./git-inn unknown & source_pid=$!
-    result=0
-    for pid in "$checkout_pid" "$source_pid"; do
-        wait "$pid" || result=1
-    done
-    (( result == 0 ))
+    # Keep one real, uncached Bend invocation independent of both JS launchers.
+    "$1" src/main.bend -- --help >direct
+    "$root/git-inn" --help | cmp direct -
+    check "$root/git-inn" "$revision"
+    check ./git-inn unknown
     echo 'PASS source identities in checkout and archive'
 elif [[ ${2:-} == archive ]]; then
     archive
