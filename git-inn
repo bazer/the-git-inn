@@ -17,4 +17,7 @@ case " $* " in
         GIT_INN_BUILD=$(cd "$project" && sh scripts/identity.sh "$bend")
         export GIT_INN_BUILD ;;
 esac
+if command -v python3 >/dev/null 2>&1 && command -v "$bend" >/dev/null 2>&1; then
+    exec python3 -IS "$project/scripts/source.py" "$bend" "$@"
+fi
 exec "$bend" "$project/src/main.bend" -- "$@"

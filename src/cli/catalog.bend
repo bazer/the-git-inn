@@ -191,15 +191,10 @@ def heading(key: String) -> String:
       "\n"
 
 def brief(+key: String, purpose: String) -> String:
-  match key:
-    case "book":
-      heading(key) ++ line("book \"Task\"", purpose)
-    case "help":
-      heading(key) ++ line("help COMMAND", purpose)
-    case "help commands":
-      "\n" ++ line(key, purpose)
-    case other:
-      Bool.pick(String, String.contains(other, " "), "", heading(other) ++ line(other, purpose))
+  hidden = String.contains(key, " ") && Bool.not(String.eq(key, "help commands"))
+  example = Bool.pick(String, String.eq(key, "book"), "book \"Task\"",
+    Bool.pick(String, String.eq(key, "help"), "help COMMAND", key))
+  Bool.pick(String, hidden, "", heading(key) ++ line(example, purpose))
 
 def index(xs: +List<Entry>, +full: Bool, +group: String) -> String:
   match xs:

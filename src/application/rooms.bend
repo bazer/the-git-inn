@@ -161,14 +161,9 @@ def grow(fuel: Nat, +db: U32, +repo: String, +root: String, +url: String, +confi
             grow(rest, db, repo, root, url, config, target, Nat.add(index, 1n), next)
           ))
 
-def public_mode(mode: String) -> String:
-  match mode:
-    case "on-claim":
-      "on-book"
-    case "ff-only":
-      "both"
-    case other:
-      other
+def public_mode(+mode: String) -> String:
+  Bool.pick(String, String.eq(mode, "on-claim"), "on-book",
+    Bool.pick(String, String.eq(mode, "ff-only"), "both", mode))
 
 def suggestion(+root: String, +repo: String, healthy: Bool) -> String:
   quoted = "'" ++ String.join(String.split(root, '\u{27}'), "'\\''") ++ "'"
