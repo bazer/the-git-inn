@@ -4,6 +4,9 @@ Make it faster to try a change to the CLI. Reduce the cost of compiling
 eight Bend functions, then reuse generated JavaScript when the inputs have
 not changed. Keep the installed CLI, pool format and release process unchanged.
 
+Both changes are implemented. See the [measurements](docs/archive/stage-13/builds.md)
+and the [development workflow](CONTRIBUTING.md#try-a-change).
+
 ## Starting point
 
 The [build study](docs/archive/stage-12/bench/README.md) compared
@@ -104,6 +107,7 @@ release, run the full suite including the [isolated sandbox trial](docs/integrat
 
 ```sh
 make test verify demo mutation property-mutation
+make check-source-cache
 make integration-native
 make integration
 make check-completions CLI=./bin/git-inn
