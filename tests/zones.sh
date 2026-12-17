@@ -4,6 +4,14 @@ source "$(dirname "$0")/fixture.sh"
 
 export TZ=America/New_York
 repository seed
+# UTC works even without a zoneinfo installation. Local zones still need the probe.
+mkdir no-zoneinfo
+printf '#!/bin/sh\ntouch "$PWD/probed"\nexit 1\n' >no-zoneinfo/head
+chmod +x no-zoneinfo/head
+PATH="$tmp/no-zoneinfo:$PATH" "$cli" --pool "$tmp/utc" pool create "$tmp/seed" --time-zone UTC >/dev/null
+[[ ! -e probed ]]
+PATH="$tmp/no-zoneinfo:$PATH" expect_error 2 invalid_time_zone --pool "$REPO_POOL" pool create "$tmp/seed" --time-zone Europe/Madrid
+[[ -e probed ]]
 for zone in Europe/Nowhere ../etc/localtime /etc/localtime zone.tab 'UTC0,M3,M10'; do
     expect_error 2 invalid_time_zone --pool "$REPO_POOL" pool create "$tmp/seed" --time-zone "$zone"
 done

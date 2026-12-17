@@ -6,6 +6,7 @@ repository seed
 git clone -q --bare seed server.git
 "$cli" pool create server.git 2 --repo backend --sync both >/dev/null
 sql "UPDATE repositories SET sync_mode='ff-only'"
+"$cli" pool expand to 2 --repo backend --json | jq -e '.sync_mode=="both" and .added==[]' >/dev/null
 a="$REPO_POOL/repo-0"
 b="$REPO_POOL/repo-1"
 repository local

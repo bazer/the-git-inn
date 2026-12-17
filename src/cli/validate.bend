@@ -57,7 +57,7 @@ def command(words: +List<String>) -> String:
   match words:
     case +key <> sub <> _:
       nested = String.eq(key, "pool") || String.eq(key, "maintenance")
-      Bool.pick(Unit -> String, nested, _ => key ++ " " ++ sub, _ => key)(Unit{})
+      Bool.pick(String, nested, key ++ " " ++ sub, key)
     case key <> _:
       key
     case Nil{}:
@@ -95,8 +95,7 @@ def removal(words: +List<String>) -> Bool:
       False{}
 
 def shape(e: Catalog.Entry, +words: +List<String>) -> Bool:
-  Bool.pick(Unit -> Bool, removal(words), _ => True{},
-    _ => accepts(String.split(Catalog.usage(e), ' '), words))(Unit{})
+  removal(words) || accepts(String.split(Catalog.usage(e), ' '), words)
 
 def constraints(+a: A.Args, words: +List<String>) -> C.TaskIO(Unit):
   match words:

@@ -144,12 +144,14 @@ def doctor(+a: A.Args, path: String, sandbox: Bool, json: Bool) -> C.TaskIO(Stri
           V.doctor(db, json)
         ), D.close(db))
 
+# Compare command names once. Expanding string patterns here duplicates
+# the fallback (including its DB and session handling) at every split.
 type Route is Data:
   HelpCommand{}
-  PoolCommand{}
+  PoolCommand{importing: Bool}
   DoctorCommand{}
   InstructionsCommand{}
-  MaintenanceCommand{}
+  MaintenanceCommand{removing: Bool}
   RoomCommand{}
   StatusCommand{}
   HistoryCommand{}
@@ -159,21 +161,22 @@ def route(words: +List<String>) -> Route:
   match words:
     case Nil{}:
       OtherCommand{}
-    case +word <> _:
+    case +word <> rest:
+      +sub = Maybe.default(&2, String, List.head(&2, String, rest), "")
+      views = Bool.pick(Route, String.eq(word, "status"), StatusCommand{},
+        Bool.pick(Route, String.eq(word, "history"), HistoryCommand{}, OtherCommand{}))
+      guest = Bool.pick(Route, String.eq(word, "room"), RoomCommand{},
+        Bool.pick(Route, String.eq(word, "instructions"), InstructionsCommand{}, views))
+      admin = Bool.pick(Route, String.eq(word, "doctor"), DoctorCommand{},
+        Bool.pick(Route, String.eq(word, "maintenance"), MaintenanceCommand{String.eq(sub, "remove")}, guest))
       Bool.pick(Route, String.eq(word, "help"), HelpCommand{},
-      Bool.pick(Route, String.eq(word, "pool"), PoolCommand{},
-      Bool.pick(Route, String.eq(word, "doctor"), DoctorCommand{},
-      Bool.pick(Route, String.eq(word, "instructions"), InstructionsCommand{},
-      Bool.pick(Route, String.eq(word, "maintenance"), MaintenanceCommand{},
-      Bool.pick(Route, String.eq(word, "room"), RoomCommand{},
-      Bool.pick(Route, String.eq(word, "status"), StatusCommand{},
-      Bool.pick(Route, String.eq(word, "history"), HistoryCommand{}, OtherCommand{}))))))))
+        Bool.pick(Route, String.eq(word, "pool"), PoolCommand{String.eq(sub, "import")}, admin))
 
 def dispatch(+a: A.Args, path: String, command: Route, words: +List<String>, json: Bool) -> C.TaskIO(String):
   match command words:
-    case PoolCommand{} _ <> "import" <> file <> Nil{}:
+    case PoolCommand{True{}} _ <> _ <> file <> Nil{}:
       Legacy.import_pool(a, path, file)
-    case PoolCommand{} args:
+    case PoolCommand{_} args:
       Config.run(a, path, args)
     case DoctorCommand{} _ <> Nil{}:
       doctor(a, path, A.has(a, "--sandbox"), json)
@@ -181,11 +184,11 @@ def dispatch(+a: A.Args, path: String, command: Route, words: +List<String>, jso
       do C.TaskIO<String>:
         +db : U32 <- Discovery.locate(path, R.open)
         C.finally(String, Instructions.run(db, A.get(a, "--repo")), D.close(db))
-    case MaintenanceCommand{} _ <> Nil{}:
+    case MaintenanceCommand{_} _ <> Nil{}:
       do C.TaskIO<String>:
         +db : U32 <- Discovery.locate(path, R.open)
         C.finally(String, Maintenance.run(db, A.get(a, "--repo"), json), D.close(db))
-    case MaintenanceCommand{} _ <> "remove" <> items:
+    case MaintenanceCommand{True{}} _ <> _ <> items:
       remove(path, a, items, A.has(a, "--apply") || A.has(a, "--dry-run"))
     case RoomCommand{} _ <> Nil{}:
       do C.TaskIO<String>:

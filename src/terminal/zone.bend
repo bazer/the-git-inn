@@ -12,17 +12,16 @@ def file(zone: String) -> String:
   "/usr/share/zoneinfo/" ++ zone
 
 # Require a zoneinfo file. GNU date silently accepts many invalid TZ strings.
-def validate(zone: String) -> C.TaskIO(Unit):
-  match zone:
-    case "UTC":
-      C.TaskIO.pure(Unit, Unit{})
-    case +name:
-      do C.TaskIO<Unit>:
-        C.require(Bool.not(String.starts_with(name, "/") || String.contains(name, "//")
-          || String.starts_with(name, "posix/") || String.starts_with(name, "right/"))
-          && List.all(~&2, ~Char, ~(c => valid(c)), String.to_list(name)), 2, "invalid_time_zone", "Expected an IANA time zone.")
-        header : Git.Output <- Git.run("head", ["-c", "4", "--", file(name)])
-        C.require(String.eq(Git.text(header), "TZif"), 2, "invalid_time_zone", "Unknown time zone. Check system tzdata.")
+def validate_file(+name: String) -> C.TaskIO(Unit):
+  do C.TaskIO<Unit>:
+    C.require(Bool.not(String.starts_with(name, "/") || String.contains(name, "//")
+      || String.starts_with(name, "posix/") || String.starts_with(name, "right/"))
+      && List.all(~&2, ~Char, ~(c => valid(c)), String.to_list(name)), 2, "invalid_time_zone", "Expected an IANA time zone.")
+    header : Git.Output <- Git.run("head", ["-c", "4", "--", file(name)])
+    C.require(String.eq(Git.text(header), "TZif"), 2, "invalid_time_zone", "Unknown time zone. Check system tzdata.")
+
+def validate(+zone: String) -> C.TaskIO(Unit):
+  Bool.pick(C.TaskIO(Unit), String.eq(zone, "UTC"), C.TaskIO.pure(Unit, Unit{}), validate_file(zone))
 
 def read(+db: U32) -> C.TaskIO(String):
   do C.TaskIO<String>:

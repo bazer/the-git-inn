@@ -194,7 +194,7 @@ def brief(+key: String, purpose: String) -> String:
   hidden = String.contains(key, " ") && Bool.not(String.eq(key, "help commands"))
   example = Bool.pick(String, String.eq(key, "book"), "book \"Task\"",
     Bool.pick(String, String.eq(key, "help"), "help COMMAND", key))
-  Bool.pick(Unit -> String, hidden, _ => "", _ => heading(key) ++ line(example, purpose))(Unit{})
+  Bool.pick(String, hidden, "", heading(key) ++ line(example, purpose))
 
 def index(xs: +List<Entry>, +full: Bool, +group: String) -> String:
   match xs:
