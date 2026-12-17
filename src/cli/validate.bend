@@ -38,23 +38,26 @@ def found(key: String, result: Maybe<&2, Catalog.Entry>) -> C.TaskIO(Catalog.Ent
 def entry(+key: String) -> C.TaskIO(Catalog.Entry):
   found(key, Catalog.find(Catalog.entries(), key))
 
+def topic(key: String) -> C.TaskIO(String):
+  do C.TaskIO<String>:
+    page : Catalog.Entry <- entry(key)
+    return Catalog.page(page)
+
 def help(words: +List<String>) -> C.TaskIO(String):
   match words:
     case Nil{}:
       C.TaskIO.pure(String, Catalog.short())
-    case "commands" <> Nil{}:
-      C.TaskIO.pure(String, Catalog.commands())
+    case +key <> Nil{}:
+      Bool.pick(Unit -> C.TaskIO(String), String.eq(key, "commands"),
+        _ => C.TaskIO.pure(String, Catalog.commands()), _ => topic(key))(Unit{})
     case args:
-      do C.TaskIO<String>:
-        page : Catalog.Entry <- entry(String.join(args, " "))
-        return Catalog.page(page)
+      topic(String.join(args, " "))
 
 def command(words: +List<String>) -> String:
   match words:
-    case "pool" <> sub <> _:
-      "pool " ++ sub
-    case "maintenance" <> sub <> _:
-      "maintenance " ++ sub
+    case +key <> sub <> _:
+      nested = String.eq(key, "pool") || String.eq(key, "maintenance")
+      Bool.pick(Unit -> String, nested, _ => key ++ " " ++ sub, _ => key)(Unit{})
     case key <> _:
       key
     case Nil{}:
@@ -84,12 +87,16 @@ def accepts(parts: +List<String>, words: +List<String>) -> Bool:
     case _ _:
       False{}
 
-def shape(e: Catalog.Entry, words: +List<String>) -> Bool:
+def removal(words: +List<String>) -> Bool:
   match words:
-    case "maintenance" <> "remove" <> _:
-      True{}
-    case args:
-      accepts(String.split(Catalog.usage(e), ' '), args)
+    case key <> sub <> _:
+      String.eq(key, "maintenance") && String.eq(sub, "remove")
+    case _:
+      False{}
+
+def shape(e: Catalog.Entry, +words: +List<String>) -> Bool:
+  Bool.pick(Unit -> Bool, removal(words), _ => True{},
+    _ => accepts(String.split(Catalog.usage(e), ' '), words))(Unit{})
 
 def constraints(+a: A.Args, words: +List<String>) -> C.TaskIO(Unit):
   match words:
