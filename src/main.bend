@@ -144,34 +144,59 @@ def doctor(+a: A.Args, path: String, sandbox: Bool, json: Bool) -> C.TaskIO(Stri
           V.doctor(db, json)
         ), D.close(db))
 
-def dispatch(+a: A.Args, path: String, words: +List<String>, json: Bool) -> C.TaskIO(String):
+type Route is Data:
+  HelpCommand{}
+  PoolCommand{}
+  DoctorCommand{}
+  InstructionsCommand{}
+  MaintenanceCommand{}
+  RoomCommand{}
+  StatusCommand{}
+  HistoryCommand{}
+  OtherCommand{}
+
+def route(words: +List<String>) -> Route:
   match words:
-    case "pool" <> "import" <> file <> Nil{}:
+    case Nil{}:
+      OtherCommand{}
+    case +word <> _:
+      Bool.pick(Route, String.eq(word, "help"), HelpCommand{},
+      Bool.pick(Route, String.eq(word, "pool"), PoolCommand{},
+      Bool.pick(Route, String.eq(word, "doctor"), DoctorCommand{},
+      Bool.pick(Route, String.eq(word, "instructions"), InstructionsCommand{},
+      Bool.pick(Route, String.eq(word, "maintenance"), MaintenanceCommand{},
+      Bool.pick(Route, String.eq(word, "room"), RoomCommand{},
+      Bool.pick(Route, String.eq(word, "status"), StatusCommand{},
+      Bool.pick(Route, String.eq(word, "history"), HistoryCommand{}, OtherCommand{}))))))))
+
+def dispatch(+a: A.Args, path: String, command: Route, words: +List<String>, json: Bool) -> C.TaskIO(String):
+  match command words:
+    case PoolCommand{} _ <> "import" <> file <> Nil{}:
       Legacy.import_pool(a, path, file)
-    case "pool" <> args:
-      Config.run(a, path, "pool" <> args)
-    case "doctor" <> Nil{}:
+    case PoolCommand{} args:
+      Config.run(a, path, args)
+    case DoctorCommand{} _ <> Nil{}:
       doctor(a, path, A.has(a, "--sandbox"), json)
-    case "instructions" <> Nil{}:
+    case InstructionsCommand{} _ <> Nil{}:
       do C.TaskIO<String>:
         +db : U32 <- Discovery.locate(path, R.open)
         C.finally(String, Instructions.run(db, A.get(a, "--repo")), D.close(db))
-    case "maintenance" <> Nil{}:
+    case MaintenanceCommand{} _ <> Nil{}:
       do C.TaskIO<String>:
         +db : U32 <- Discovery.locate(path, R.open)
         C.finally(String, Maintenance.run(db, A.get(a, "--repo"), json), D.close(db))
-    case "maintenance" <> "remove" <> items:
+    case MaintenanceCommand{} _ <> "remove" <> items:
       remove(path, a, items, A.has(a, "--apply") || A.has(a, "--dry-run"))
-    case "room" <> Nil{}:
+    case RoomCommand{} _ <> Nil{}:
       do C.TaskIO<String>:
         session : String <- A.session(a)
         +db : U32 <- Discovery.locate(path, R.open)
         C.finally(String, Room.display(db, session, A.has(a, "--path"), json), D.close(db))
-    case "status" <> rest:
+    case StatusCommand{} _ <> rest:
       view(path, a, False{}, String.join(rest, ""))
-    case "history" <> rest:
+    case HistoryCommand{} _ <> rest:
       view(path, a, True{}, String.join(rest, ""))
-    case +args:
+    case _ +args:
       do C.TaskIO<String>:
         session : String <- A.session(a)
         +db : U32 <- Discovery.locate(path, R.open)
@@ -180,39 +205,40 @@ def dispatch(+a: A.Args, path: String, words: +List<String>, json: Bool) -> C.Ta
           Recovery.display(db, json, booking(db, session, A.get(a, "--repo"), args))
         ), D.close(db))
 
-def execute(+a: A.Args, words: +List<String>, help: Bool, version: Bool, json: Bool) -> C.TaskIO(String):
+def execute(+a: A.Args, words: +List<String>, help: Bool, version: Bool, command: Route, json: Bool) -> C.TaskIO(String):
   A.Args{_, +opts} = a
-  match words help version:
-    case Nil{} False{} True{}:
+  match words help version command:
+    case Nil{} False{} True{} _:
       do C.TaskIO<String>:
         C.usage(A.allowed(opts, ["--version", "--details"]), "Use git inn --version [--details].")
         +identity : String <- Build.identity()
         return version_text(identity, A.has(a, "--details"), String.split(identity, '\n'))
-    case _ _ True{}:
+    case _ _ True{} _:
       C.fail(String, 2, "usage", "Use git inn --version [--details] on its own.")
-    case "help" <> rest _ _:
+    case _ <> rest _ _ HelpCommand{}:
       do C.TaskIO<String>:
         C.usage(A.allowed(opts, ["--pool", "--help", "-h"]), "Use git inn help COMMAND.")
         Validate.help(rest)
-    case args True{} _:
+    case args True{} _ _:
       do C.TaskIO<String>:
         C.usage(Bool.not(A.has(a, "--path")), "Use --path only with room.")
         Validate.contextual(args)
-    case Nil{} _ _:
+    case Nil{} _ _ _:
       do C.TaskIO<String>:
         C.usage(A.allowed(opts, ["--pool"]), "Expected a command. Run git inn -h.")
         return Catalog.short()
-    case +args _ _:
+    case +args _ _ selected:
       do C.TaskIO<String>:
         Validate.validate(a, args)
         configured : String <- C.env("REPO_POOL")
         path : String = C.nonempty(A.get(a, "--pool"), configured)
-        dispatch(a, path, args, json)
+        dispatch(a, path, selected, args, json)
 
 def run(argv: +List<String>, json: Bool) -> C.TaskIO(String):
   do C.TaskIO<String>:
     +a : A.Args <- A.parse(argv, [], [], "")
-    execute(a, A.words(a), A.has(a, "-h") || A.has(a, "--help"), A.has(a, "--version"), json)
+    +words : +List<String> = A.words(a)
+    execute(a, words, A.has(a, "-h") || A.has(a, "--help"), A.has(a, "--version"), route(words), json)
 
 def finish(result: Result<&1, &1, C.Problem, String>) -> IO(Unit):
   match result:
