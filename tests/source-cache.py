@@ -20,11 +20,13 @@ if sys.argv[1:] == ["version"]:
     print("bend 2.0.41")
     sys.exit()
 
-path = Path(sys.argv[1]).resolve()
 if os.getenv("BUN_BE_BUN") == "1":
+    assert sys.argv[1] == "--no-env-file"
+    path = Path(sys.argv[2]).resolve()
     assert path.suffix == ".js" and home / "project space/bin" in path.parents
-    args = sys.argv[2:]
+    args = sys.argv[3:]
 else:
+    path = Path(sys.argv[1]).resolve()
     assert path.name == "main.bend"
     if sys.argv[2] == "-o":
         with (home / "builds").open("a") as log:

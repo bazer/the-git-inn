@@ -103,7 +103,9 @@ def run(compiler, args):
         # directly from source. Compiler diagnostics above never take this path.
         os.execvp(compiler, [compiler, MAIN, "--", *args])
     os.environ["BUN_BE_BUN"] = "1"
-    os.execvp(compiler, [compiler, script, *args])
+    # Match direct Bend and the native client. The caller's .env may name
+    # a different pool or session.
+    os.execvp(compiler, [compiler, "--no-env-file", script, *args])
 
 
 if __name__ == "__main__":

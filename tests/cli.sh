@@ -132,7 +132,10 @@ export GIT_INN_SESSION="fallback"
 "$cli" book "thread" | jq -e '.owner=="thread"' >/dev/null
 "$cli" leave >/dev/null
 unset CODEX_THREAD_ID
+# A project-local .env must not override the session supplied by the shell.
+printf 'CODEX_THREAD_ID=from-file\n' >.env
 "$cli" book "fallback" | jq -e '.owner=="fallback"' >/dev/null
+rm .env
 "$cli" room --path | grep -Fxq "$REPO_POOL/repo-0"
 "$cli" status repo-0 --fast | jq -e 'length==1 and .[0].git.readiness=="unchecked"' >/dev/null
 mkdir -p "$tmp/bin"

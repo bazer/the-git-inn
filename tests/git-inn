@@ -8,4 +8,4 @@ case " $* " in
         GIT_INN_BUILD=$(cd "$project" && sh scripts/identity.sh "$bend")
         export GIT_INN_BUILD ;;
 esac
-exec env BUN_BE_BUN=1 "$bend" "$project/bin/source.js" "$@"
+exec env BUN_BE_BUN=1 "$bend" --no-env-file "$project/bin/source.js" "$@"
