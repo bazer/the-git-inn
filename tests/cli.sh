@@ -18,6 +18,7 @@ grep -q -- '--repo NAME' commands
 "$cli" help pool expand >page
 "$cli" pool expand to 3 -h | cmp page -
 "$cli" help book >page
+"$cli" help book -h | cmp page -
 "$cli" book 'Private test task' -h | cmp page -
 grep -q 'maintenance remove ROOM REF TIP' commands
 for topic in book room resume leave retry doctor history status pool 'pool create' 'pool register' 'pool expand' 'pool import' 'pool set-sync' maintenance 'maintenance remove' instructions; do
@@ -63,6 +64,9 @@ reject() {
 }
 reject book task --session
 reject book task --session -h
+reject --help --version
+reject help book --version
+grep -Fq "Use git inn --version [--details] on its own." err
 reject book task --version
 reject --version book task
 reject room --path --version
